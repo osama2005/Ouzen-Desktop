@@ -20,22 +20,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-4e74b11de5.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-e27ccdb85b.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo '5d095bb930b0f006030f345ad22b4e99b375b034ed0c3cdeb582649b456a67fd  input.zip' | sha256sum -c -
+          echo 'fc7d3be3f0b3be97053f44c80c99f8c154b69de9d7121e443b6e77c0d4ca0c86  input.zip' | sha256sum -c -
           unzip -qo input.zip
           cp -R src/. product/
           cd product
-          test "$(git rev-parse HEAD)" = 'b83356fb9af4267c378a8d98fb6cc2de26819203'
+          test "$(git rev-parse HEAD)" = '9b489051319f4c26682455882ec7b44f62a80974'
           git add -A
-          test "$(git write-tree)" = '4e74b11de536f2af3045f117193b94d4ec3e3443'
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --cached --quiet; then
-            git commit -m "Add full source, Arabic documentation, screenshots and Windows integration checks"
-            git push origin HEAD:main
-          fi
+          test "$(git write-tree)" = 'e27ccdb85bd0f308f21e85fdb8eb11bd8a7e596f'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -55,7 +49,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne '5d095bb930b0f006030f345ad22b4e99b375b034ed0c3cdeb582649b456a67fd') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne 'fc7d3be3f0b3be97053f44c80c99f8c154b69de9d7121e443b6e77c0d4ca0c86') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -92,16 +86,3 @@ jobs:
           name: Windows-captures
           path: src/Ouzen.Desktop.Tests/Screens/*.png
           retention-days: 3
-      - name: Stage the tested release as a private draft
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          revision=$(cat source-revision.txt | tr -d '\r\n')
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$revision"
-          gh api "repos/$GITHUB_REPOSITORY/zipball/$revision" > output/OuzenDesktop-1.0.2-Source.zip
-          cd output
-          sha256sum *.exe *.zip | tee SHA256SUMS.txt
-          gh release create v1.0.2 --repo "$GITHUB_REPOSITORY" --draft --target "$revision" --title 'Ouzen Desktop 1.0.2 · Windows x64' --notes 'Ouzen Desktop 1.0.2' *.exe *.zip SHA256SUMS.txt
