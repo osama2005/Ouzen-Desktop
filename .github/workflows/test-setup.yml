@@ -20,16 +20,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-e27ccdb85b.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-1f01f87003.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo 'fc7d3be3f0b3be97053f44c80c99f8c154b69de9d7121e443b6e77c0d4ca0c86  input.zip' | sha256sum -c -
+          echo '8b8c0dfb198362a8078974dd6b64e0ddaff5976bba6bd1d8448f2fa24c8e449a  input.zip' | sha256sum -c -
           unzip -qo input.zip
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = '9b489051319f4c26682455882ec7b44f62a80974'
           git add -A
-          test "$(git write-tree)" = 'e27ccdb85bd0f308f21e85fdb8eb11bd8a7e596f'
+          test "$(git write-tree)" = '1f01f8700355ead6d67dd88a0f3d6b35f967caa5'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -49,7 +49,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne 'fc7d3be3f0b3be97053f44c80c99f8c154b69de9d7121e443b6e77c0d4ca0c86') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne '8b8c0dfb198362a8078974dd6b64e0ddaff5976bba6bd1d8448f2fa24c8e449a') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -77,7 +77,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          Get-Process 'Ouzen*' -ErrorAction SilentlyContinue | Select-Object Name,Id,MainWindowTitle,Responding | Format-Table
+          Get-ChildItem "$env:LOCALAPPDATA\OuzenDesktop\Library-*.png" -ErrorAction SilentlyContinue | Copy-Item -Destination src/Ouzen.Desktop.Tests/Screens -Force
+          Get-Process 'Ouzen*'  -ErrorAction SilentlyContinue | Select-Object Name,Id,MainWindowTitle,Responding | Format-Table
           Get-ChildItem "$env:LOCALAPPDATA\OuzenDesktop\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 38 }
           Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-10); Level=2} -MaxEvents 15 -ErrorAction SilentlyContinue | Where-Object Message -Match 'Ouzen' | Select-Object -ExpandProperty Message
       - uses: actions/upload-artifact@v4
