@@ -20,16 +20,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-9090a0207d.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-7e73750556.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo '45b0ecad92faf5279fe404df148d7b73771a1352f0d0883b18bf72d59dd6320a  input.zip' | sha256sum -c -
+          echo '6f3acacb1a77e440b7800a977c59a9beb2bbb539043327973b2d6105ce917fcc  input.zip' | sha256sum -c -
           unzip -qo input.zip
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = 'd427ed795b42b0f8266ec2c1bf06c0a577b46e99'
           git add -A
-          test "$(git write-tree)" = '9090a0207d78160c9b830b3fce69bb5415762694'
+          test "$(git write-tree)" = '7e737505568ea6b1687c5eaa02c2f912e728ff4c'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -49,7 +49,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne '45b0ecad92faf5279fe404df148d7b73771a1352f0d0883b18bf72d59dd6320a') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne '6f3acacb1a77e440b7800a977c59a9beb2bbb539043327973b2d6105ce917fcc') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
