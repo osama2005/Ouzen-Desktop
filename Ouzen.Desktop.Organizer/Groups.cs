@@ -23,8 +23,8 @@ internal sealed partial class MainWindow
         var p = Section(active.S("name"));
         var buttons = new List<UIElement>{
    Btn(L("Files","ملفات"),async()=>await AddLinks((await Pick(true)).Select(x=>x.Path)),true,"\uE710"),
-   Btn(L("Folder","مجلد"),async()=>{if(await Folder() is {} f)await AddLinks([f.Path]);}),
-   Btn(L("Website","موقع"),async()=>{var u=await Prompt("https://");if(u==null)return;if(!Uri.TryCreate(u,UriKind.Absolute,out var uri)||uri.Scheme is not ("http" or "https"))throw new InvalidDataException("HTTPS / HTTP");await AddLinks([uri.AbsoluteUri]);}),
+   Btn(L("Folder","مجلد"),async()=>{if(await Folder() is {} f)await AddLinks(new[] { f.Path });}),
+   Btn(L("Website","موقع"),async()=>{var u=await Prompt("https://");if(u==null)return;if(!Uri.TryCreate(u,UriKind.Absolute,out var uri)||uri.Scheme is not ("http" or "https"))throw new InvalidDataException("HTTPS / HTTP");await AddLinks(new[] { uri.AbsoluteUri });}),
    Btn(L("Store app","تطبيق المتجر"),async()=>{
     var packages=await Task.Run(()=>{
      var list=new SortedDictionary<string,string>();var manager=new Windows.Management.Deployment.PackageManager();
@@ -32,7 +32,7 @@ internal sealed partial class MainWindow
      return list;
     });
     if(packages.Count==0)throw new Exception(L("No Store apps are accessible.","لم تتوفر تطبيقات المتجر."));
-    var form=Stack();var select=Select(form,"",packages.Keys.ToArray(),0);if(await Dialog(L("Store apps","تطبيقات المتجر"),form,L("Add","إضافة")))await AddLinks([@"shell:AppsFolder\"+packages.Values.ElementAt(select.SelectedIndex)]);
+    var form=Stack();var select=Select(form,"",packages.Keys.ToArray(),0);if(await Dialog(L("Store apps","تطبيقات المتجر"),form,L("Add","إضافة")))await AddLinks(new[] { @"shell:AppsFolder\"+packages.Values.ElementAt(select.SelectedIndex) });
    }),
    Btn(L("Sort A–Z","ترتيب"),()=>Mutate(arr=>{var a=arr[i]!.AsObject().A("items");var values=a.Select(x=>x!.ToString()).OrderBy(x=>Path.GetFileName(x)).ToArray();a.Clear();foreach(var v in values)a.Add(v);}))};
         if (!dock)

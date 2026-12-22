@@ -36,7 +36,7 @@ internal sealed partial class MainWindow
     }
     Button MakeButton(string title, bool primary, string? glyph)
     {
-        var b = new Button { Content = title, FontSize = 13 * zoom, MinHeight = 34, Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(7), Background = Brush(primary ? accent : elevated), BorderBrush = Brush(primary ? accent : border), Foreground = Brush(primary ? "#FFFFFF" : fg) };
+        var b = new Button { Content = title, FontSize = 13 * zoom, MinHeight = 34, Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(8), Background = Brush(primary ? accent : elevated), BorderBrush = Brush(primary ? accent : border), Foreground = Brush(primary ? "#FFFFFF" : fg) };
         if (glyph != null)
         {
             var r = Row(8);
@@ -138,13 +138,19 @@ internal sealed partial class MainWindow
         return details;
     }
     void Line(StackPanel p) => p.Children.Add(new Border { Height = 1, Background = Brush(border), Margin = new Thickness(0, 3, 0, 3) });
+    readonly Dictionary<string, BitmapImage> coverImages = new(StringComparer.OrdinalIgnoreCase);
     Image Picture(string path, double h, double w = double.NaN)
     {
         var image = new Image { Height = h, Width = w, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
         if (File.Exists(path))
         {
-            var src = new BitmapImage { DecodePixelWidth = (int)(double.IsNaN(w) ? Math.Min(1300, h * 3) : w * 2), AutoPlay = false };
-            src.UriSource = new Uri(Path.GetFullPath(path));
+            bool stock = path.StartsWith(Path.Combine(Library.Assets, "Covers") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            if (!coverImages.TryGetValue(path, out var src))
+            {
+                src = new BitmapImage { DecodePixelWidth = stock ? 600 : (int)(double.IsNaN(w) ? Math.Min(1300, h * 3) : w * 2), AutoPlay = false };
+                src.UriSource = new Uri(Path.GetFullPath(path));
+                if (stock && coverImages.Count < 16) coverImages[path] = src;
+            }
             image.Source = src;
         }
         return image;
@@ -225,7 +231,7 @@ internal sealed partial class MainWindow
         if (multiple)
             return await p.PickMultipleFilesAsync();
         var file = await p.PickSingleFileAsync();
-        return file == null ? [] : [file];
+        return file == null ? Array.Empty<StorageFile>() : new[] { file };
     }
     async Task<StorageFolder?> Folder()
     {

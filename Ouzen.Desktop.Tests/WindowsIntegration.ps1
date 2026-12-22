@@ -38,7 +38,7 @@ function Close-Engine {
     if (!$window -or ![OuzenWindow]::PostMessage($window,16,0,0) -or !$core.WaitForExit(12000) -or (Test-Path "$state\running.lock")) {throw 'Engine shutdown failed'}
 }
 function Get-Quick($path) {
-    $q=Start-Process -FilePath $path -PassThru
+    $q=Start-Process -FilePath $path -PassThru -ArgumentList '--quick'
     Wait-For { $q.Refresh(); $q.MainWindowTitle -like 'Ouzen Desktop*Quick' -and $q.Responding -and [OuzenWindow]::IsWindowEnabled([OuzenWindow]::GetDlgItem($q.MainWindowHandle,31)) } 'No responsive Quick window'
     Wait-For { (Test-Path $log) -and (Get-Content $log -Tail 1) -match 'Engine connected' } 'No connection to engine'
     return $q
@@ -79,7 +79,24 @@ Write-Host "PASS installer and all $count portable files match"
 $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Ouzen Desktop.lnk'
 $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne "$installation\$exe") {throw 'Incorrect desktop shortcut'}
-$null=New-Item -ItemType Directory -Path $state -Force
+$env:OUZEN_CHECK_UI='1'
+function Check-Library($language) {
+    $file="$state\Library-$language.png"
+    Wait-For { (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 76
+    if ((Get-Item $file).Length -lt 170000) {throw "Empty capture $language"}
+    Copy-Item $file "$PSScriptRoot\Screens\" -Force
+    Write-Host "PASS $language 9 images, card selection, video filter, search, gallery and library"
+}
+$launcher=Start-Process $shortcut.TargetPath -PassThru
+if (!$launcher.WaitForExit(30000)) {throw 'Default shortcut did not open the full editor'}
+$editor=Get-Process Ouzen.Desktop.UI
+Check-Library 'EN'
+$editor.Refresh()
+if (!$editor.Responding -or $editor.MainWindowTitle -ne 'Ouzen Desktop') {throw 'Missing default window'}
+Write-Host 'PASS clean first launch via desktop shortcut target'
+& "$PSScriptRoot\Measure.ps1" -Seconds 4 -Scenario full -Output "$env:RUNNER_TEMP\full.csv" | Format-Table
+Close-UI $editor
+Close-Engine
 '{"schema":1,"lang":"ar","profile":"desktop","theme":"Ouzen Blue","walls":{},"widgets":[],"docks":[],"groups":[],"rules":[]}' | Set-Content "$state\settings.json" -Encoding utf8NoBOM
 $q=Get-Quick $shortcut.TargetPath
 $first=Get-Process Ouzen.Desktop.Core
@@ -101,15 +118,17 @@ $q=Get-Quick "$installation\$exe"
 if ((Get-Process Ouzen.Desktop.Core).Id -ne $first.Id) {throw 'Duplicate engine'}
 Write-Host 'PASS reconnect to existing engine'
 & "$PSScriptRoot\Measure.ps1" -Seconds 6 -Scenario quick -Output "$env:RUNNER_TEMP\quick.csv" | Format-Table
+Invoke-Control $q 2
 Invoke-Control $q 30
 if (!$q.WaitForExit(30000)) {throw 'WinUI handoff failed'}
-Start-Sleep -Seconds 3
+Check-Library 'AR'
 $full=Get-Process Ouzen.Desktop.UI
 if (!$full.MainWindowHandle -or !$full.Responding -or $full.MainWindowTitle -ne 'Ouzen Desktop') {throw 'Missing full window'}
 $navMsg=[OuzenWindow]::RegisterWindowMessage('Ouzen.Desktop.Navigate.1')
-foreach ($idx in 1..10) {
+$pages=@('home','walls','widgets','dock','groups','themes','personal','profiles','monitor','settings','about')
+foreach ($idx in 0..10) {
     if (![OuzenWindow]::PostMessage($full.MainWindowHandle,$navMsg,$idx,0)) {throw "Navigation failed $idx"}
-    Start-Sleep -Milliseconds 580
+    Wait-For { (Get-Content "$state\ui.log" -Tail 1) -like "*Rendered $($pages[$idx])" } "Did not render $($pages[$idx])" 24
     $full.Refresh()
     if ($full.HasExited -or !$full.Responding) {throw "Editor stopped at page $idx"}
 }
@@ -122,6 +141,7 @@ if (!$un.WaitForExit(20000)) {throw 'Uninstall did not finish'}
 Wait-For { !(Test-Path "$installation\$exe") -and !(Test-Path $link) } 'Uninstall did not remove program and shortcut'
 if (!(Test-Path "$state\settings.json")) {throw 'Uninstaller removed personal settings'}
 Write-Host 'PASS clean shutdown and uninstall with preserved user data'
+Remove-Item Env:\OUZEN_CHECK_UI
 $q=Get-Quick "$portableApp\$exe"
 Close-UI $q
 Close-Engine

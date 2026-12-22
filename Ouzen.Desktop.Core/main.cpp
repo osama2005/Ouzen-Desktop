@@ -232,7 +232,7 @@ void menu() {
     PostMessageW(host, WM_NULL, 0, 0);
     modal = false;
     if (id == 1 || id == 2 || id == 10)
-        launchUI(id == 2 ? L"walls" : id == 10 ? L"settings" : L"home");
+        launchUI(id == 2 ? L"walls" : id == 10 ? L"settings" : L"");
     if (id == 3)
         walls::advance();
     if (id >= 4 && id <= 8) {

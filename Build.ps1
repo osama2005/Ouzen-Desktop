@@ -31,9 +31,15 @@ if ($NativeDirectory) {
     Invoke-Checked 'windres' @('-I.','-i','Ouzen.Desktop.Launcher/Launcher.rc','-O','coff','-o',"$Build\launcher.res")
     Invoke-Checked $Cxx @('-std=c++20','-O1','-s','-static','-municode','-mwindows','-DUNICODE','-D_UNICODE','-IThirdParty','-I.','Ouzen.Desktop.Launcher/main.cpp',"$Build\launcher.res",'-o',"$App\OuzenDesktop.exe",'-luser32','-lgdi32','-lshell32','-lole32','-ladvapi32','-lcomdlg32','-luuid')
  }
-foreach ($needed in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.exe','Microsoft.WindowsAppRuntime.dll','coreclr.dll','resources.pri','Assets\Ouzen.ico')) {
+foreach ($needed in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.exe','Microsoft.WindowsAppRuntime.dll','coreclr.dll','Assets\Ouzen.ico')) {
     if (!(Test-Path -LiteralPath (Join-Path $App $needed))) {throw "Incomplete publish. Missing $needed"}
 }
+$packages=@(Get-ChildItem -Path $App -Filter *.pri | Where-Object { $_.Name -match '^(Ouzen.*|resources)\.pri$' })
+if (!$packages.Count) {
+    Get-ChildItem Ouzen.Desktop.UI/bin,Ouzen.Desktop.UI/obj -Filter *.pri -Recurse | ForEach-Object {Write-Host $_.FullName}
+    throw 'The application resource index is missing'
+}
+$packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length) bytes"}
 Copy-Item Notices -Destination $App -Recurse -Force
 New-Item -ItemType Directory -Path "$App\Ouzen.Desktop.Tests\Screens" -Force | Out-Null
 Copy-Item Ouzen.Desktop.Tests/Screens/*.png -Destination "$App\Ouzen.Desktop.Tests\Screens" -Force

@@ -35,4 +35,13 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
+  <Target Name="CopyDesktopResources" AfterTargets="Publish">
+    <ItemGroup>
+      <_OuzenPri Include="$(ProjectPriFullPath)" Condition="Exists('$(ProjectPriFullPath)')" />
+      <_OuzenPri Include="$(TargetDir)Ouzen*.pri;$(TargetDir)resources*.pri" Condition="'$(ProjectPriFullPath)' == '' Or !Exists('$(ProjectPriFullPath)')" />
+      <_OuzenXbf Include="$(TargetDir)*.xbf" />
+    </ItemGroup>
+    <Message Importance="high" Text="Ouzen PRI @(_OuzenPri) and XAML @(_OuzenXbf)" />
+    <Copy SourceFiles="@(_OuzenPri);@(_OuzenXbf)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

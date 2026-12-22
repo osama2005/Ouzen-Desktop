@@ -2,13 +2,15 @@
 
 [العربية](README.md) · [Releases](https://github.com/osama2005/Ouzen-Desktop/releases)
 
-A Windows x64 desktop customization app by أسامة محمد الحاج. Quick view starts without loading .NET or WinUI. The full editor opens on request. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
+A Windows x64 desktop customization app by أسامة محمد الحاج. The desktop shortcut opens the WinUI wallpaper library. Choose Ouzen Desktop - Quick from Start for the lightweight native controls. The launcher also falls back to Quick if WinUI cannot start. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
 
 ## Install
 
 On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the portable archive in full and open `OuzenDesktop.exe`. Exit the previous installation before updating. The installer is unsigned. Check the published sums after downloading. The desktop application, the full editor and the engine must stay together.
 
-![Ouzen Quick view in Arabic](Ouzen.Desktop.Tests/Screens/Quick-Home-AR.png)
+![The Windows wallpaper library](Ouzen.Desktop.Tests/Screens/Library-EN.png)
+
+Select a card to inspect it, click the larger image to preview, then choose a display and apply. The blue check marks your selection. A green screen identifies the active wallpaper. Drop a file or folder onto the window, or use the arrow beside Add Wallpaper. The local Gallery lets you restore removed built-ins. The sort menu also contains favorites, list view and the slideshow editor.
 
 ## Build on Windows
 

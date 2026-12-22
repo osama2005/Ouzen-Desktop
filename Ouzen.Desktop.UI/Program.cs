@@ -115,7 +115,7 @@ internal static class Program
             Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY_PID", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
             Marshal.ThrowExceptionForHR(WindowsAppRuntime_EnsureIsLoaded());
             Log("App runtime loaded");
-            RunXaml(route < 0 ? "home" : Pages[route]);
+            RunXaml(route < 0 ? "walls" : Pages[route]);
             GC.KeepAlive(single);
             return exitCode;
         }

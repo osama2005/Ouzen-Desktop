@@ -2,6 +2,10 @@
 
 Use a clean local Windows profile. The automated Server checks cover launch, UI handoff and package integrity. Hardware testing on the client versions remains separate.
 
+## Automated Windows integration
+
+Run `WindowsIntegration.ps1` only on a disposable GitHub-hosted Windows worker with an unused user profile. It verifies the silent installer against every file in the portable archive and starts the default shortcut target without arguments. The hosted check captures the actual WinUI client area at 1536 × 864, including loaded thumbnails, in both languages. Native window caption buttons are drawn separately by Windows. The check invokes the card and filter controls, enters a search, switches tabs and checks the resulting selection. It also verifies each navigation route, native Quick settings, single-engine reconnection and uninstall with retained data. The environment flag and hosted-runner guard keep these captures and sample actions out of ordinary sessions.
+
 ## Setup and IPC
 
 - [ ] Use a standard local account on Windows 10 22H2 and Windows 11 x64 with Media Foundation. Install without elevation and disconnect the network.

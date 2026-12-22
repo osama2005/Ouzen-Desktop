@@ -37,7 +37,7 @@ assert all('OuzenDesktop.exe' in line for line in setup.splitlines() if 'CreateS
 assert '--quick' in setup and '--full' in setup
 dll=files['Ouzen.Desktop.UI.dll'].read_bytes()
 assert b'WindowsAppRuntime_EnsureIsLoaded' in dll and b'UndockedRegFreeWinRTCS' not in dll
-assert 'resources.pri' in names and b'InitializeComponent' in dll
+assert any(n.endswith('.pri') and n.startswith(('ouzen', 'resources')) for n in names) and b'InitializeComponent' in dll
 shell=ET.parse("Ouzen.Desktop.UI/Shell.xaml")
 refs=re.findall(r'Find<\w+>\("(\w+)"\)',Path("Ouzen.Desktop.UI/MainWindow.cs").read_text())
 namesX={e.attrib.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name') for e in shell.iter()}

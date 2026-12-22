@@ -570,6 +570,8 @@ void fallback(const string &why) {
     readyEvent.reset();
     full.reset();
     record("WinUI unavailable: " + why);
+    ShowWindow(host, SW_SHOWNORMAL);
+    SetForegroundWindow(host);
     status = tr(L"Full interface unavailable. Quick view is ready. See Settings for logs.",
                 L"تعذر فتح الواجهة الكاملة. يمكنك المتابعة هنا وفتح السجلات من الإعدادات.");
     if (!connected && !busy)
@@ -688,6 +690,11 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     fallback("exit " + code(result));
                 } else if (ticks() > deadline)
                     fallback("startup timeout");
+                else if (modern && ticks() + 19500 >= deadline && !IsWindowVisible(h)) {
+                    ShowWindow(h, SW_SHOWNOACTIVATE);
+                    UpdateWindow(h);
+                    record("Showing progress while the editor loads");
+                }
             }
             return 0;
         case Route:
@@ -784,10 +791,12 @@ int launch() {
             throw std::runtime_error("Another copy of Ouzen is open. Close it first.");
         ShowWindowAsync(previous, SW_RESTORE);
         SetForegroundWindow(previous);
-        PostMessageW(previous, Route, route, groupsRoute ? 2 : fullOnly);
+        PostMessageW(previous, Route, route, groupsRoute ? 2 : (fullOnly || !quickOnly));
         return 0;
     }
-    modern = fullOnly && !quickOnly;
+    modern = fullOnly || !quickOnly;
+    if (modern && route < 0)
+        page = 1;
     record("1.0.2 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW wc{};
@@ -806,14 +815,15 @@ int launch() {
     scale(GetDpiForWindow(host));
     resize(CW_USEDEFAULT, 0);
     update();
-    ShowWindow(host, SW_SHOWNORMAL);
-    UpdateWindow(host);
-    SetForegroundWindow(host);
-    record("Quick window shown");
-    if (modern)
+    if (modern) {
         showFull();
-    else
+    } else {
+        ShowWindow(host, SW_SHOWNORMAL);
+        UpdateWindow(host);
+        SetForegroundWindow(host);
+        record("Quick window shown");
         connect();
+    }
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && page != 0) {

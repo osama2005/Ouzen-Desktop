@@ -223,6 +223,8 @@ inline void advance() {
                 opts = J::object();
             opts["path"] = list[i];
             opts["source"] = list[i];
+            if (state.contains("mute"))
+                opts["mute"] = flag(state, "mute", true);
             state["walls"] = J{{"*", opts}};
             saveState();
             deadline = 0;

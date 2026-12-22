@@ -33,13 +33,13 @@ internal sealed partial class MainWindow : Window
     readonly DispatcherTimer polling = new();
     readonly nint hwnd;
     bool ready, busy, rendering, closed, refreshing, light, collapsed, modal, willExit;
-    bool minimized, requestedMetrics;
+    bool minimized, requestedMetrics, expandNarrow;
     readonly Stack<string> backStack = new();
     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     int bucket = -1;
     string accent = "#287EFF", surface = "#252932", border = "#373C46", muted = "#A9AFBA", fg = "#F4F5F7", elevated = "#2D313B";
     string tab = ""; double zoom = 1;
-    double WidthAvailable => Math.Max(300, root.ActualWidth - (collapsed ? 72 : 222) - (inspector.Visibility == Visibility.Visible ? 312 : 0) - 62);
+    double WidthAvailable => CanvasWidth;
     T Find<T>(string name) where T : class => shell.FindName(name) as T ?? throw new InvalidOperationException("Control not found: " + name);
     delegate nint WndProc(nint window, uint message, nint w, nint l, nuint id, nuint data);
     readonly WndProc handler;
@@ -69,6 +69,15 @@ internal sealed partial class MainWindow : Window
         hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         handler = (h, m, w, l, id, data) =>
         {
+            // A hosted test desktop can be 1024 pixels wide. Let the test size its own
+            // window beyond that work area, without changing display or DPI settings.
+            if (m == 0x0024 && l != 0 && CheckLibrary)
+            {
+                var result = DefSubclassProc(h,m,w,l);
+                Marshal.WriteInt32(l,32,4096);
+                Marshal.WriteInt32(l,36,4096);
+                return result;
+            }
             if (Program.NavMessage != 0 && m == Program.NavMessage && w >= 0 && w < Program.Pages.Length)
             {
                 DispatcherQueue.TryEnqueue(() => Go(Program.Pages[(int)w]));
@@ -91,8 +100,13 @@ internal sealed partial class MainWindow : Window
         {
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
             double scale = GetDpiForWindow(hwnd) / 96d;
-            var width = Math.Min((int)(1460 * scale), area.Width - 24);
-            var height = Math.Min((int)(910 * scale), area.Height - 22);
+            var width = Math.Min((int)(1552 * scale), area.Width - 24);
+            var height = Math.Min((int)(880 * scale), area.Height - 22);
+            if (CheckLibrary)
+            {
+                width = 1552;
+                height = 872;
+            }
             AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
             if (AppWindow.Presenter is OverlappedPresenter pres)
             {
@@ -101,7 +115,12 @@ internal sealed partial class MainWindow : Window
             }
         }
         catch (Exception ex) { Program.Log("Window sizing " + ex.Message); }
-        Find<Button>("Toggle").Click += (_, _) => Run(async () => { S["compact"] = !collapsed; await Save(); });
+        try
+        {
+            ExtendsContentIntoTitleBar = true;
+            SetTitleBar(Find<Grid>("DragArea"));
+        }
+        catch (Exception e) { Program.Log("Title drag area " + e.Message); }
         vm.Redraw += () => { delay.Stop(); search.Text = ""; tab = ""; selectedId = ""; undo.Clear(); redo.Clear(); scroll.ChangeView(null, 0, null, true); Draw(); };
         search.TextChanged += (_, _) => { if (ready && !rendering) { delay.Stop(); delay.Start(); } };
         delay.Tick += (_, _) =>
@@ -110,6 +129,7 @@ internal sealed partial class MainWindow : Window
             if (search.Text.Trim() == vm.Query)
                 return;
             vm.Query = search.Text.Trim();
+            offset = 0;
             if (vm.Page is not ("walls" or "widgets" or "themes" or "groups" or "dock"))
                 vm.Page = "walls";
             Draw();
@@ -117,8 +137,8 @@ internal sealed partial class MainWindow : Window
         layoutDelay.Tick += (_, _) => { layoutDelay.Stop(); Draw(); };
         root.SizeChanged += (_, e) =>
         {
-            var newBucket = (int)e.NewSize.Width / 80;
-            if (ready && bucket != newBucket && (vm.Page == "walls" || collapsed != (S.B("compact") || e.NewSize.Width < 1160)))
+            var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
+            if (ready && bucket != newBucket && (vm.Page == "walls" || collapsed != (S.B("compact") || (e.NewSize.Width < 1120 && !expandNarrow))))
             {
                 bucket = newBucket;
                 layoutDelay.Stop();
@@ -149,6 +169,7 @@ internal sealed partial class MainWindow : Window
                 Run(async () => { if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen and restore Windows settings?", "الخروج واستعادة إعدادات ويندوز؟"))) await ExitAll(); });
             }
         };
+        RegisterShortcuts();
         root.Loaded += Start;
         root.Background = Brush("#191C24");
         rail.Background = Brush("#222630");
@@ -164,6 +185,7 @@ internal sealed partial class MainWindow : Window
             await vm.Read(true);
             if (closed)
                 return;
+            SeedCollection();
             ready = true;
             Draw();
             if (!Program.Ready())
@@ -172,18 +194,16 @@ internal sealed partial class MainWindow : Window
                 Close();
                 return;
             }
-            await Seed();
             if (closed)
                 return;
-            if (vm.Page is "walls" or "home")
-                Draw();
             Program.Log("Library ready, " + vm.Walls.Count + " entries");
+            if (CheckLibrary) await CheckLibraryAsync();
             if (db.Recovery != null)
                 Warn(L("An unreadable library was backed up under Recovery. Your original media is unchanged.", "حُفظت نسخة من المكتبة التالفة في مجلد Recovery. ملفاتك الأصلية لم تتغيّر."));
             if (S.B("autoUpdates") && S.S("feed").Length > 0)
                 await CheckUpdate(false);
         }
-        catch (Exception e) { Program.Log(e.ToString()); if (closed) return; if (!Program.Launched && Program.Supervised) { willExit = true; Close(); return; } Warn(e.Message); if (!ready) { items.Children.Clear(); items.Children.Add(Btn(L("Reconnect", "إعادة الاتصال"), async () => { await vm.Read(true); ready = true; Draw(); await Seed(); Draw(); }, true)); } }
+        catch (Exception e) { Program.Log(e.ToString()); if (closed) return; if (!Program.Launched && Program.Supervised) { willExit = true; Close(); return; } Warn(e.Message); if (!ready) { items.Children.Clear(); items.Children.Add(Btn(L("Reconnect", "إعادة الاتصال"), async () => { await vm.Read(true); SeedCollection(); ready = true; Draw(); }, true)); } }
     }
     async Task ExitAll()
     {
@@ -200,6 +220,7 @@ internal sealed partial class MainWindow : Window
     {
         if (!ready || busy || closed || modal)
             return;
+        if (page == "walls" && vm.Page != "walls") gallery = false;
         if (remember && page != vm.Page)
         {
             if (backStack.Count >= 64)
@@ -287,7 +308,8 @@ internal sealed partial class MainWindow : Window
             foreach (var p in new[] { nav, foot, heading, items, details, quick })
                 p.Children.Clear();
             brand.Children.Clear();
-            collapsed = S.B("compact") || root.ActualWidth < 1160;
+            if (root.ActualWidth >= 1120) expandNarrow=false;
+            collapsed = S.B("compact") || (root.ActualWidth < 1120 && !expandNarrow);
             light = S.S("appearance") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
@@ -299,7 +321,7 @@ internal sealed partial class MainWindow : Window
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
             root.FlowDirection = Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
             root.Language = Ar ? "ar" : "en-US";
-            root.ColumnDefinitions[0].Width = new GridLength(collapsed ? 68 : 222);
+
             root.Background = Brush(light ? "#F3F5F9" : "#191C24");
             rail.Background = Brush(light ? "#E9EDF4" : "#222630");
             try
@@ -307,7 +329,7 @@ internal sealed partial class MainWindow : Window
                 if (AppWindowTitleBar.IsCustomizationSupported())
                 {
                     var t = AppWindow.TitleBar;
-                    t.BackgroundColor = Colour(light ? "#F3F5F9" : "#191C24");
+                    t.BackgroundColor = Microsoft.UI.Colors.Transparent;
                     t.ButtonBackgroundColor = t.BackgroundColor;
                     t.ForegroundColor = Colour(fg);
                     t.ButtonForegroundColor = Colour(fg);
@@ -317,48 +339,7 @@ internal sealed partial class MainWindow : Window
             inspector.Background = Brush(surface);
             inspector.BorderBrush = Brush(border);
             inspector.Visibility = Visibility.Collapsed;
-            inspector.Width = root.ActualWidth < 1000 ? 248 : 286;
-            var name = Stack(2);
-            name.Children.Add(Txt("Ouzen Desktop", 16, true));
-            name.Children.Add(Txt("Your Desktop, Your Rules.", 11, false, muted));
-            var row = Row(10);
-            row.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 36, 36));
-            if (!collapsed)
-                row.Children.Add(name);
-            brand.Children.Add(row);
-            string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
-             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop organization", "Themes", "Personalization", "Smart profiles", "System monitor", "Settings", "About"];
-            string[] icons = ["\uE80F", "\uEB9F", "\uECA5", "\uE7F4", "\uE8B7", "\uE790", "\uE771", "\uE945", "\uE9D9", "\uE713", "\uE946"];
-            for (int i = 0; i < labels.Length; i++)
-            {
-                var page = Program.Pages[i];
-                var selected = page == vm.Page;
-                var b = IconBtn(icons[i], labels[i], () => Go(page), !collapsed);
-                b.Height = 43;
-                b.HorizontalAlignment = HorizontalAlignment.Stretch;
-                b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                b.Background = selected ? Brush(light ? "#CFE1FF" : "#2D4568") : Brush("#000000", 0);
-                b.BorderBrush = Brush(accent);
-                b.BorderThickness = selected ? new Thickness(3, 0, 0, 0) : new Thickness(0);
-                if (i == 10)
-                {
-                    foot.Children.Add(Txt("v1.0.2", 11, false, muted));
-                    foot.Children.Add(IconBtn("\uE895", L("Check for updates", "التحقق من التحديثات"), () => Run(() => CheckUpdate(true)), !collapsed));
-                }
-                (i == 10 ? foot : nav).Children.Add(b);
-            }
-            search.PlaceholderText = vm.Page == "walls" ? L("Search wallpapers…", "ابحث عن خلفية…") : L("Search library…", "بحث في المكتبة…");
-            search.Background = Brush(elevated);
-            search.BorderBrush = Brush(border);
-            ToolTipService.SetToolTip(Find<Button>("Toggle"), L("Collapse sidebar", "طي القائمة"));
-            if (backStack.Count > 0)
-                quick.Children.Add(IconBtn(Ar ? "\uE76C" : "\uE72B", L("Back", "رجوع"), () => { if (!busy && !modal && backStack.Count > 0) Go(backStack.Pop(), false); }));
-            quick.Children.Add(IconBtn("\uE72C", L("Refresh", "تحديث"), () => Run(Refresh)));
-            quick.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769", L("Pause / play live wallpapers", "إيقاف أو تشغيل الخلفيات المتحركة"), () => Run(async () => { S["pause"] = !S.B("pause"); await Save(); })));
-            quick.Children.Add(IconBtn("\uE713", labels[9], () => Go("settings")));
-            if (vm.Page != "walls")
-                heading.Children.Add(Txt(labels[Math.Max(0, Array.IndexOf(Program.Pages, vm.Page))], 23, true));
+            DrawNavigation();
             switch (vm.Page)
             {
                 case "walls":
@@ -396,6 +377,7 @@ internal sealed partial class MainWindow : Window
             else if (vm.Warning.Length > 0)
                 Warn(vm.Warning);
             SchedulePolling(true);
+            if (CheckLibrary) Program.Log("Rendered " + vm.Page);
         }
         catch (Exception e) { Program.Log(e.ToString()); if (!Program.Launched && Program.Supervised) throw; Warn(e.Message); }
         finally { rendering = false; }
