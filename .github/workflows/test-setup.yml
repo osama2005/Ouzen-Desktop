@@ -20,16 +20,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-1f01f87003.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-e8a43ef3a2.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo '8b8c0dfb198362a8078974dd6b64e0ddaff5976bba6bd1d8448f2fa24c8e449a  input.zip' | sha256sum -c -
+          echo 'e47f7b1b1e34a81438a196456af94c677e13465a7201c2b8f164255a72532b63  input.zip' | sha256sum -c -
           unzip -qo input.zip
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = '9b489051319f4c26682455882ec7b44f62a80974'
           git add -A
-          test "$(git write-tree)" = '1f01f8700355ead6d67dd88a0f3d6b35f967caa5'
+          test "$(git write-tree)" = 'e8a43ef3a220d1ae9c213ee6ab04bf851190c146'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -49,7 +49,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne '8b8c0dfb198362a8078974dd6b64e0ddaff5976bba6bd1d8448f2fa24c8e449a') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne 'e47f7b1b1e34a81438a196456af94c677e13465a7201c2b8f164255a72532b63') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -61,6 +61,9 @@ jobs:
         shell: pwsh
         run: |
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          # This trial uses quick compression and never stages a release.
+          $nsi="src/Ouzen.Desktop.Installer/Setup.nsi"
+          (Get-Content -LiteralPath $nsi -Raw).Replace("SetCompressor /SOLID lzma","SetCompressor zlib").Replace("SetCompressorDictSize 8","") | Set-Content -LiteralPath $nsi -Encoding utf8NoBOM
           ./src/Build.ps1 -NativeDirectory "$pwd\native"
       - name: Package portable files
         shell: pwsh
