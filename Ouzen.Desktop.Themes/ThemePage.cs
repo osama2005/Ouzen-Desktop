@@ -1,0 +1,147 @@
+namespace Ouzen;
+
+internal sealed partial class MainWindow
+{
+    static readonly (string name, string accent, string bg, string style, bool light)[] Palettes = [
+    ("Ouzen Blue","#287EFF","#20242E","modern",false),("Pure Black","#6090DB","#000000","solid",false),("Windows Fluent","#0067C0","#E4EBF4","glass",true),
+ ("Minimal White","#215F9F","#FFFFFF","minimal",true),("Graphite","#647788","#2C3036","classic",false),("Midnight","#4058AC","#151930","rounded",false),
+ ("Ocean","#027EA0","#0A3345","glass",false),("Forest","#248660","#183D31","modern",false),("Sunset","#C74E31","#3E2230","rounded",false),
+ ("Anime","#CE4D92","#271D3C","glass",false),("Gaming","#2969CE","#121722","outline",false),("AMOLED","#008871","#000000","minimal",false),
+ ("Purple","#8453C9","#2E2042","rounded",false),("Nordic","#3F708A","#E6EDF1","classic",true),("Classic Windows","#1657AA","#D3D8DB","classic",true)];
+    static Obj Palette(int i)
+    {
+        var x = Palettes[i];
+        return new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
+    }
+    Obj? chosenTheme;
+    async Task ImportTheme()
+    {
+        var file = (await Pick(false, ".ouzentheme")).FirstOrDefault();
+        if (file == null)
+            return;
+        var result = await Task.Run(() => Packages.Read(file.Path, Path.Combine(Library.Root, "Themes")));
+        if (result.S("file") != "")
+        {
+            var w = await ReadWall(result.S("file"));
+            db.Add(w);
+        }
+        var name = result.S("name");
+        if (db.Load("themes").ContainsKey(name) || Palettes.Any(p => p.name == name))
+            name += " · " + Access.Id()[..6];
+        if (name.Length > 100)
+            name = name[..90] + Access.Id()[..6];
+        result["name"] = name;
+        db.Save("themes", name, result);
+        chosenTheme = result;
+        Draw();
+    }
+    async Task EditTheme(Obj template)
+    {
+        var t = template.Copy();
+        var p = Stack();
+        var name = Field(p, L("Name", "الاسم"), t.S("name") + " 2");
+        foreach (var (id, label) in new[] { ("accent", L("Accent", "لون التمييز")), ("bg", L("Surface", "الخلفية")), ("fg", L("Text", "النص")) })
+            SetText(p, label + "  #RRGGBB", t, id);
+        Choice(p, L("Appearance", "المظهر"), t, "appearance", ["dark", "light", "system"], Ar ? ["داكن", "فاتح", "النظام"] : ["Dark", "Light", "System"]);
+        var styles = Styles.Concat(DockStyles).Distinct().ToArray();
+        Choice(p, L("Panel style", "نمط اللوحات"), t, "style", styles);
+        var walls = vm.Walls;
+        int i = walls.FindIndex(w => w.Path == t.S("file"));
+        var choice = Select(p, L("Include wallpaper", "تضمين الخلفية"), walls.Select(w => w.Name).Prepend(L("None", "بدون")).ToArray(), i + 1);
+        int[] limits = [15, 24, 30, 60];
+        Select(p, "FPS", limits.Select(x => x.ToString()).ToArray(), Array.IndexOf(limits, t.I("limit", 60)), n => t["limit"] = limits[n]);
+        if (!await Dialog(L("Theme editor", "محرر الثيم"), p, L("Save copy", "حفظ نسخة")))
+            return;
+        var value = name.Text.Trim();
+        if (value.Length is < 1 or > 100 || Palettes.Any(x => x.name == value) || !new[] { "accent", "fg", "bg" }.All(k => ValidColor(t.S(k))))
+            throw new InvalidDataException(L("Check the colors and choose a unique name.", "تحقق من الألوان واختر اسمًا مميزًا."));
+        if (db.Load("themes").ContainsKey(value) && !await Confirm(L("Replace this local theme?", "استبدال هذا الثيم المحلي؟")))
+            return;
+        t["name"] = value;
+        t.Remove("file");
+        if (choice.SelectedIndex > 0)
+            t["file"] = walls[choice.SelectedIndex - 1].Path;
+        db.Save("themes", value, t);
+        chosenTheme = t;
+        Draw();
+    }
+    void Themes()
+    {
+        var saved = db.Load("themes");
+        chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? Palette(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
+        var t = chosenTheme;
+        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(Palette(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = Palette(0); await ApplyTheme(chosenTheme, true, true, true, true, false, false); })));
+        var p = Inspect(t.S("name"));
+        bool hasFile = t.S("file") != "";
+        if (hasFile)
+        {
+            var wall = vm.Walls.FirstOrDefault(x => x.Path == t.S("file"));
+            if (wall != null)
+                p.Children.Add(Round(Picture(wall.Cover, 120)));
+        }
+        var preview = new Border { Background = Brush(t.S("bg")), Padding = new Thickness(20), Child = Txt("Ouzen   09:41", 19, true, t.S("fg")), CornerRadius = new(10), BorderThickness = new(3), BorderBrush = Brush(t.S("accent")) };
+        p.Children.Add(preview);
+        var ui = Toggle(p, L("Interface", "الواجهة"), true);
+        var widgets = Toggle(p, L("Widgets", "الويدجت"), true);
+        var dock = Toggle(p, L("Dock", "الشريط"), true);
+        var groups = Toggle(p, L("Groups", "المجموعات"), true);
+        var performance = Toggle(p, L("Frame limit", "سقف الإطارات"), false);
+        var file = hasFile ? Toggle(p, L("Wallpaper", "الخلفية"), true) : null;
+        ButtonFull(p, L("Apply selected parts", "تطبيق العناصر المحددة"), () => ApplyTheme(t, ui.IsOn, widgets.IsOn, dock.IsOn, groups.IsOn, performance.IsOn, file?.IsOn == true), true);
+        ButtonFull(p, L("Edit / copy", "تعديل أو نسخ"), () => EditTheme(t));
+        ButtonFull(p, L("Export .ouzentheme", "تصدير ‎.ouzentheme"), async () =>
+        {
+            var dest = await SaveAs("Ouzen-Theme", ".ouzentheme");
+            if (dest == null)
+                return;
+            await Task.Run(() => Packages.Write(dest.Path, t));
+            Warn(L("Theme exported.", "تم تصدير الثيم."), true);
+        });
+        if (saved.ContainsKey(t.S("name")))
+            ButtonFull(p, L("Remove local theme", "إزالة الثيم المحلي"), async () => { if (await Confirm(L("Remove theme?", "إزالة الثيم؟"))) { db.Exec("DELETE FROM saved WHERE kind='themes' AND name=$p0", t.S("name")); chosenTheme = null; Draw(); } });
+        var cards = new List<UIElement>();
+        foreach (var item in Enumerable.Range(0, 15).Select(Palette).Concat(saved.Values).Where(x => x.S("name").Contains(vm.Query, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            var name = item.S("name");
+            var form = Stack(12);
+            var miniature = new Grid { Height = 78, CornerRadius = new(7), Background = Brush(item.S("bg")) };
+            miniature.Children.Add(new Border { Background = Brush(item.S("accent")), Height = 8, Width = 72, VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new(6), Margin = new(10) });
+            var clock = Txt("09:41", 19, true, item.S("fg"));
+            clock.HorizontalAlignment = HorizontalAlignment.Center;
+            miniature.Children.Add(clock);
+            form.Children.Add(miniature);
+            form.Children.Add(Txt(name + (S.S("theme") == name ? "   ✓" : ""), 14, true));
+            var card = Box(form, 11);
+            if (name == t.S("name"))
+                card.BorderBrush = Brush(accent);
+            card.Tapped += (_, _) => { chosenTheme = item; Draw(); };
+            cards.Add(card);
+        }
+        items.Children.Add(Across(cards, Math.Clamp((int)(WidthAvailable / 185), 1, 4)));
+    }
+    async Task ApplyTheme(Obj t, bool ui, bool widget, bool dock, bool groups, bool performance, bool wall)
+    {
+        var s = S.Copy();
+        s["theme"] = t.S("name");
+        if (ui)
+        {
+            s["appearance"] = t.S("appearance");
+            s["accent"] = t.S("accent");
+        }
+        foreach (var (kind, enabled) in new[] { ("docks", dock), ("groups", groups), ("widgets", widget) })
+            if (enabled)
+                foreach (var v in s.A(kind).OfType<Obj>())
+                    foreach (var key in new[] { "bg", "fg", "accent", "style" })
+                        v[key] = t.S(key);
+        if (performance)
+            s["limit"] = t.I("limit", 60);
+        if (wall)
+        {
+            var path = t.S("file");
+            if (!File.Exists(path))
+                throw new FileNotFoundException(path);
+            s["walls"] = new Obj { { "*", new Obj { { "path", path } } } };
+        }
+        await Save(s);
+    }
+}

@@ -1,0 +1,465 @@
+#include "../Ouzen.Desktop.IPC/Server.hpp"
+#include "../Ouzen.Desktop.Wallpapers/Desktop.hpp"
+#include "../Ouzen.Desktop.Organizer/Shell.hpp"
+#include "../Ouzen.Desktop.Organizer/Shortcut.hpp"
+#include "../Ouzen.Desktop.Widgets/Surface.hpp"
+
+namespace ouzen {
+NOTIFYICONDATAW tray{sizeof(tray)};
+UINT explorerMessage = 0;
+uint64_t wakeUntil = 0;
+bool modal = false;
+int heartbeat = 0;
+void installTray() {
+    tray.hWnd = host;
+    tray.uID = 1;
+    tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    tray.uCallbackMessage = TrayMsg;
+    tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                   GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.0.2");
+    Shell_NotifyIconW(NIM_ADD, &tray);
+}
+inline bool measuring() {
+    return want("cpu") || want("ram") || want("battery") || want("gpu") || want("network") || want("disk") ||
+           want("storage");
+}
+inline void updateTimers() {
+    bool live = !walls::movies.empty();
+    for (auto &entry : get(state, "walls"))
+        if (video(str(entry, "path")))
+            live = true;
+    for (auto &entry : get(state, "custom"))
+        if (str(entry, "name") == policy.profile && video(str(entry, "wall")))
+            live = true;
+    bool periodic =
+        std::any_of(panels::all.begin(), panels::all.end(), [](const auto &p) { return periodicPanel(p->item); });
+    bool needsVideo =
+        live && !safe && !flag(state, "pause") && policy.base != "gaming" && policy.base != "battery";
+    int period = cadence(state, policy, ctx.locked, needsVideo, periodic, wakeUntil != 0);
+    if (period != heartbeat) {
+        KillTimer(host, 1);
+        if (period)
+            SetTimer(host, 1, period, nullptr);
+        heartbeat = period;
+    }
+    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("disk")))
+        metrics.close();
+}
+inline void refresh(bool force) {
+    if (closing)
+        return;
+    ar = str(state, "lang") == "ar";
+    environment();
+    ctx.resumed = ticks() < wakeUntil;
+    if (!ctx.resumed)
+        wakeUntil = 0;
+    auto before = policy;
+    policy = compute(state, ctx, safe);
+    if (force || before.hideIcons != policy.hideIcons)
+        shell::appearance(false);
+    walls::apply(force);
+    panels::rebuild(force);
+    updateTimers();
+}
+void heartbeatTick() {
+    auto was = policy;
+    environment();
+    ctx.resumed = ticks() < wakeUntil;
+    if (!ctx.resumed)
+        wakeUntil = 0;
+    policy = compute(state, ctx, safe);
+    if (was.profile != policy.profile || was.pause != policy.pause || was.hideWidgets != policy.hideWidgets ||
+        was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons)
+        refresh();
+    if (measuring())
+        metrics.collect(false);
+    panels::tick();
+    updateTimers();
+    int minutes = num(state, "interval", 0, 0, 10080);
+    if (!policy.pause && minutes > 0 && !get(state, "playlist").empty()) {
+        if (!walls::deadline)
+            walls::deadline = ticks() + minutes * 60000ull;
+        if (ticks() >= walls::deadline) {
+            walls::deadline = 0;
+            walls::advance();
+        }
+    }
+}
+void commit(J changed) {
+    if (!valid(changed))
+        throw std::runtime_error("Invalid settings");
+    bool resetShell =
+        num(state, "iconSize", 0) != num(changed, "iconSize", 0) || str(state, "cursor") != str(changed, "cursor");
+    if (get(state, "playlist") != get(changed, "playlist") ||
+        num(state, "interval", 0) != num(changed, "interval", 0))
+        walls::deadline = 0;
+    state.swap(changed);
+    try {
+        saveState();
+    } catch (...) {
+        state.swap(changed);
+        throw;
+    }
+    lastError.clear();
+    refresh();
+    if (resetShell)
+        shell::appearance(false);
+}
+J response(const J &msg) {
+    string cmd = str(msg, "cmd");
+    if (cmd == "exit")
+        return J{{"ok", true}};
+    if (cmd == "shortcut") {
+        shell::shortcut(msg);
+        return J{{"ok", true}};
+    }
+    if (cmd == "status")
+        return J{{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
+    if (cmd == "idle") {
+        KillTimer(host, 6);
+        lastUI = 0;
+        updateTimers();
+        return J{{"ok", true}};
+    }
+    if (cmd == "metrics") {
+        SetTimer(host, 6, 35000, nullptr);
+        lastUI = ticks();
+        environment();
+        metrics.collect(true);
+        updateTimers();
+        return J{{"metrics", stats},     {"active", policy.profile}, {"paused", policy.pause},
+                 {"revision", revision}, {"warning", lastError},     {"safe", safe}};
+    }
+    if (cmd == "save" || cmd == "reset" || cmd == "restore" || cmd == "safe") {
+        if (num(msg, "revision", -1, 0, INT_MAX) != revision)
+            throw std::runtime_error(ar ? "تغيّرت الإعدادات من سطح المكتب. حدّث الصفحة ثم أعد المحاولة."
+                                        : "Settings changed on the desktop. Refresh and try again.");
+        if (cmd == "save")
+            commit(get(msg, "state"));
+        if (cmd == "reset") {
+            safe = false;
+            commit(initial());
+            walls::restore();
+            shell::appearance(true);
+        }
+        if (cmd == "restore") {
+            auto s = state;
+            s["walls"] = J::object();
+            s["interval"] = 0;
+            s["changeStartup"] = false;
+            s["cursor"] = "";
+            s["iconSize"] = 0;
+            s["hideIcons"] = false;
+            s["automatic"] = false;
+            s["profile"] = "desktop";
+            commit(s);
+            walls::restore();
+            shell::appearance(true);
+        }
+        if (cmd == "safe") {
+            safe = flag(msg, "value");
+            lastError.clear();
+            refresh(true);
+            ++revision;
+        }
+    } else if (cmd == "snapshot")
+        return J{{"positions", shell::layout()}};
+    else if (cmd == "arrange") {
+        auto &layout = get(msg, "positions");
+        if (!layout.is_object())
+            throw std::runtime_error("Layout");
+        shell::layout(&layout);
+    } else if (cmd == "undoLayout") {
+        J v = readJson(local / L"layout-undo.json");
+        if (!v.is_object())
+            throw std::runtime_error("No layout backup");
+        shell::layout(&v);
+    } else if (cmd == "reload") {
+        lastError.clear();
+        walls::monitors();
+        refresh(true);
+    } else if (cmd != "get")
+        throw std::runtime_error("Unknown command");
+    return J{{"revision", revision},
+             {"state", state},
+             {"safe", safe},
+             {"active", policy.profile},
+             {"displays", walls::monitorList()},
+             {"warning", lastError}};
+}
+void menu() {
+    if (modal)
+        return;
+    modal = true;
+    HMENU m = CreatePopupMenu(), profiles = CreatePopupMenu();
+    auto add = [&](int id, const wchar_t *en, const wchar_t *arabic, bool checked = false) {
+        AppendMenuW(m, MF_STRING | (checked ? MF_CHECKED : 0), id, tr(en, arabic));
+    };
+    add(1, L"Open Ouzen Desktop", L"فتح Ouzen Desktop");
+    SetMenuDefaultItem(m, 1, FALSE);
+    add(2, L"Change wallpaper", L"تغيير الخلفية");
+    if (!get(state, "playlist").empty())
+        add(3, L"Next wallpaper", L"الخلفية التالية");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    add(4, L"Pause wallpapers", L"إيقاف الخلفيات المتحركة", flag(state, "pause"));
+    add(5, L"Pause widgets", L"إيقاف الويدجت", flag(state, "pauseWidgets"));
+    add(6, L"Hide docks", L"إخفاء شريط التطبيقات", flag(state, "hideDock"));
+    add(7, L"Hide desktop icons", L"إخفاء أيقونات سطح المكتب", flag(state, "hideIcons"));
+    vector<string> names = {"desktop", "gaming", "work", "night", "anime", "minimal", "battery"};
+    vector<wstring> labels =
+        ar ? vector<wstring>{L"سطح المكتب", L"الألعاب", L"العمل", L"الليل", L"أنمي", L"البسيط", L"توفير البطارية"}
+           : vector<wstring>{L"Desktop", L"Gaming", L"Work", L"Night", L"Anime", L"Minimal", L"Battery saver"};
+    for (auto &c : get(state, "custom")) {
+        names.push_back(str(c, "name"));
+        labels.push_back(wide(c, "name"));
+    }
+    for (size_t i = 0; i < names.size(); i++)
+        AppendMenuW(profiles, MF_STRING | (names[i] == policy.profile ? MF_CHECKED : 0), 100 + i,
+                    labels[i].c_str());
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)profiles, tr(L"Profile", L"الوضع"));
+    add(8, L"Automatic profiles", L"التبديل التلقائي", flag(state, "automatic", true));
+    add(9, L"Safe mode", L"الوضع الآمن", safe);
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    add(10, L"Settings", L"الإعدادات");
+    add(11, L"Exit and restore", L"خروج واستعادة");
+    POINT p{};
+    GetCursorPos(&p);
+    SetForegroundWindow(host);
+    int id =
+        TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_RETURNCMD | (ar ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, host, nullptr);
+    DestroyMenu(m);
+    PostMessageW(host, WM_NULL, 0, 0);
+    modal = false;
+    if (id == 1 || id == 2 || id == 10)
+        launchUI(id == 2 ? L"walls" : id == 10 ? L"settings" : L"home");
+    if (id == 3)
+        walls::advance();
+    if (id >= 4 && id <= 8) {
+        auto s = state;
+        string key = vector<string>{"pause", "pauseWidgets", "hideDock", "hideIcons", "automatic"}[id - 4];
+        s[key] = !flag(s, key, id == 8);
+        commit(s);
+    }
+    if (id == 9) {
+        safe = !safe;
+        refresh(true);
+        ++revision;
+    }
+    if (id == 11 &&
+        (!flag(state, "confirmExit", true) ||
+         MessageBoxW(host, tr(L"Exit Ouzen and restore Windows settings?", L"الخروج واستعادة إعدادات ويندوز؟"),
+                     L"Ouzen Desktop", MB_YESNO | MB_ICONQUESTION) == IDYES))
+        PostMessageW(host, WM_CLOSE, 0, 0);
+    if (id >= 100 && id - 100 < (int)names.size()) {
+        auto s = state;
+        s["profile"] = names[id - 100];
+        s["automatic"] = false;
+        commit(s);
+    }
+}
+inline void shutdownApp() {
+    if (closing)
+        return;
+    closing = true;
+    ipc::finish();
+    panels::clear();
+    try {
+        walls::restore();
+    } catch (std::exception &e) {
+        logError(e.what());
+    }
+    shell::appearance(true);
+    metrics.close();
+    walls::desktop.Reset();
+    if (walls::gdip)
+        Gdiplus::GdiplusShutdown(walls::gdip);
+    Shell_NotifyIconW(NIM_DELETE, &tray);
+    WTSUnRegisterSessionNotification(host);
+    DeleteFileW((local / L"running.lock").c_str());
+    // Ask only this installation's UI to close when exiting via the tray.
+    auto simple = FindWindowW(L"Ouzen.Desktop.Quick", nullptr);
+    if (simple) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(simple, &pid);
+        if (ipc::peer(pid, L"OuzenDesktop.exe"))
+            PostMessageW(simple, WM_APP + 18, 0, 0);
+    }
+    HWND ui = FindWindowW(nullptr, L"Ouzen Desktop");
+    if (ui) {
+        DWORD id;
+        GetWindowThreadProcessId(ui, &id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (p) {
+            wchar_t path[32768];
+            DWORD n = 32768;
+            if (QueryFullProcessImageNameW(p, 0, path, &n) &&
+                !_wcsicmp(path, (folder / L"Ouzen.Desktop.UI.exe").c_str()))
+                PostMessageW(ui, WM_CLOSE, 0, 0);
+            CloseHandle(p);
+        }
+    }
+}
+LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    try {
+        if (explorerMessage && msg == explorerMessage) {
+            installTray();
+            SetTimer(hwnd, 3, 1100, nullptr);
+            return 0;
+        }
+        switch (msg) {
+        case TrayMsg:
+            if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU)
+                menu();
+            else if (lp == WM_LBUTTONDBLCLK)
+                launchUI();
+            return 0;
+        case CmdMsg:
+            ipc::dispatch(response);
+            return 0;
+        case ReloadMsg:
+            refresh();
+            return 0;
+        case WM_TIMER:
+            if (wp == 1)
+                heartbeatTick();
+            if (wp == 2)
+                walls::render();
+            if (wp == 3) {
+                KillTimer(host, 3);
+                walls::monitors();
+                refresh(true);
+            }
+            if (wp == 4) {
+                KillTimer(host, 4);
+                panels::rebuild(true);
+            }
+            if (wp == 6) {
+                KillTimer(host, 6);
+                lastUI = 0;
+                updateTimers();
+            }
+            if (wp == 5)
+                panels::tick(true);
+            return 0;
+        case WM_WTSSESSION_CHANGE:
+            if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK) {
+                ctx.locked = wp == WTS_SESSION_LOCK;
+                refresh();
+            }
+            return 0;
+        case WM_DISPLAYCHANGE:
+        case WM_DPICHANGED:
+            SetTimer(hwnd, 3, 800, nullptr);
+            return 0;
+        case WM_SETTINGCHANGE:
+            if (wp == SPI_SETWORKAREA)
+                SetTimer(hwnd, 3, 500, nullptr);
+            return 0;
+        case WM_POWERBROADCAST:
+            if (wp == PBT_APMSUSPEND) {
+                ctx.locked = true;
+                refresh();
+            }
+            if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+                wakeUntil = ticks() + 60000;
+                ctx.locked = false;
+                SetTimer(hwnd, 3, 900, nullptr);
+            }
+            if (wp == PBT_APMPOWERSTATUSCHANGE)
+                refresh();
+            return TRUE;
+        case WM_QUERYENDSESSION:
+            return TRUE;
+        case WM_ENDSESSION:
+            if (!wp)
+                return 0;
+            [[fallthrough]];
+        case WM_CLOSE:
+            if (panels::menuDepth || modal) {
+                EndMenu();
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
+            shutdownApp();
+            DestroyWindow(hwnd);
+            return 0;
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        }
+    } catch (const std::exception &e) {
+        logError(e.what());
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+int run(PWSTR args) {
+    loadState();
+    safe = safe || existsFile((local / L"running.lock").wstring()) || wcsstr(args, L"--safe");
+    writeJson(local / L"running.lock", J{{"pid", GetCurrentProcessId()}});
+    WNDCLASSW c{};
+    c.hInstance = instance;
+    c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    c.lpszClassName = L"OuzenPanel";
+    c.lpfnWndProc = panels::proc;
+    RegisterClassW(&c);
+    c.lpfnWndProc = hostProc;
+    c.lpszClassName = L"Ouzen.Desktop.Engine";
+    RegisterClassW(&c);
+    host = CreateWindowExW(WS_EX_TOOLWINDOW, c.lpszClassName, L"Ouzen Engine", WS_POPUP, 0, 0, 1, 1, nullptr,
+                           nullptr, instance, nullptr);
+    if (!host)
+        throw std::runtime_error("Engine window");
+    explorerMessage = RegisterWindowMessageW(L"TaskbarCreated");
+    WTSRegisterSessionNotification(host, NOTIFY_FOR_THIS_SESSION);
+    installTray();
+    walls::monitors();
+    if (!safe && flag(state, "changeStartup") && wcsstr(args, L"--startup"))
+        walls::advance();
+    refresh(true);
+    ipc::start();
+    if (!wcsstr(args, L"--background") && (!wcsstr(args, L"--startup") || !flag(state, "minimized", true)))
+        launchUI();
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    shutdownApp();
+    return 0;
+}
+} // namespace ouzen
+int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int) {
+    using namespace ouzen;
+    instance = h;
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+        return 2;
+    int result = 0;
+    try {
+        auto mutexName = L"Local\\" + ipc::name();
+        auto mutex = CreateMutexW(nullptr, TRUE, mutexName.c_str());
+        if (!mutex)
+            throw std::runtime_error("Engine lock");
+        if (GetLastError() == ERROR_ALREADY_EXISTS) {
+            if (mutex)
+                CloseHandle(mutex);
+            CoUninitialize();
+            return 0;
+        }
+        result = run(args);
+        ReleaseMutex(mutex);
+        CloseHandle(mutex);
+    } catch (const std::exception &e) {
+        if (!local.empty())
+            logError(e.what());
+        if (host)
+            shutdownApp();
+        if (!wcsstr(args, L"--background"))
+            MessageBoxW(nullptr, ws(e.what()).c_str(), L"Ouzen Desktop", MB_ICONERROR);
+        result = 3;
+    }
+    CoUninitialize();
+    return result;
+}

@@ -1,0 +1,200 @@
+using Microsoft.Win32;
+namespace Ouzen;
+
+internal sealed partial class MainWindow
+{
+    static void Login(bool enabled)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        if (enabled)
+            key.SetValue("OuzenDesktop", $"\"{Pipe.Core}\" --startup", RegistryValueKind.String);
+        else
+            key.DeleteValue("OuzenDesktop", false);
+    }
+    void Settings()
+    {
+        string[] ids = ["general", "appearance", "performance", "displays", "storage", "updates", "advanced"];
+        string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced"];
+        if (!ids.Contains(tab))
+            tab = "general";
+        heading.Children.Add(Strip(ids.Select((id, i) => Act(names[i], () => { tab = id; Draw(); }, tab == id)).ToArray()));
+        Obj draft = S.Copy();
+        var p = Section(names[Array.IndexOf(ids, tab)]);
+        if (tab == "general")
+        {
+            Choice(p, L("Language", "اللغة"), draft, "lang", ["ar", "en"], ["العربية", "English"]);
+            Bool(p, L("Start with Windows", "تشغيل مع ويندوز"), draft, "startup");
+            Bool(p, L("Start in the tray at login", "بدء التشغيل مصغّرًا"), draft, "minimized", true);
+            Bool(p, L("Keep the engine running after closing this window", "متابعة المحرك بعد إغلاق النافذة"), draft, "tray", true);
+            Bool(p, L("Confirm exit", "تأكيد الخروج"), draft, "confirmExit", true);
+            p.Children.Add(Hint(L("Closing this window releases WinUI. Double-click the tray icon to reopen it.", "إغلاق النافذة يحرر ذاكرة الواجهة. انقر مرتين على الأيقونة بجوار الساعة لإعادة فتحها.")));
+        }
+        if (tab == "appearance")
+        {
+            Choice(p, L("Appearance", "المظهر"), draft, "appearance", ["dark", "light", "system"], Ar ? ["داكن", "فاتح", "حسب النظام"] : ["Dark", "Light", "System"]);
+            SetText(p, L("Accent #RRGGBB", "لون التمييز #RRGGBB"), draft, "accent", accent);
+            Num(p, L("Text scale %", "حجم النص %"), draft, "scale", 100, 85, 135);
+            Bool(p, L("Compact sidebar", "قائمة جانبية مطوية"), draft, "compact");
+            Bool(p, L("Reduce dock motion", "تقليل حركة الشريط"), draft, "reduce");
+        }
+        if (tab == "performance")
+        {
+            string[] idsQ = ["low", "balanced", "high", "custom"];
+            int[] frames = [15, 24, 30, 60];
+            int[] rates = [4, 2, 1, 2];
+            var mode = Select(p, L("Performance mode", "وضع الأداء"), Ar ? ["منخفض", "متوازن", "جودة عالية", "مخصص"] : ["Low", "Balanced", "High quality", "Custom"], Array.IndexOf(idsQ, draft.S("quality", "balanced")));
+            var fps = Select(p, L("Maximum FPS", "أقصى معدل إطارات"), frames.Select(n => n.ToString()).ToArray(), Array.IndexOf(frames, draft.I("limit", draft.S("quality") == "high" ? 60 : 30)), i => draft["limit"] = frames[i]);
+            var rate = Num(p, L("Monitor interval, seconds", "تحديث المراقبة بالثواني"), draft, "rate", 2, 1, 30);
+            mode.SelectionChanged += (_, _) => { var i = mode.SelectedIndex; if (i < 0) return; draft["quality"] = idsQ[i]; if (i < 3) { fps.SelectedIndex = new[] { 0, 2, 3 }[i]; rate.Value = rates[i]; } };
+            Bool(p, L("Hardware video acceleration", "تسريع الفيديو بالعتاد"), draft, "hardware", true);
+            Bool(p, L("Pause video in full screen", "إيقاف الفيديو عند ملء الشاشة"), draft, "pauseFull", true);
+            Bool(p, L("Pause on battery", "إيقاف على البطارية"), draft, "pauseBattery", true);
+            Bool(p, L("Pause when locked", "إيقاف عند القفل"), draft, "pauseLock", true);
+        }
+        if (tab == "displays")
+        {
+            foreach (var d in vm.Displays.OfType<Obj>())
+            {
+                int index = vm.Displays.IndexOf(d);
+                var row = Stack();
+                row.Children.Add(Txt(DisplayNames(true)[index + 1], 16, true));
+                row.Children.Add(Hint($"DPI {d.I("dpi")}   ·   {d.S("current")}"));
+                p.Children.Add(Pair(row, Act(L("Wallpaper", "الخلفية"), () => { wallKey = d.S("id"); optionsId = ""; Go("walls"); })));
+            }
+            p.Children.Add(Act(L("Arrange displays in Windows", "ترتيب الشاشات في ويندوز"), () => Open("ms-settings:display")));
+            p.Children.Add(Btn(L("Detect displays", "إعادة اكتشاف الشاشات"), () => Command("reload")));
+        }
+        if (tab == "storage")
+        {
+            Directory.CreateDirectory(Library.Cache);
+            long bytes = new DirectoryInfo(Library.Cache).GetFiles("*.jpg").Sum(f => f.Length);
+            p.Children.Add(Hint(L("Media stays in its original folders. Settings, thumbnails and themes are stored here.", "تبقى ملفات الوسائط في مجلداتها. تحفظ الإعدادات والمعاينات والثيمات هنا.") + "\n" + Library.Root));
+            p.Children.Add(Act(L("Open local data", "فتح البيانات المحلية"), () => Open(Library.Root)));
+            p.Children.Add(Btn(L($"Rebuild thumbnail cache · {bytes / 1048576d:N1} MB", $"إعادة بناء المعاينات · {bytes / 1048576d:N1} MB"), async () =>
+            {
+                foreach (var f in Directory.EnumerateFiles(Library.Cache, "*.jpg"))
+                    if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out _))
+                        File.Delete(f);
+                await AddFiles(vm.Walls.Select(x => x.Path), false, true);
+                Draw();
+            }));
+            p.Children.Add(Btn(L("Export settings", "تصدير الإعدادات"), async () =>
+            {
+                if (!await Confirm(L("This backup includes personal notes, file paths and shortcuts. Keep it private.", "تتضمن النسخة ملاحظاتك ومسارات الملفات والاختصارات. احتفظ بها في مكان خاص.")))
+                    return;
+                var file = await SaveAs("Ouzen-settings", ".json");
+                if (file != null)
+                    await File.WriteAllTextAsync(file.Path, S.ToJsonString());
+            }));
+            p.Children.Add(Btn(L("Restore settings", "استيراد الإعدادات"), async () =>
+            {
+                var file = (await Pick(false, ".json")).FirstOrDefault();
+                if (file == null)
+                    return;
+                if (new FileInfo(file.Path).Length > 4194304)
+                    throw new InvalidDataException("4 MiB");
+                var next = Backup.Parse(await File.ReadAllBytesAsync(file.Path));
+                if (!await Confirm(L("Use only a trusted personal backup. Replace current settings, wallpapers and shortcuts? Clipboard and login startup are disabled on import.", "استخدم نسخة شخصية موثوقة فقط. هل تريد استبدال الإعدادات والخلفيات والاختصارات؟ تُعطّل الحافظة والتشغيل التلقائي عند الاستيراد.")))
+                    return;
+                await Save(next);
+                Login(false);
+            }));
+            p.Children.Add(Btn(L("Erase monitor history", "مسح سجل الأداء"), async () => { if (await Confirm(L("Clear saved samples?", "مسح القراءات؟"))) { db.Exec("DELETE FROM history"); recent.Clear(); S["history"] = false; await Save(); } }));
+        }
+        if (tab == "updates")
+        {
+            p.Children.Add(Hint(L("Offline update checks use a local JSON manifest and matching file. No release server is configured.", "التحقق محلي عبر ملف JSON وملف الإصدار المطابق. لا يوجد خادم إصدارات مهيّأ.")));
+            p.Children.Add(Hint(S.S("feed", L("No manifest selected", "لم يتم تحديد ملف"))));
+            p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
+            Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
+            p.Children.Add(Btn(L("Check now", "تحقق الآن"), () => CheckUpdate(true)));
+            p.Children.Add(Hint("1.0.2  ·  " + L("Lightweight startup, keyboard navigation and compiled WinUI resources.", "تشغيل خفيف واختصارات للتنقل وتحسين تهيئة الواجهة الكاملة.")));
+        }
+        if (tab == "advanced")
+        {
+            p.Children.Add(Btn(vm.Safe ? L("Leave safe mode", "الخروج من الوضع الآمن") : L("Enter safe mode", "تفعيل الوضع الآمن"), () => Command("safe", !vm.Safe)));
+            p.Children.Add(Btn(L("Reload desktop components", "إعادة تحميل مكونات سطح المكتب"), () => Command("reload")));
+            p.Children.Add(Btn(L("View diagnostics", "عرض التشخيص"), async () =>
+            {
+                var logs = new[] { "startup.log", "ui.log", "engine.log" }.Select(n => Path.Combine(Library.Root, n)).Where(File.Exists);
+                var log = string.Join("\n\n", logs.Select(f => Path.GetFileName(f) + "\n" + string.Join("\n", File.ReadLines(f).TakeLast(10))));
+                if (log.Length == 0)
+                    log = L("No logs yet.", "لا توجد سجلات بعد.");
+                var view = Stack();
+                view.Children.Add(Hint(log));
+                await Dialog(L("Diagnostics", "التشخيص"), view, L("Done", "تم"));
+            }));
+            p.Children.Add(Btn(L("Restore Windows settings", "استعادة إعدادات ويندوز"), Restore));
+            p.Children.Add(Btn(L("Reset engine preferences", "إعادة ضبط إعدادات المحرك"), async () =>
+            {
+                if (!await Confirm(L("Remove widgets, docks, profiles and group definitions? Your files and media library are kept.", "إزالة الويدجت والأشرطة والأوضاع وتعريفات المجموعات؟ ستبقى ملفاتك والمكتبة.")))
+                    return;
+                await Command("reset");
+                Login(false);
+            }));
+            p.Children.Add(Btn(L("Exit Ouzen Desktop", "خروج من Ouzen Desktop"), async () => { if (!S.B("confirmExit", true) || await Confirm(L("Exit and restore Windows?", "الخروج واستعادة ويندوز؟"))) await ExitAll(); }));
+        }
+        if (tab is "general" or "appearance" or "performance" or "updates")
+            p.Children.Add(Btn(L("Save settings", "حفظ الإعدادات"), async () =>
+            {
+                if (!ValidColor(draft.S("accent", "#287EFF")))
+                    throw new InvalidDataException("#RRGGBB");
+                bool changed = draft.B("startup") != S.B("startup");
+                await Save(draft);
+                if (changed)
+                    Login(S.B("startup"));
+            }, true, "\uE74E"));
+    }
+    async Task Restore()
+    {
+        if (await Confirm(L("Stop Ouzen wallpapers, restore icons and cursor, and switch to the desktop profile?", "إيقاف خلفيات Ouzen واستعادة الأيقونات والمؤشر والتحويل لوضع سطح المكتب؟")))
+            await Command("restore");
+    }
+    void Personalize()
+    {
+        var p = Section(L("Desktop icons", "أيقونات سطح المكتب"));
+        Toggle(p, L("Hide desktop icons", "إخفاء أيقونات سطح المكتب"), S.B("hideIcons"), v => Run(async () => { S["hideIcons"] = v; await Save(); }));
+        int[] sizes = [0, 32, 48, 72, 96, 128];
+        Select(p, L("Icon size", "حجم الأيقونات"), sizes.Select(n => n == 0 ? L("Original", "الأصلي") : n + " px").ToArray(), Array.IndexOf(sizes, S.I("iconSize")), i => Run(async () => { S["iconSize"] = sizes[i]; await Save(); }));
+        var shortcuts = Section(L("Shortcut icons", "أيقونات الاختصارات"), L("Only the chosen .lnk is updated. The original icon can be restored here. This change persists after exit.", "يتم تعديل الاختصار المحدد فقط، ويستمر التغيير بعد الخروج. يمكنك استعادة أيقونته الأصلية هنا."));
+        async Task Shortcut(bool restore)
+        {
+            var file = ShortcutPath();
+            if (file == null)
+                return;
+            string icon = "";
+            if (!restore)
+            {
+                var ico = (await Pick(false, ".ico")).FirstOrDefault();
+                if (ico == null)
+                    return;
+                icon = ico.Path;
+            }
+            if (!await Confirm(L("Update this shortcut icon?", "تعديل أيقونة هذا الاختصار؟") + "\n" + file))
+                return;
+            await Pipe.Ask(new() { { "cmd", "shortcut" }, { "link", file }, { "icon", icon }, { "restore", restore } });
+            Warn(L("Shortcut saved.", "تم حفظ الاختصار."), true);
+        }
+        shortcuts.Children.Add(Strip(Btn(L("Change .lnk icon", "تغيير أيقونة ‎.lnk"), () => Shortcut(false)), Btn(L("Restore original", "استعادة الأصل"), () => Shortcut(true))));
+        var c = Section(L("Mouse pointer", "مؤشر الفأرة"), L("Replace the primary arrow for this session. Ouzen reloads your Windows scheme on exit.", "تغيير السهم الرئيسي خلال الجلسة. يستعيد البرنامج مخطط ويندوز عند الخروج."));
+        c.Children.Add(Hint(S.S("cursor")));
+        c.Children.Add(Strip(Btn(L("Apply CUR / ANI", "تطبيق CUR / ANI"), async () => { var file = (await Pick(false, ".cur", ".ani")).FirstOrDefault(); if (file == null) return; S["cursor"] = file.Path; await Save(); }), Btn(L("Reset cursor", "استعادة المؤشر"), async () => { S["cursor"] = ""; await Save(); })));
+        var w = Section(L("Windows personalization", "تخصيص ويندوز"), L("Use Windows settings for taskbar, system colors, transparency and pointer schemes. Changes you make there stay in Windows.", "تُفتح إعدادات ويندوز لشريط المهام والألوان والشفافية ومخططات المؤشر. التعديلات التي تجريها فيها تبقى في ويندوز."));
+        foreach (var (en, ar, uri) in new[] { ("Taskbar", "شريط المهام", "taskbar"), ("Colors and transparency", "الألوان والشفافية", "colors"), ("Themes", "ثيمات ويندوز", "themes"), ("Mouse", "الفأرة", "mousetouchpad") })
+            w.Children.Add(Act(L(en, ar), () => Open("ms-settings:" + uri), false, "\uE8A7"));
+        w.Children.Add(Btn(L("Restore managed settings", "استعادة إعدادات Ouzen الخاصة بويندوز"), Restore));
+    }
+    void About()
+    {
+        var p = Section("Ouzen Desktop   1.0.2");
+        var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
+        logo.HorizontalAlignment = HorizontalAlignment.Left;
+        p.Children.Add(logo);
+        p.Children.Add(Txt("Your Desktop, Your Rules.", 21, true));
+        p.Children.Add(Txt(L("Project by Osama Mohammed Al-Haj", "قام على المشروع أسامة محمد الحاج"), 16, true));
+        p.Children.Add(Hint(L("Free • Local storage • No account • C++20 and WinUI 3", "مجاني • تخزين محلي • دون حساب • C++20 وWinUI 3")));
+        p.Children.Add(Hint(L("Weather snapshots provided by Open-Meteo at your request. Media compatibility depends on installed Windows codecs.", "قراءات الطقس من Open-Meteo عند الطلب. يعتمد دعم الوسائط على الترميزات المثبّتة في ويندوز.")));
+        p.Children.Add(Act("Open-Meteo", () => Open("https://open-meteo.com/")));
+        p.Children.Add(Btn(L("Check for a local release", "التحقق من إصدار محلي"), () => CheckUpdate(true)));
+    }
+}

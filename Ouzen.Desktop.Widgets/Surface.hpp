@@ -1,0 +1,764 @@
+#pragma once
+#include "Values.hpp"
+#include "../Ouzen.Desktop.Dock/Launch.hpp"
+#include <windowsx.h>
+namespace ouzen::panels {
+inline ComPtr<ID2D1Factory> d2d;
+inline ComPtr<IDWriteFactory> fonts;
+inline ComPtr<IWICImagingFactory> wic;
+inline void resources() {
+    if (!d2d)
+        check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), "Direct2D");
+    if (!fonts)
+        check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                  reinterpret_cast<IUnknown **>(fonts.GetAddressOf())),
+              "DirectWrite");
+    if (!wic)
+        check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)),
+              "Windows Imaging");
+}
+struct Canvas {
+    HDC dc = nullptr;
+    HBITMAP pixels = nullptr;
+    HGDIOBJ old = nullptr;
+    ComPtr<ID2D1DCRenderTarget> rt;
+    ComPtr<ID2D1SolidColorBrush> brush;
+    int w, h;
+    float scale;
+    Canvas(int width, int height, float zoom) : w(width), h(height), scale(zoom) {
+        resources();
+        auto props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+        if (FAILED(d2d->CreateDCRenderTarget(&props, &rt))) {
+            props.type = D2D1_RENDER_TARGET_TYPE_SOFTWARE;
+            d2d->CreateDCRenderTarget(&props, rt.ReleaseAndGetAddressOf());
+        }
+        if (rt && FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0xffffff), &brush)))
+            rt.Reset();
+        BITMAPINFO bi{};
+        auto &header = bi.bmiHeader;
+        header.biSize = sizeof(header);
+        header.biWidth = w;
+        header.biHeight = -h;
+        header.biPlanes = 1;
+        header.biBitCount = 32;
+        void *bits;
+        dc = CreateCompatibleDC(nullptr);
+        pixels = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!pixels) {
+            DeleteDC(dc);
+            throw std::runtime_error("Insufficient memory for widget");
+        }
+        old = SelectObject(dc, pixels);
+    }
+    ~Canvas() {
+        SelectObject(dc, old);
+        DeleteObject(pixels);
+        DeleteDC(dc);
+    }
+    static COLORREF bgr(int rgb) {
+        return RGB(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
+    }
+    void fill(RECT r, int rgb) {
+        SetDCBrushColor(dc, bgr(rgb));
+        FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH));
+    }
+    void begin() {
+        RECT r{0, 0, w, h};
+        if (!rt)
+            return;
+        if (FAILED(rt->BindDC(dc, &r))) {
+            brush.Reset();
+            rt.Reset();
+            return;
+        }
+        rt->BeginDraw();
+        rt->Clear(D2D1::ColorF(0, 0.f));
+        rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    }
+    void present(HWND window, BYTE opacity) {
+        if (rt)
+            check(rt->EndDraw(), "Render widget");
+        else
+            GdiFlush();
+        SIZE size{w, h};
+        POINT zero{};
+        BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, BYTE(rt ? AC_SRC_ALPHA : 0)};
+        UpdateLayeredWindow(window, nullptr, nullptr, &size, dc, &zero, 0, &blend, ULW_ALPHA);
+    }
+    ID2D1SolidColorBrush *color(int rgb, float alpha = 1.f) {
+        brush->SetColor(D2D1::ColorF(UINT32(rgb), alpha));
+        return brush.Get();
+    }
+    void label(const wstring &s, float x, float y, float width, float height, float sz, int fg,
+               wstring family = L"Segoe UI", bool start = false) {
+        if (width <= 0 || height <= 0 || s.empty())
+            return;
+        if (!rt) {
+            RECT box{int(x), int(y), int(x + width), int(y + height)};
+            HFONT font = CreateFontW(-int(sz * scale), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                                     ar ? ARABIC_CHARSET : DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                     CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, family.c_str());
+            auto prior = SelectObject(dc, font);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, bgr(fg));
+            UINT align = start ? (ar ? DT_RIGHT : DT_LEFT) : DT_CENTER;
+            bool single = s.find(L'\n') == wstring::npos;
+            DrawTextW(dc, s.c_str(), -1, &box,
+                      DT_NOPREFIX | DT_END_ELLIPSIS | align | (ar ? DT_RTLREADING : 0) |
+                          (single ? DT_SINGLELINE | DT_VCENTER : DT_WORDBREAK));
+            SelectObject(dc, prior);
+            DeleteObject(font);
+            return;
+        }
+        ComPtr<IDWriteTextFormat> f;
+        if (FAILED(fonts->CreateTextFormat(family.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                           DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * scale,
+                                           ar ? L"ar-EG" : L"en-US", &f)))
+            return;
+        f->SetTextAlignment(start ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
+        f->SetParagraphAlignment(start ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (ar && start)
+            f->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+        if (start)
+            f->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, sz * scale * 1.4f, sz * scale * 1.08f);
+        rt->DrawText(s.c_str(), (UINT)s.size(), f.Get(), D2D1::RectF(x, y, x + width, y + height), color(fg),
+                     D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+    void image(IWICBitmapSource *source, D2D1_RECT_F rect) {
+        ComPtr<IWICFormatConverter> cvt;
+        ComPtr<ID2D1Bitmap> bmp;
+        if (!rt) {
+            int width = int(rect.right - rect.left), height = int(rect.bottom - rect.top);
+            if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+                return;
+            ComPtr<IWICBitmapScaler> scaler;
+            if (FAILED(wic->CreateBitmapScaler(&scaler)) ||
+                FAILED(scaler->Initialize(source, width, height, WICBitmapInterpolationModeLinear)) ||
+                FAILED(wic->CreateFormatConverter(&cvt)) ||
+                FAILED(cvt->Initialize(scaler.Get(), GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr,
+                                       0, WICBitmapPaletteTypeCustom)))
+                return;
+            vector<BYTE> data(width * height * 4);
+            if (FAILED(cvt->CopyPixels(nullptr, width * 4, (UINT)data.size(), data.data())))
+                return;
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bi.bmiHeader.biWidth = width;
+            bi.bmiHeader.biHeight = -height;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            SetDIBitsToDevice(dc, int(rect.left), int(rect.top), width, height, 0, 0, 0, height, data.data(), &bi,
+                              DIB_RGB_COLORS);
+            return;
+        }
+        if (good(wic->CreateFormatConverter(&cvt)) &&
+            good(cvt->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                 WICBitmapPaletteTypeCustom)) &&
+            good(rt->CreateBitmapFromWicBitmap(cvt.Get(), &bmp)))
+            rt->DrawBitmap(bmp.Get(), rect);
+    }
+    void icon(HICON icon, int x, int y, int sz) {
+        if (!rt) {
+            if (icon)
+                DrawIconEx(dc, x, y, icon, sz, sz, 0, nullptr, DI_NORMAL);
+            return;
+        }
+        ComPtr<IWICBitmap> bmp;
+        if (icon && good(wic->CreateBitmapFromHICON(icon, &bmp)))
+            image(bmp.Get(), D2D1::RectF((float)x, (float)y, float(x + sz), float(y + sz)));
+    }
+};
+inline J applied;
+struct Panel {
+    string kind, id, type;
+    int index;
+    J item;
+    bool dock, group, vertical = false, drag = false, moved = false, resize = false, folded = false,
+                      hidden = false;
+    HWND window = nullptr;
+    RECT box{};
+    POINT origin{};
+    int x = 0, y = 0, w = 0, h = 0, unit = 0, icon = 36, hover = -1, page = 0, slots = 1;
+    uint64_t due = 0, hideAt = 0;
+    float scale = 1;
+    Links links;
+    std::unique_ptr<Canvas> canvas;
+    wstring previousText;
+    Panel(string name, int i, const J &v)
+        : kind(name), id(str(v, "id")), type(str(v, "type")), index(i), item(v), dock(name == "docks"),
+          group(name == "groups") {}
+    ~Panel() {
+        if (window)
+            DestroyWindow(window);
+    }
+    J *source() {
+        if (index < 0 || !state.contains(kind) || index >= (int)state[kind].size())
+            return nullptr;
+        auto &v = state[kind][index];
+        return str(v, "id") == id ? &v : nullptr;
+    }
+    int px(int n) const {
+        return int(std::round(n * scale));
+    }
+    int titleH() const {
+        return px(group ? 36 : flag(item, "title", true) ? 28 : 0);
+    }
+    void place() {
+        auto display = screen(str(item, "screen"));
+        auto a = display.work;
+        int aw = a.right - a.left, ah = a.bottom - a.top;
+        scale = display.dpi / 96.f;
+        if (dock) {
+            auto pos = str(item, "side", "bottom");
+            vertical = pos == "left" || pos == "right";
+            int gap = px(num(item, "edge", 10, 0, 300));
+            icon = px(num(item, "icon", 38, 16, 128));
+            unit = icon + px(num(item, "spacing", 14, 4, 48));
+            slots = std::max(1, ((vertical ? ah : aw) - px(24)) / unit);
+            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16);
+            int breadth = icon + px(flag(item, "labels") ? 42 : 22);
+            w = vertical ? breadth : length;
+            h = vertical ? length : breadth;
+            x = pos == "left" ? a.left + gap : pos == "right" ? a.right - w - gap : a.left + (aw - w) / 2;
+            y = pos == "top" ? a.top + gap : pos == "bottom" ? a.bottom - h - gap : a.top + (ah - h) / 2;
+        } else {
+            x = a.left + px(num(item, "x", 28));
+            y = a.top + px(num(item, "y", 36));
+            w = px(num(item, "width", 260, 96, 1600));
+            h = px(num(item, "height", group ? 260 : 120, 52, 1600));
+            folded = group && flag(item, "collapsed");
+            if (folded)
+                h = titleH();
+            unit = px(num(item, "row", 36, 28, 80));
+            slots = std::max(1, (h - titleH()) / unit);
+        }
+        w = std::min({w, aw, 4096});
+        h = std::min({h, ah, 4096});
+        x = std::clamp(x, int(a.left), int(a.right) - w);
+        y = std::clamp(y, int(a.top), int(a.bottom) - h);
+        page = std::clamp(page, 0, std::max(0, (int)links.size() - slots));
+        if (window) {
+            // Place desktop panels just above the icon view, out of the way of regular apps.
+            HWND after = dock ? HWND_TOPMOST : HWND_BOTTOM;
+            UINT flags = SWP_NOACTIVATE;
+            if (!dock) {
+                HWND shell = nullptr;
+                EnumWindows(
+                    [](HWND h, LPARAM data) -> BOOL {
+                        if (!FindWindowExW(h, nullptr, L"SHELLDLL_DefView", nullptr))
+                            return TRUE;
+                        *reinterpret_cast<HWND *>(data) = h;
+                        return FALSE;
+                    },
+                    reinterpret_cast<LPARAM>(&shell));
+                if (shell) {
+                    after = GetWindow(shell, GW_HWNDPREV);
+                    if (after == window || !after)
+                        flags |= SWP_NOZORDER;
+                }
+            }
+            SetWindowPos(window, after, x, y, w, h, flags);
+        }
+    }
+    void paint() {
+        if (!window || w <= 0 || h <= 0 || hidden)
+            return;
+        if (!canvas || canvas->w != w || canvas->h != h)
+            canvas = std::make_unique<Canvas>(w, h, scale);
+        auto &c = *canvas;
+        c.begin();
+        int fg = rgb(item, "fg", 0xf4f5f7), bg = rgb(item, "bg", 0x20242e),
+            accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
+        auto style = str(item, "style", "modern");
+        float radius = (float)px(num(item, "radius", 14, 0, 90));
+        if (style == "classic")
+            radius = 2;
+        int pad = px(num(item, "pad", 12, 0, 50));
+        bool outline = flag(item, "border") || style == "outline" || style == "glass",
+             shadow = flag(item, "shadow", false);
+        float inset = shadow ? 4.f : 1.f;
+        auto frame = D2D1::RoundedRect(D2D1::RectF(inset, inset, w - inset, h - inset), radius, radius);
+        if (shadow && c.rt)
+            c.rt->DrawRoundedRectangle(frame, c.color(0x000000, .18f), 7);
+        float alpha = style == "transparent" || style == "minimal" ? .03f
+                      : style == "glass"                           ? .52f
+                      : style == "outline"                         ? .18f
+                      : style == "solid"                           ? 1.f
+                                                                   : .9f;
+        if (!c.rt)
+            c.fill({0, 0, w, h}, bg);
+        else
+            c.rt->FillRoundedRectangle(frame, c.color(bg, alpha));
+        if (outline && c.rt)
+            c.rt->DrawRoundedRectangle(frame, c.color(accent, .9f), 1.5f);
+        int top = titleH();
+        if (!dock && top)
+            c.label(wide(item, "name") + (group ? (folded ? L"   +" : L"   −") : L""), pad, px(5), w - 2 * pad,
+                    top, 13, fg, L"Segoe UI", true);
+        if (dock || group) {
+            if (links.empty() && !folded)
+                c.label(tr(L"Drop files here", L"اسحب الملفات هنا"), 0, top, w, h - top, 12, fg);
+            for (int i = 0; !folded && i < slots && i + page < (int)links.size(); i++) {
+                auto &link = *links[i + page];
+                bool hot = hover == i + page;
+                if (dock) {
+                    int start = px(8) + i * unit;
+                    int sz =
+                        icon +
+                        (hot && flag(item, "zoom", true) && !flag(state, "reduce") && !policy.low ? px(7) : 0);
+                    int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
+                        up = vertical ? start + (unit - sz) / 2 : px(10) + (icon - sz) / 2;
+                    c.icon(link.icon, left, up, sz);
+                    if (flag(item, "labels") && !vertical)
+                        c.label(link.label, start, up + sz, unit, px(18), 10, fg);
+                    if (link.running && flag(item, "indicator", true)) {
+                        auto pos = vertical ? D2D1::Point2F(float(w - 5), float(up + sz / 2))
+                                            : D2D1::Point2F(float(left + sz / 2), float(h - 5));
+                        if (!c.rt)
+                            c.fill({int(pos.x) - 2, int(pos.y) - 2, int(pos.x) + 3, int(pos.y) + 3},
+                                   link.active ? accent : fg);
+                        else
+                            c.rt->FillEllipse(D2D1::Ellipse(pos, 3, 3), c.color(link.active ? accent : fg));
+                    }
+                } else {
+                    int yy = top + i * unit;
+                    if (hot && !c.rt)
+                        c.fill({5, yy, w - 5, yy + unit}, accent);
+                    if (hot && c.rt)
+                        c.rt->FillRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(5, float(yy), w - 5.f, float(yy + unit)), 5, 5),
+                            c.color(accent, .32f));
+                    c.icon(link.icon, pad, yy + px(5), unit - px(10));
+                    c.label(link.label, pad + unit, yy + (unit - px(19)) / 2, w - 2 * pad - unit, unit, 13, fg,
+                            L"Segoe UI", true);
+                }
+            }
+        } else if (type == "analog") {
+            float r = .41f * std::min(w, h - top), cx = w * .5f, cy = top + (h - top) * .5f;
+            auto spot = [&](float v, float k) {
+                return D2D1::Point2F(cx + k * r * std::sin(v * .104719755f),
+                                     cy - k * r * std::cos(v * .104719755f));
+            };
+            auto hand = [&](float v, float a, float b, int col, float thickness) {
+                if (c.rt)
+                    c.rt->DrawLine(spot(v, a), spot(v, b), c.color(col), thickness * scale);
+                else {
+                    auto pen = CreatePen(PS_SOLID, int(thickness * scale), Canvas::bgr(col));
+                    auto old = SelectObject(c.dc, pen);
+                    auto from = spot(v, a), to = spot(v, b);
+                    MoveToEx(c.dc, int(from.x), int(from.y), nullptr);
+                    LineTo(c.dc, int(to.x), int(to.y));
+                    SelectObject(c.dc, old);
+                    DeleteObject(pen);
+                }
+            };
+            for (int i = 0; i < 60; i += 5)
+                hand(i, .87, 1, fg, 1.6);
+            SYSTEMTIME now;
+            GetLocalTime(&now);
+            hand(now.wHour * 5 + now.wMinute / 12.f, 0, .51f, fg, 4);
+            hand(now.wMinute, 0, .8f, fg, 2.6f);
+            hand(now.wSecond, 0, .9f, accent, 1.3f);
+        } else if (type == "photo") {
+            ComPtr<IWICBitmapDecoder> decoder;
+            ComPtr<IWICBitmapFrameDecode> image;
+            if (good(wic->CreateDecoderFromFilename(wide(item, "file").c_str(), nullptr, GENERIC_READ,
+                                                    WICDecodeMetadataCacheOnDemand, &decoder)) &&
+                good(decoder->GetFrame(0, &image)))
+                c.image(image.Get(), D2D1::RectF(float(pad), float(top + pad), w - float(pad), h - float(pad)));
+            else
+                c.label(tr(L"Image missing", L"الصورة غير متاحة"), 0, top, w, h - top, 14, fg);
+        } else {
+            int size = num(item, "size", 20, 9, 136);
+            auto family = wide(item, "font", "Segoe UI");
+            if (type == "media" || type == "actions")
+                family = L"Segoe MDL2 Assets";
+            if (type == "calendar")
+                family = L"Consolas";
+            auto text = content(item);
+            if (type != "clipboard")
+                previousText = text;
+            bool left = type == "notes" || type == "todo";
+            c.label(text, pad, top, w - 2 * pad, h - top - px(5), (float)size, fg, family, left);
+            if (c.rt && contains({"cpu", "gpu", "ram", "battery"}, type) && num(stats, type, -1) >= 0)
+                c.rt->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(float(pad), h - 10.f,
+                                                  float(pad + (w - 2 * pad) * num(stats, type, 0) / 100), h - 6.f),
+                                      2, 2),
+                    c.color(accent));
+        }
+        if (c.rt && !dock && !folded && !flag(item, "locked"))
+            c.rt->DrawLine(D2D1::Point2F(w - 14.f, h - 6.f), D2D1::Point2F(w - 6.f, h - 14.f), c.color(fg, .45f),
+                           1.7f);
+        c.present(window, (BYTE)(255 * num(item, "opacity", 98, 12, 100) / 100));
+    }
+    void create() {
+        if (group || dock)
+            populate(links, item, dock);
+        place();
+        auto ex =
+            WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | (flag(item, "through") ? WS_EX_TRANSPARENT : 0);
+        window = CreateWindowExW(ex, L"OuzenPanel", L"Ouzen Panel", WS_POPUP, x, y, w, h, nullptr, nullptr,
+                                 instance, this);
+        if (!window)
+            throw std::runtime_error("Panel window unavailable");
+        if (group || dock)
+            DragAcceptFiles(window, TRUE);
+        place();
+        paint();
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+        place();
+        hideAt = ticks() + 1500;
+    }
+    void tick() {
+        auto now = ticks();
+        if (dock && flag(item, "autohide")) {
+            POINT p;
+            GetCursorPos(&p);
+            RECT r{x - 6, y - 6, x + w + 6, y + h + 6};
+            if (PtInRect(&r, p)) {
+                hideAt = now + 1000;
+                if (hidden) {
+                    hidden = false;
+                    paint();
+                    ShowWindow(window, SW_SHOWNOACTIVATE);
+                }
+            } else if (!hidden && now > hideAt) {
+                hidden = true;
+                ShowWindow(window, SW_HIDE);
+            }
+        }
+        if (hidden || drag || now < due)
+            return;
+        due = now + 1000 * std::max(policy.low ? 5 : 1, num(item, "refresh", dock ? 4 : 1, 1, 3600));
+        if (dock) {
+            if (flag(item, "running") || flag(item, "indicator", true)) {
+                if (populate(links, item, true)) {
+                    place();
+                    paint();
+                }
+            }
+        } else if (!group && periodicPanel(item)) {
+            if ((type == "clock" || type == "date" || type == "calendar" || type == "world" || type == "cpu" ||
+                 type == "ram" || type == "battery" || type == "gpu") &&
+                content(item) == previousText)
+                return;
+            paint();
+        }
+    }
+    int hit(int a, int b) {
+        if (!group && !dock)
+            return -1;
+        int t = dock ? (vertical ? b : a) - px(8) : b - titleH();
+        if (t < 0 || t / unit >= slots || t / unit + page >= (int)links.size())
+            return -1;
+        return t / unit + page;
+    }
+    void persist() {
+        auto p = source();
+        if (!p)
+            return;
+        auto old = *p;
+        *p = item;
+        try {
+            saveState();
+        } catch (...) {
+            *p = old;
+            throw;
+        }
+        applied = J();
+    }
+    void menu(int a, int b) {
+        if (GetCapture() == window)
+            ReleaseCapture();
+        drag = false;
+        auto hitIndex = hit(a, b);
+        HMENU menu = CreatePopupMenu();
+        if (hitIndex >= 0) {
+            AppendMenuW(menu, MF_STRING, 1, tr(L"Open", L"فتح"));
+            int count = (int)get(item, "items").size();
+            if (hitIndex < count) {
+                if (hitIndex > 0)
+                    AppendMenuW(menu, MF_STRING, 2, tr(L"Move earlier", L"نقل للخلف"));
+                if (hitIndex + 1 < count)
+                    AppendMenuW(menu, MF_STRING, 3, tr(L"Move later", L"نقل للأمام"));
+                AppendMenuW(menu, MF_STRING, 4, tr(L"Unpin shortcut", L"إزالة الاختصار"));
+            }
+        }
+        if (group)
+            AppendMenuW(menu, MF_STRING, 5, tr(L"Collapse / expand", L"طي أو توسيع"));
+        if (type == "pomodoro" || type == "stopwatch")
+            AppendMenuW(menu, MF_STRING, 6, tr(L"Reset timer", L"تصفير المؤقت"));
+        if (index >= 0 && !dock)
+            AppendMenuW(menu, MF_STRING | (flag(item, "locked") ? MF_CHECKED : 0), 7,
+                        tr(L"Lock position", L"تثبيت الموقع"));
+        AppendMenuW(menu, MF_STRING, 8, tr(L"Edit in Ouzen", L"تحرير في Ouzen"));
+        POINT p;
+        GetCursorPos(&p);
+        SetForegroundWindow(host);
+        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, host, nullptr);
+        DestroyMenu(menu);
+        if (cmd == 1 && hitIndex >= 0)
+            links[hitIndex]->open();
+        if (cmd >= 2 && cmd <= 4 && hitIndex >= 0) {
+            auto &arr = item["items"];
+            if (cmd == 4)
+                arr.erase(arr.begin() + hitIndex);
+            else
+                std::swap(arr[hitIndex], arr[hitIndex + (cmd == 2 ? -1 : 1)]);
+        }
+        if (cmd == 5)
+            item["collapsed"] = !folded;
+        if (cmd == 6) {
+            clocks[id] = {};
+            paint();
+        }
+        if (cmd == 7)
+            item["locked"] = !flag(item, "locked");
+        if (cmd == 8)
+            launchUI(dock ? L"--full dock" : group ? L"--full groups" : L"--full widgets");
+        if ((cmd >= 2 && cmd <= 5) || cmd == 7) {
+            persist();
+            requestRefresh();
+        }
+    }
+    LRESULT event(UINT msg, WPARAM wp, LPARAM lp) {
+        int a = GET_X_LPARAM(lp), b = GET_Y_LPARAM(lp);
+        POINT p;
+        GetCursorPos(&p);
+        if (msg == WM_MOUSEACTIVATE)
+            return MA_NOACTIVATE;
+        if (msg == WM_LBUTTONDOWN) {
+            origin = p;
+            drag = true;
+            moved = false;
+            resize = !folded && a > w - px(19) && b > h - px(19);
+            box = {x, y, w, h};
+            SetCapture(window);
+            return 0;
+        }
+        if (msg == WM_MOUSEMOVE) {
+            if (drag && !dock && !flag(item, "locked") && index >= 0) {
+                int dx = p.x - origin.x, dy = p.y - origin.y;
+                if (!moved && abs(dx) + abs(dy) < 5)
+                    return 0;
+                moved = true;
+                int grid = flag(item, "snap", true) ? px(8) : 1;
+                if (resize) {
+                    w = std::clamp(snap(box.right + dx, grid), px(96), std::min(4096, px(1600)));
+                    h = std::clamp(snap(box.bottom + dy, grid), px(56), std::min(4096, px(1600)));
+                    paint();
+                } else {
+                    x = snap(box.left + dx, grid);
+                    y = snap(box.top + dy, grid);
+                    SetWindowPos(window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            } else if (group || dock) {
+                int i = hit(a, b);
+                if (hover != i) {
+                    hover = i;
+                    paint();
+                }
+                TRACKMOUSEEVENT ev{sizeof(ev), TME_LEAVE, window};
+                TrackMouseEvent(&ev);
+            }
+            return 0;
+        }
+        if (msg == WM_MOUSELEAVE) {
+            hover = -1;
+            paint();
+            return 0;
+        }
+        if (msg == WM_MOUSEWHEEL && (dock || group)) {
+            page = std::clamp(page + (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1), 0,
+                              std::max(0, (int)links.size() - slots));
+            paint();
+            return 0;
+        }
+        if (msg == WM_CAPTURECHANGED) {
+            drag = false;
+            return 0;
+        }
+        if (msg == WM_LBUTTONUP && drag) {
+            drag = false;
+            ReleaseCapture();
+            if (moved) {
+                auto d = screen(str(item, "screen"));
+                for (auto &mon : displays)
+                    if (PtInRect(&mon.bounds, p))
+                        d = mon;
+                item["screen"] = d.id;
+                item["x"] = int((x - d.work.left) * 96 / d.dpi);
+                item["y"] = int((y - d.work.top) * 96 / d.dpi);
+                item["width"] = int(w / scale);
+                if (!folded)
+                    item["height"] = int(h / scale);
+                persist();
+                place();
+                paint();
+            } else if (group && b < titleH()) {
+                item["collapsed"] = !folded;
+                persist();
+                place();
+                paint();
+            } else if (int i = hit(a, b); i >= 0)
+                links[i]->open();
+            else if (!dock && !group && b >= titleH()) {
+                int column = std::clamp(a * 3 / w, 0, 2);
+                if (type == "volume")
+                    column = a < w / 2 ? 0 : 2;
+                int line = int((b - titleH()) / (num(item, "size", 20, 9, 136) * 1.4f * scale));
+                press(item, column, line);
+                if (type == "todo") {
+                    persist();
+                }
+                paint();
+            }
+            return 0;
+        }
+        if (msg == WM_DROPFILES) {
+            auto drop = (HDROP)wp;
+            UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
+            for (UINT i = 0; i < count; i++) {
+                wchar_t path[32768];
+                if (DragQueryFileW(drop, i, path, 32768) && localPath(utf(path)))
+                    item["items"].push_back(utf(path));
+            }
+            DragFinish(drop);
+            persist();
+            requestRefresh();
+            return 0;
+        }
+        if (msg == WM_RBUTTONUP) {
+            menu(a, b);
+            return 0;
+        }
+        if (msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE) {
+            SetTimer(host, 3, 700, nullptr);
+            return 0;
+        }
+        return DefWindowProcW(window, msg, wp, lp);
+    }
+};
+inline vector<std::unique_ptr<Panel>> all;
+inline int menuDepth = 0;
+inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    Panel *p = (Panel *)GetWindowLongPtrW(h, GWLP_USERDATA);
+    if (m == WM_NCCREATE) {
+        p = (Panel *)((CREATESTRUCT *)l)->lpCreateParams;
+        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)p);
+        p->window = h;
+    }
+    if (!p)
+        return DefWindowProcW(h, m, w, l);
+    struct Guard {
+        Guard() {
+            ++menuDepth;
+        }
+        ~Guard() {
+            --menuDepth;
+        }
+    } guard;
+    try {
+        return p->event(m, w, l);
+    } catch (const std::exception &e) {
+        logError(e.what());
+        return 0;
+    }
+}
+inline void rebuild(bool force) {
+    J sig = J::array({get(state, "widgets"), get(state, "docks"), get(state, "groups"), str(state, "accent"),
+                      policy.profile, policy.base, policy.hideDock, policy.hideWidgets, ar, safe});
+    if (!force && sig == applied)
+        return;
+    if (menuDepth) {
+        SetTimer(host, 4, 400, nullptr);
+        return;
+    }
+    applied = sig;
+    all.clear();
+    KillTimer(host, 5);
+    if (policy.hideWidgets || !want("music"))
+        mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);
+    auto add = [](string kind, int index, J entry) {
+        try {
+            auto panel = std::make_unique<Panel>(kind, index, entry);
+            panel->create();
+            all.push_back(std::move(panel));
+        } catch (std::exception &e) {
+            logError(e.what());
+        }
+    };
+    if (!safe)
+        for (string k : {"groups", "widgets", "docks"}) {
+            if ((k == "docks" && policy.hideDock) || (k == "widgets" && policy.hideWidgets) ||
+                (k == "groups" && (policy.base == "gaming" || policy.base == "minimal")))
+                continue;
+            int i = -1;
+            for (auto &v : get(state, k)) {
+                ++i;
+                if (!flag(v, "enabled", true))
+                    continue;
+                auto type = str(v, "type");
+                if (k == "widgets" && policy.base == "minimal")
+                    continue;
+                if (!str(v, "profile").empty() && str(v, "profile") != policy.profile)
+                    continue;
+                J entry = v;
+                if (k == "docks" && policy.base == "minimal") {
+                    entry["style"] = "minimal";
+                    entry["zoom"] = false;
+                }
+                if (policy.base == "night")
+                    entry["bg"] = "#10131B";
+                if (policy.base == "anime")
+                    entry["accent"] = "#F29EC8";
+                add(k, i, entry);
+            }
+        }
+    if (!policy.hideWidgets) {
+        if (policy.base == "minimal")
+            add("widgets", -1,
+                {{"type", "clock"},
+                 {"id", "minimal"},
+                 {"title", false},
+                 {"style", "minimal"},
+                 {"size", 26},
+                 {"width", 160},
+                 {"height", 60}});
+        if (policy.base == "work" && !want("calendar"))
+            add("widgets", -1,
+                {{"type", "calendar"},
+                 {"id", "work"},
+                 {"name", ar ? "التقويم" : "Calendar"},
+                 {"size", 15},
+                 {"width", 260},
+                 {"height", 230}});
+    }
+    for (auto &p : all)
+        if (p->dock && flag(p->item, "autohide")) {
+            SetTimer(host, 5, 240, nullptr);
+            break;
+        }
+}
+inline void tick(bool dockOnly = false) {
+    if (menuDepth)
+        return;
+    for (auto &p : all)
+        if (!dockOnly || (p->dock && flag(p->item, "autohide")))
+            try {
+                p->tick();
+            } catch (std::exception &e) {
+                logError(e.what());
+            }
+}
+inline void clear() {
+    all.clear();
+    mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);
+    wic.Reset();
+    fonts.Reset();
+    d2d.Reset();
+}
+} // namespace ouzen::panels

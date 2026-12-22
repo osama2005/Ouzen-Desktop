@@ -1,0 +1,245 @@
+using Windows.UI;
+using Microsoft.UI;
+using Microsoft.UI.Xaml.Automation;
+namespace Ouzen;
+
+internal sealed partial class MainWindow
+{
+    static bool ValidColor(string s) => s.Length == 7 && s[0] == '#' && uint.TryParse(s[1..], NumberStyles.HexNumber, null, out _);
+    static Color Colour(string s, byte a = 255)
+    {
+        if (!ValidColor(s))
+            s = "#287EFF";
+        var n = uint.Parse(s[1..], NumberStyles.HexNumber);
+        return Color.FromArgb(a, (byte)(n >> 16), (byte)(n >> 8), (byte)n);
+    }
+    static SolidColorBrush Brush(string s, byte alpha = 255) => new(Colour(s, alpha));
+    static StackPanel Stack(double gap = 10) => new() { Spacing = gap };
+    static StackPanel Row(double gap = 8) => new() { Spacing = gap, Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    TextBlock Txt(string s, double size = 14, bool bold = false, string? colour = null, bool wrap = false) => new()
+    {
+        Text = s,
+        FontSize = size * zoom,
+        Foreground = Brush(colour ?? fg),
+        FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+        TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        VerticalAlignment = VerticalAlignment.Center,
+        FontFamily = new FontFamily(Ar ? "Segoe UI" : "Segoe UI Variable Text, Segoe UI")
+    };
+    TextBlock Hint(string text) => Txt(text, 13, false, muted, true);
+    static FontIcon Glyph(string code, double size = 17) => new() { Glyph = code, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
+    static void Tip(FrameworkElement b, string title)
+    {
+        ToolTipService.SetToolTip(b, title);
+        AutomationProperties.SetName(b, title);
+    }
+    Button MakeButton(string title, bool primary, string? glyph)
+    {
+        var b = new Button { Content = title, FontSize = 13 * zoom, MinHeight = 34, Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(7), Background = Brush(primary ? accent : elevated), BorderBrush = Brush(primary ? accent : border), Foreground = Brush(primary ? "#FFFFFF" : fg) };
+        if (glyph != null)
+        {
+            var r = Row(8);
+            r.Children.Add(Glyph(glyph, 15));
+            r.Children.Add(Txt(title, 13, true, primary ? "#FFFFFF" : fg));
+            b.Content = r;
+        }
+        return b;
+    }
+    Button Btn(string title, Func<Task> action, bool primary = false, string? glyph = null)
+    {
+        var b = MakeButton(title, primary, glyph);
+        b.Click += (_, _) => Run(action);
+        return b;
+    }
+    Button Act(string title, Action action, bool primary = false, string? glyph = null)
+    {
+        var b = MakeButton(title, primary, glyph);
+        b.Click += (_, _) => { try { action(); } catch (Exception e) { Warn(e.Message); } };
+        return b;
+    }
+    Button IconBtn(string icon, string label, Action action, bool visible = false)
+    {
+        var b = Act(label, action);
+        b.Padding = new Thickness(10, 6, 10, 6);
+        b.Background = Brush("#000000", 0);
+        b.BorderThickness = new Thickness(0);
+        if (visible)
+        {
+            var row = Row(14);
+            row.Children.Add(Glyph(icon));
+            row.Children.Add(Txt(label, 13));
+            b.Content = row;
+        }
+        else
+            b.Content = Glyph(icon);
+        Tip(b, label);
+        return b;
+    }
+    static Grid Pair(UIElement first, UIElement last, double gap = 10)
+    {
+        var g = new Grid { ColumnSpacing = gap };
+        g.ColumnDefinitions.Add(new()
+        {
+            Width = new GridLength(1, GridUnitType.Star)
+        });
+        g.ColumnDefinitions.Add(new()
+        {
+            Width = GridLength.Auto
+        });
+        g.Children.Add(first);
+        Grid.SetColumn((FrameworkElement)last, 1);
+        g.Children.Add(last);
+        return g;
+    }
+    static Grid Across(IEnumerable<UIElement> children, int cols, double gap = 10)
+    {
+        var g = new Grid { ColumnSpacing = gap, RowSpacing = gap };
+        int n = 0;
+        for (int i = 0; i < cols; i++)
+            g.ColumnDefinitions.Add(new()
+            {
+                Width = new GridLength(1, GridUnitType.Star)
+            });
+        foreach (var child in children)
+        {
+            if (n % cols == 0)
+                g.RowDefinitions.Add(new()
+                {
+                    Height = GridLength.Auto
+                });
+            Grid.SetColumn((FrameworkElement)child, n % cols);
+            Grid.SetRow((FrameworkElement)child, n++ / cols);
+            g.Children.Add(child);
+        }
+        return g;
+    }
+    static ScrollViewer Strip(params UIElement[] controls)
+    {
+        var row = Row();
+        foreach (var child in controls)
+            row.Children.Add(child);
+        return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
+    }
+    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+    StackPanel Section(string title, string? note = null)
+    {
+        var p = Stack(12);
+        p.Children.Add(Txt(title, 16, true));
+        if (!string.IsNullOrWhiteSpace(note))
+            p.Children.Add(Hint(note));
+        items.Children.Add(Box(p));
+        return p;
+    }
+    StackPanel Inspect(string title)
+    {
+        inspector.Visibility = Visibility.Visible;
+        details.Children.Add(Txt(title, 16, true));
+        return details;
+    }
+    void Line(StackPanel p) => p.Children.Add(new Border { Height = 1, Background = Brush(border), Margin = new Thickness(0, 3, 0, 3) });
+    Image Picture(string path, double h, double w = double.NaN)
+    {
+        var image = new Image { Height = h, Width = w, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
+        if (File.Exists(path))
+        {
+            var src = new BitmapImage { DecodePixelWidth = (int)(double.IsNaN(w) ? Math.Min(1300, h * 3) : w * 2), AutoPlay = false };
+            src.UriSource = new Uri(Path.GetFullPath(path));
+            image.Source = src;
+        }
+        return image;
+    }
+    static Border Round(UIElement content, double radius = 8) => new() { Child = content, CornerRadius = new CornerRadius(radius) };
+    TextBox Field(StackPanel parent, string label, string text = "", bool multiline = false)
+    {
+        var t = new TextBox { Header = label, Text = text, CornerRadius = new CornerRadius(6), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
+        parent.Children.Add(t);
+        return t;
+    }
+    ToggleSwitch Toggle(StackPanel p, string label, bool value, Action<bool>? update = null)
+    {
+        var t = new ToggleSwitch { IsOn = value, OnContent = "", OffContent = "", MinWidth = 0, Width = 48, HorizontalAlignment = HorizontalAlignment.Right };
+        AutomationProperties.SetName(t, label);
+        t.Toggled += (_, _) => update?.Invoke(t.IsOn);
+        p.Children.Add(Pair(Txt(label, 13, false, null, true), t));
+        return t;
+    }
+    ComboBox Select(StackPanel parent, string label, IList<string> labels, int index, Action<int>? change = null)
+    {
+        var c = new ComboBox { ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(6) };
+        if (label.Length != 0)
+            c.Header = label;
+        c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && !rendering) change?.Invoke(c.SelectedIndex); };
+        parent.Children.Add(c);
+        return c;
+    }
+    ComboBox Choice(StackPanel p, string label, Obj o, string key, string[] values, string[]? labels = null, string fallback = "")
+    {
+        var i = Array.IndexOf(values, o.S(key, fallback));
+        return Select(p, label, labels ?? values, Math.Max(i, 0), n => o[key] = values[n]);
+    }
+    NumberBox Num(StackPanel p, string label, Obj o, string key, int fallback, int min, int max)
+    {
+        var box = new NumberBox { Header = label, Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+        box.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) o[key] = (int)Math.Round(e.NewValue); };
+        p.Children.Add(box);
+        return box;
+    }
+    void SetText(StackPanel p, string label, Obj o, string key, string fallback = "", bool many = false)
+    {
+        var f = Field(p, label, o.S(key, fallback), many);
+        f.TextChanged += (_, _) => o[key] = f.Text;
+    }
+    void Bool(StackPanel p, string label, Obj o, string key, bool fallback = false) => Toggle(p, label, o.B(key, fallback), v => o[key] = v);
+    void ButtonFull(StackPanel p, string label, Func<Task> onClick, bool primary = false, string? icon = null)
+    {
+        var b = Btn(label, onClick, primary, icon);
+        b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        p.Children.Add(b);
+    }
+    async Task<bool> Dialog(string title, UIElement content, string ok)
+    {
+        if (modal)
+            return false;
+        modal = true;
+        try
+        {
+            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = root.FlowDirection, RequestedTheme = root.RequestedTheme };
+            return await d.ShowAsync() == ContentDialogResult.Primary;
+        }
+        finally { modal = false; }
+    }
+    Task<bool> Confirm(string note) => Dialog(L("Confirm", "تأكيد"), Txt(note, 14, false, null, true), L("Continue", "متابعة"));
+    async Task<string?> Prompt(string label, string value = "")
+    {
+        var p = Stack();
+        var t = Field(p, label, value);
+        return await Dialog(label, p, L("Save", "حفظ")) && !string.IsNullOrWhiteSpace(t.Text) ? t.Text.Trim() : null;
+    }
+    async Task<IReadOnlyList<StorageFile>> Pick(bool multiple, params string[] ext)
+    {
+        var p = new FileOpenPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(p, hwnd);
+        foreach (var e in ext.Length == 0 ? new[] { "*" } : ext)
+            p.FileTypeFilter.Add(e);
+        if (multiple)
+            return await p.PickMultipleFilesAsync();
+        var file = await p.PickSingleFileAsync();
+        return file == null ? [] : [file];
+    }
+    async Task<StorageFolder?> Folder()
+    {
+        var p = new FolderPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(p, hwnd);
+        p.FileTypeFilter.Add("*");
+        return await p.PickSingleFolderAsync();
+    }
+    async Task<StorageFile?> SaveAs(string name, string ext)
+    {
+        var p = new FileSavePicker { SuggestedFileName = name };
+        WinRT.Interop.InitializeWithWindow.Initialize(p, hwnd);
+        p.FileTypeChoices.Add("Ouzen Desktop", new[] { ext });
+        return await p.PickSaveFileAsync();
+    }
+    void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+}
