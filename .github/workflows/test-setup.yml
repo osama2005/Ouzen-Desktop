@@ -1,0 +1,59 @@
+name: Windows installer diagnostics
+on:
+  push:
+    branches: [verify-windows]
+permissions:
+  contents: write
+jobs:
+  test:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.actor == 'osama2005'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Download the two pinned draft files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | [.name,.id] | @tsv' > assets.tsv
+          fetch() {
+            id=$(awk -v name="$1" '$1==name {print $2}' assets.tsv | tr -d '\r')
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$2"
+            echo "$3  $2" | sha256sum --check
+          }
+          fetch OuzenDesktop-1.0.1-Preview-x64-Setup.exe setup.exe 1fcbbc86ecfa5be973f64afc2526dbcc48c082fab74650b7d83af36593aa8dd1
+          fetch OuzenDesktop-1.0.1-Preview-Source.zip src.zip 8db8760bee67850d4b8fe3115d965af7ab3af375664acaefdc5ee5aa67645ea4
+      - name: Run the per-user installer
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber | Format-List
+          Expand-Archive src.zip -DestinationPath .
+          $proc = Start-Process .\setup.exe -ArgumentList '/S' -PassThru
+          if (!$proc.WaitForExit(90000) -or $proc.ExitCode -ne 0) {throw 'Installation did not finish'}
+          Get-Item "$env:LOCALAPPDATA\Programs\OuzenDesktop\OuzenDesktop.exe"
+      - name: Open Quick and reconnect to the engine
+        shell: pwsh
+        run: |
+          .\OuzenDesktop\Ouzen.Desktop.Tests\Smoke.ps1
+          .\OuzenDesktop\Ouzen.Desktop.Tests\Measure.ps1 -Seconds 5
+          $quick=Get-Process OuzenDesktop
+          if (!$quick.CloseMainWindow() -or !$quick.WaitForExit(12000)) {throw 'Quick window did not close'}
+      - name: Start the full WinUI library
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\OuzenDesktop"
+          $shell=Start-Process "$app\OuzenDesktop.exe" -ArgumentList '--full','walls' -PassThru
+          if (!$shell.WaitForExit(34000)) {throw 'No WinUI handoff'}
+          Start-Sleep -Seconds 5
+          $editor=Get-Process Ouzen.Desktop.UI
+          if (!$editor.Responding -or !$editor.MainWindowHandle -or $editor.MainWindowTitle -ne 'Ouzen Desktop') {throw 'No editor window'}
+          Get-Process Ouzen.Desktop.Core
+          Write-Host 'PASS WinUI editor and engine'
+      - name: Inspect Ouzen startup diagnostics on the disposable runner
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Process 'Ouzen*' -ErrorAction SilentlyContinue | Select-Object Name,Id,MainWindowTitle,Responding | Format-Table
+          Get-ChildItem "$env:LOCALAPPDATA\OuzenDesktop\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 35 }
