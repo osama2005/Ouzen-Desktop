@@ -1,59 +1,107 @@
-name: Windows installer diagnostics
+name: Ouzen Windows release checks
 on:
   push:
     branches: [verify-windows]
 permissions:
   contents: write
+concurrency: ouzen-package-102
 jobs:
-  test:
+  source:
     if: github.repository == 'osama2005/Ouzen-Desktop' && github.actor == 'osama2005'
-    runs-on: windows-2025
-    timeout-minutes: 8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Download the two pinned draft files
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: product
+      - name: Verify the pinned source tree and native build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-4e74b11de5.zip") | .id')
+          [[ $id =~ ^[0-9]+$ ]]
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
+          echo '5d095bb930b0f006030f345ad22b4e99b375b034ed0c3cdeb582649b456a67fd  input.zip' | sha256sum -c -
+          unzip -qo input.zip
+          cp -R src/. product/
+          cd product
+          test "$(git rev-parse HEAD)" = 'b83356fb9af4267c378a8d98fb6cc2de26819203'
+          git add -A
+          test "$(git write-tree)" = '4e74b11de536f2af3045f117193b94d4ec3e3443'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "Add full source, Arabic documentation, screenshots and Windows integration checks"
+            git push origin HEAD:main
+          fi
+          git rev-parse HEAD > ../source-revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-input
+          path: |
+            input.zip
+            source-revision.txt
+          retention-days: 1
+  windows:
+    needs: source
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-input
+      - name: Verify inputs and prepare build tools
+        shell: pwsh
+        run: |
+          if ((Get-FileHash input.zip).Hash -ne '5d095bb930b0f006030f345ad22b4e99b375b034ed0c3cdeb582649b456a67fd') {throw 'Input integrity error'}
+          Expand-Archive input.zip -DestinationPath .
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
+          dotnet --list-sdks
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) {throw 'NSIS unavailable'}
+          }
+      - name: Build the WinUI editor and the x64 installer
+        shell: pwsh
+        run: |
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          ./src/Build.ps1 -NativeDirectory "$pwd\native"
+      - name: Package portable files
+        shell: pwsh
+        run: |
+          mkdir output
+          Copy-Item src/artifacts/*-Setup.exe output
+          Rename-Item src/artifacts/app OuzenDesktop
+          python -c "import shutil; shutil.make_archive('output/OuzenDesktop-1.0.2-x64-Portable','zip','src/artifacts','OuzenDesktop')"
+      - name: Install and test Quick, WinUI, uninstall and portable
+        shell: pwsh
+        run: |
+          ./src/Ouzen.Desktop.Tests/WindowsIntegration.ps1 -Installer "$pwd\output\OuzenDesktop-1.0.2-x64-Setup.exe" -Portable "$pwd\output\OuzenDesktop-1.0.2-x64-Portable.zip"
+      - name: Read application diagnostics from the disposable Windows VM
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Process 'Ouzen*' -ErrorAction SilentlyContinue | Select-Object Name,Id,MainWindowTitle,Responding | Format-Table
+          Get-ChildItem "$env:LOCALAPPDATA\OuzenDesktop\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 38 }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-10); Level=2} -MaxEvents 15 -ErrorAction SilentlyContinue | Where-Object Message -Match 'Ouzen' | Select-Object -ExpandProperty Message
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-captures
+          path: src/Ouzen.Desktop.Tests/Screens/*.png
+          retention-days: 3
+      - name: Stage the tested release as a private draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | [.name,.id] | @tsv' > assets.tsv
-          fetch() {
-            id=$(awk -v name="$1" '$1==name {print $2}' assets.tsv | tr -d '\r')
-            [[ "$id" =~ ^[0-9]+$ ]]
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$2"
-            echo "$3  $2" | sha256sum --check
-          }
-          fetch OuzenDesktop-1.0.1-Preview-x64-Setup.exe setup.exe 1fcbbc86ecfa5be973f64afc2526dbcc48c082fab74650b7d83af36593aa8dd1
-          fetch OuzenDesktop-1.0.1-Preview-Source.zip src.zip 8db8760bee67850d4b8fe3115d965af7ab3af375664acaefdc5ee5aa67645ea4
-      - name: Run the per-user installer
-        shell: pwsh
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber | Format-List
-          Expand-Archive src.zip -DestinationPath .
-          $proc = Start-Process .\setup.exe -ArgumentList '/S' -PassThru
-          if (!$proc.WaitForExit(90000) -or $proc.ExitCode -ne 0) {throw 'Installation did not finish'}
-          Get-Item "$env:LOCALAPPDATA\Programs\OuzenDesktop\OuzenDesktop.exe"
-      - name: Open Quick and reconnect to the engine
-        shell: pwsh
-        run: |
-          .\OuzenDesktop\Ouzen.Desktop.Tests\Smoke.ps1
-          .\OuzenDesktop\Ouzen.Desktop.Tests\Measure.ps1 -Seconds 5
-          $quick=Get-Process OuzenDesktop
-          if (!$quick.CloseMainWindow() -or !$quick.WaitForExit(12000)) {throw 'Quick window did not close'}
-      - name: Start the full WinUI library
-        shell: pwsh
-        run: |
-          $app = "$env:LOCALAPPDATA\Programs\OuzenDesktop"
-          $shell=Start-Process "$app\OuzenDesktop.exe" -ArgumentList '--full','walls' -PassThru
-          if (!$shell.WaitForExit(34000)) {throw 'No WinUI handoff'}
-          Start-Sleep -Seconds 5
-          $editor=Get-Process Ouzen.Desktop.UI
-          if (!$editor.Responding -or !$editor.MainWindowHandle -or $editor.MainWindowTitle -ne 'Ouzen Desktop') {throw 'No editor window'}
-          Get-Process Ouzen.Desktop.Core
-          Write-Host 'PASS WinUI editor and engine'
-      - name: Inspect Ouzen startup diagnostics on the disposable runner
-        if: always()
-        shell: pwsh
-        run: |
-          Get-Process 'Ouzen*' -ErrorAction SilentlyContinue | Select-Object Name,Id,MainWindowTitle,Responding | Format-Table
-          Get-ChildItem "$env:LOCALAPPDATA\OuzenDesktop\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 35 }
+          revision=$(cat source-revision.txt | tr -d '\r\n')
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$revision"
+          gh api "repos/$GITHUB_REPOSITORY/zipball/$revision" > output/OuzenDesktop-1.0.2-Source.zip
+          cd output
+          sha256sum *.exe *.zip | tee SHA256SUMS.txt
+          gh release create v1.0.2 --repo "$GITHUB_REPOSITORY" --draft --target "$revision" --title 'Ouzen Desktop 1.0.2 · Windows x64' --notes 'Ouzen Desktop 1.0.2' *.exe *.zip SHA256SUMS.txt
