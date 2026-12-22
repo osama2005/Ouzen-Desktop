@@ -1,0 +1,6 @@
+**/obj/
+**/bin/
+artifacts/
+.vs/
+*.user
+*.pdb
