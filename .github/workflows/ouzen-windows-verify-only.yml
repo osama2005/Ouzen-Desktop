@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 40
     env:
       PINNED_BASE: '85892455343e17503f6cc8b3bd8affd8efe58f36'
-      PATCH_COMMIT: '08d13658abacff681cefd4f699da4df053419aee'
-      PATCH_SHA256: 'bdb68cfbc50cfad0d7596737e84e89828aac82a4eb1ced45fdc1f919fede04c7'
+      PATCH_COMMIT: '20863c5667233fdee07e703d4c560665c76c31f9'
+      PATCH_SHA256: 'bbb1c502adc893043699d17c8e0ac52d43a760c29414ef4bd3c1fba92a403e34'
       DOTNET_SDK: '10.0.405'
       DOTNET_NOLOGO: '1'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -29,18 +29,19 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          git merge-base --is-ancestor $env:PATCH_COMMIT HEAD
-          if ($LASTEXITCODE -ne 0 -or (git rev-parse "$env:PATCH_COMMIT^") -cne $env:PINNED_BASE) { throw 'Unexpected candidate ancestry' }
+          if ((git rev-parse 'HEAD^') -cne $env:PATCH_COMMIT) { throw 'Unexpected workflow parent' }
+          git merge-base --is-ancestor $env:PINNED_BASE $env:PATCH_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate does not descend from pinned v1.3.0' }
           $changesAfterPatch = @(git diff --name-only $env:PATCH_COMMIT HEAD)
           if ($changesAfterPatch.Count -ne 1 -or $changesAfterPatch[0] -cne '.github/workflows/ouzen-windows-verify-only.yml') { throw 'Only verification workflow may change after exact payload' }
           $workflowOnly = @(git diff-tree --no-commit-id --name-only -r HEAD)
           if ($workflowOnly.Count -ne 1 -or $workflowOnly[0] -cne '.github/workflows/ouzen-windows-verify-only.yml') { throw 'Unexpected workflow commit scope' }
-          $patch = 'ouzen-desktop-1.4.0-verification.patch'
+          $patch = 'ouzen-desktop-1.4.0-r1-verification.patch'
           $patchOnly = @(git diff-tree --no-commit-id --name-only -r $env:PATCH_COMMIT)
           if ($patchOnly.Count -ne 1 -or $patchOnly[0] -cne $patch) { throw 'Unexpected patch commit scope' }
           if (Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop") { throw 'Expected an unused Windows profile' }
           $blob = git rev-parse "${env:PATCH_COMMIT}:$patch"
-          if ($LASTEXITCODE -ne 0 -or $blob -cne '343701204f7531ba15897b25f4f9db5fa881fe35') { throw 'Candidate Git blob mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $blob -cne '5bbb6dbdb66b752ad9f3cff8731636dce53f8567') { throw 'Candidate Git blob mismatch' }
           $patchPath = Join-Path $env:RUNNER_TEMP 'ouzen-pinned-payload.patch'
           $info = [Diagnostics.ProcessStartInfo]::new((Get-Command git.exe).Source)
           $info.UseShellExecute = $false
@@ -69,7 +70,7 @@ jobs:
           git diff --exit-code
           if ($LASTEXITCODE -ne 0) { throw 'Worktree differs from patched index' }
           $applied = @(git diff --cached --name-only)
-          if ($applied.Count -ne 41 -or @($applied | Where-Object { $_ -notmatch '^(Build\.ps1|Ouzen\.Desktop\.[A-Za-z]+/[A-Za-z0-9_./-]+)$' }).Count -ne 0) { throw 'Unexpected source overlay paths' }
+          if ($applied.Count -ne 43 -or @($applied | Where-Object { $_ -notmatch '^(Build\.ps1|Ouzen\.Desktop\.[A-Za-z]+/[A-Za-z0-9_./-]+)$' }).Count -ne 0) { throw 'Unexpected source overlay paths' }
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.405'
@@ -136,6 +137,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed' }
           Get-ChildItem $out -File | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name } | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
       - name: Verify Windows launch, views, widgets, installer and upgrade
+        env:
+          OUZEN_CHECK_EXPECTED_VERSION: '1.5.0'
+          OUZEN_CHECK_REFERENCES: '1'
         shell: pwsh
         working-directory: ${{ runner.temp }}/ouzen-exact-source
         run: |
@@ -152,6 +156,20 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'ouzen-verified-assets'
           & "$qa/WindowsIntegration.ps1" -PreviousInstaller $old -Installer "$out/OuzenDesktop-1.4.0-x64-Setup.exe" -Portable "$out/OuzenDesktop-1.4.0-x64-Portable.zip"
           if (-not $?) { throw 'Native and install integration failed' }
+          $state = Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
+          foreach ($lang in 'AR','EN') {
+            foreach ($mode in 'Dark','Light') {
+              foreach ($face in 'instrument','metro','bento','prism','glassfocus','matrixclock','zenplayer','terminaltrace') {
+                $capture = Join-Path $state "Reference-$face-$mode-$lang.png"
+                if (!(Test-Path -LiteralPath $capture -PathType Leaf) -or (Get-Item -LiteralPath $capture).Length -lt 300) { throw "Missing native reference render $face $mode $lang" }
+                Copy-Item -LiteralPath $capture -Destination "$qa/Screens"
+              }
+              $gallery = Join-Path $state "Live-References-$mode-$lang.png"
+              if (!(Test-Path -LiteralPath $gallery -PathType Leaf) -or (Get-Item -LiteralPath $gallery).Length -lt 10000) { throw "Missing reference gallery $mode $lang" }
+              Copy-Item -LiteralPath $gallery -Destination "$qa/Screens"
+            }
+          }
+          Write-Host 'PASS reference render captures: 8 assets x 2 styles x 2 languages, plus four gallery captures'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ouzen-desktop-1.4.0-verified-windows-assets
@@ -159,3 +177,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ouzen-desktop-1.4.0-windows-ui-captures
+          path: ${{ runner.temp }}/ouzen-runner-only-qa/Screens/*.png
+          if-no-files-found: error
+          retention-days: 7
