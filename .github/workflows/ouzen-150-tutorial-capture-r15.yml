@@ -1,0 +1,190 @@
+name: Ouzen Desktop 1.5.0 exact-package tutorial capture only
+'on':
+  push:
+    branches: [ouzen-150-tutorial-capture-r15]
+    paths: ['.github/workflows/ouzen-150-tutorial-capture-r15.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: reviewed-ouzen-150-tutorial-capture-r15
+  cancel-in-progress: false
+jobs:
+  tutorial:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-150-tutorial-capture-r15'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    name: Real tutorial capture only (exact R10 bytes)
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        fetch-depth: 3
+        persist-credentials: false
+    - name: Verify exact two review commits and parse scoped fixture
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'osama2005/Ouzen-Desktop' -or
+          $env:GITHUB_REF -cne 'refs/heads/ouzen-150-tutorial-capture-r15'){throw 'Wrong disposable execution boundary'}
+        $head=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA){throw 'Unexpected verification workflow commit'}
+        $fixture=(git rev-list --parents -n 1 HEAD^).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $fixture.Count -ne 2 -or $fixture[0] -cne $head[1] -or $fixture[1] -cne $env:BASE){throw 'Unexpected capture fixture ancestry'}
+        $h=@(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)
+        if($LASTEXITCODE -ne 0 -or $h.Count -ne 1 -or $h[0] -cne "A`t.github/workflows/ouzen-150-tutorial-capture-r15.yml"){throw 'Workflow commit may only add its named workflow'}
+        $p=@(git diff-tree --no-commit-id --no-renames --name-status -r HEAD^)
+        $expected=@("A`t.github/qa/ouzen-150-tutorial-capture-r15.ps1","A`t.github/qa/ouzen-150-verified-pe-reader.py")
+        if($LASTEXITCODE -ne 0 -or $p.Count -ne 2 -or @(Compare-Object $expected $p -CaseSensitive).Count){throw 'Fixture commit must add only reviewed fixture and reader'}
+        $script='.github/qa/ouzen-150-tutorial-capture-r15.ps1'
+        $parser='.github/qa/ouzen-150-verified-pe-reader.py'
+        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $script $parser
+        if($LASTEXITCODE -ne 0){throw 'Could not restore exact LF fixtures'}
+        if((Get-FileHash -LiteralPath $script).Hash.ToLowerInvariant() -cne $env:CAPTURE_SHA -or
+          (Get-FileHash -LiteralPath $parser).Hash.ToLowerInvariant() -cne $env:PARSER_SHA){throw 'Fixture SHA mismatch'}
+        if((git rev-parse HEAD:Ouzen.Desktop.Tests/FullSmoke.ps1) -cne '12540f4d158bc4ee540c0eb8b96815f92fd13076' -or $LASTEXITCODE -ne 0){throw 'Base FullSmoke mismatch'}
+        $tokens=$null; $parseErrors=$null
+        $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$parseErrors)
+        if($parseErrors.Count -ne 0){throw 'PowerShell parser rejected scoped tutorial fixture'}
+        if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected a disposable unused profile'}
+    - name: Verify exact completed build and retained package, then download by ID
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_PROMPT_DISABLED: '1'
+      run: |
+        $ErrorActionPreference='Stop'
+        if(!(Get-Command gh -CommandType Application)){throw 'GitHub CLI unavailable'}
+        $repo='osama2005/Ouzen-Desktop'
+        $query=@(gh api --hostname github.com "repos/$repo/actions/runs/$env:SOURCE_RUN")
+        if($LASTEXITCODE -ne 0){throw 'Cannot read source run'}
+        $run=($query -join "`n") | ConvertFrom-Json
+        if([string]$run.id -cne $env:SOURCE_RUN -or $run.repository.full_name -cne $repo -or
+          $run.head_repository.full_name -cne $repo -or $run.head_branch -cne 'ouzen-150-pinned-overlay-verify' -or
+          $run.head_sha -cne $env:SOURCE_HEAD -or $run.status -cne 'completed' -or $run.conclusion -cne 'failure' -or $run.run_attempt -ne 1 -or
+            $run.event -cne 'push' -or $run.path -cne '.github/workflows/ouzen-windows-verify-only.yml'){throw 'Unexpected source run'}
+        # The prior build/package passed; only the old UI test failed.
+        $query=@(gh api --hostname github.com "repos/$repo/actions/jobs/$env:SOURCE_JOB")
+        if($LASTEXITCODE -ne 0){throw 'Cannot read originating build job'}
+        $job=($query -join "`n") | ConvertFrom-Json
+        if([string]$job.id -cne $env:SOURCE_JOB -or [string]$job.run_id -cne $env:SOURCE_RUN -or
+           $job.head_sha -cne $env:SOURCE_HEAD -or $job.run_attempt -ne 1 -or
+           $job.name -cne 'verify' -or $job.status -cne 'completed' -or $job.conclusion -cne 'failure'){throw 'Unexpected source job'}
+        $required=@(
+          'Require a disposable hosted runner and exact candidate',
+          'Validate toolchain and host regression tests',
+          'Run secure updater fixtures using simulated HTTP responses',
+          'Build exact portable and NSIS installer without installing the product',
+          'Retain strictly verified build bytes temporarily for isolated QA only')
+        foreach($dep in $required){
+          $step=@($job.steps | Where-Object { $_.name -ceq $dep -and $_.status -ceq 'completed' -and $_.conclusion -ceq 'success' })
+          if($step.Count -ne 1){throw "Source package verification did not pass: $dep"}
+        }
+        if(@($job.steps | Where-Object { $_.conclusion -ceq 'failure' -and $_.name -ceq 'Exercise real portable launcher, WinUI, and supported native UI probes' }).Count -ne 1 -or
+           @($job.steps | Where-Object conclusion -eq 'failure').Count -ne 1){throw 'Unexpected source failure outside the old runtime fixture'}
+        $query=@(gh api --hostname github.com "repos/$repo/actions/runs/$env:SOURCE_RUN/artifacts?per_page=100")
+        if($LASTEXITCODE -ne 0){throw 'Cannot read run artifact records'}
+        $records=(($query -join "`n") | ConvertFrom-Json).artifacts
+        $match=@($records | Where-Object { $_.name -ceq $env:ARTIFACT_NAME })
+        if($match.Count -ne 1 -or [string]$match[0].id -cne $env:SOURCE_ARTIFACT -or $match[0].expired -or
+           $match[0].digest -cne "sha256:$env:ARTIFACT_SHA" -or [string]$match[0].size_in_bytes -cne $env:ARTIFACT_BYTES -or
+           $match[0].workflow_run.head_sha -cne $env:SOURCE_HEAD -or
+           [string]$match[0].workflow_run.id -cne $env:SOURCE_RUN -or $match[0].workflow_run.head_branch -cne 'ouzen-150-pinned-overlay-verify' ){throw 'Wrong, duplicate or expired source artifact'}
+        $box=Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-source'
+        if(Test-Path -LiteralPath $box){throw 'Unclean artifact staging'}
+        $outer=Join-Path $env:RUNNER_TEMP 'ouzen-150-pinned-r10-outer.zip'
+        if(Test-Path -LiteralPath $outer){throw 'Unexpected old artifact ZIP'}
+        # Authorization is stripped on GitHub's normal redirect to artifact storage.
+        $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+        Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/actions/artifacts/$env:SOURCE_ARTIFACT/zip" -Headers $headers -MaximumRedirection 3 -TimeoutSec 115 -OutFile $outer
+        if([string](Get-Item -LiteralPath $outer).Length -cne $env:ARTIFACT_BYTES -or
+           (Get-FileHash -LiteralPath $outer).Hash.ToLowerInvariant() -cne $env:ARTIFACT_SHA){throw 'Actual downloaded outer ZIP failed exact size/digest'}
+        $entries=[IO.Compression.ZipFile]::OpenRead($outer)
+        try {
+          $expected=@('OuzenDesktop-1.5.0-x64-Setup.exe','OuzenDesktop-1.5.0-x64-Portable.zip','SHA256SUMS.txt','run-provenance.txt')
+          $names=@($entries.Entries | ForEach-Object FullName)
+          if($names.Count -ne 4 -or @(Compare-Object $expected $names -CaseSensitive).Count -ne 0){throw 'Outer artifact did not contain exactly four non-path entries'}
+        } finally { $entries.Dispose() }
+        [IO.Compression.ZipFile]::ExtractToDirectory($outer,$box)
+        if(Get-ChildItem -LiteralPath $box -Recurse -Force -Attributes ReparsePoint){throw 'Refuse reparse artifact files'}
+        $prov=Join-Path $box 'run-provenance.txt'
+        if((Get-FileHash -LiteralPath $prov).Hash.ToLowerInvariant() -cne $env:PROVENANCE_SHA){throw 'Source provenance receipt does not match review'}
+        $proof=Get-Content -LiteralPath $prov -Raw
+        if(!$proof.Contains("overlay tree $env:EXACT_TREE; verification $env:SOURCE_HEAD; installer built, not installed")){
+          throw 'Proof did not bind expected overlay tree and source build commit'
+        }
+        $zip='OuzenDesktop-1.5.0-x64-Portable.zip'
+        $sumPath=Join-Path $box 'SHA256SUMS.txt'
+        $zipPath=Join-Path $box $zip
+        if((Get-FileHash -LiteralPath $sumPath).Hash.ToLowerInvariant() -cne $env:SUMS_SHA){throw 'Checksum receipt does not match review'}
+        $wanted="$env:PORTABLE_SHA  $zip"
+        if(@(Get-Content -LiteralPath $sumPath | Where-Object {$_ -ceq $wanted}).Count -ne 1 -or
+          (Get-FileHash -LiteralPath $zipPath).Hash.ToLowerInvariant() -cne $env:PORTABLE_SHA -or [string](Get-Item -LiteralPath $zipPath).Length -cne $env:PORTABLE_BYTES){throw 'Portable package failed exact pin and sums'}
+        $installer='OuzenDesktop-1.5.0-x64-Setup.exe'
+        if(@(Get-Content -LiteralPath $sumPath | Where-Object {$_ -ceq "$env:INSTALLER_SHA  $installer"}).Count -ne 1 -or
+          (Get-FileHash -LiteralPath (Join-Path $box $installer)).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA -or [string](Get-Item -LiteralPath (Join-Path $box $installer)).Length -cne $env:INSTALLER_BYTES){throw 'Installer failed exact pin and sums'}
+    - name: Extract only the verified portable package, without installing
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        $box=Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-source'
+        $zipPath=Join-Path $box 'OuzenDesktop-1.5.0-x64-Portable.zip'
+        if((Get-FileHash -LiteralPath $zipPath).Hash.ToLowerInvariant() -cne $env:PORTABLE_SHA){throw 'Portable stage changed'}
+        $dst=Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-app'
+        if(Test-Path -LiteralPath $dst){throw 'Unclean extraction target'}
+        $a=[IO.Compression.ZipFile]::OpenRead($zipPath)
+        try{
+          $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          [long]$total=0
+          if($a.Entries.Count -lt 3 -or $a.Entries.Count -gt 5000){throw 'Unexpected entry count'}
+          foreach($e in $a.Entries){
+            $entry=$e.FullName.Replace([char]92,[char]47)
+            if($entry.Contains(':') -or $entry.StartsWith('/') -or
+               ($entry.TrimEnd('/') -split '/') -match '^(\.|\.\.|[ ]*|.*[ .]|(?i:(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]))(\..*)?)$' -or
+               !$seen.Add($entry.TrimEnd('/')) -or (($e.ExternalAttributes -shr 16) -band 61440) -eq 40960){
+               throw 'Unsafe or ambiguous archive member'
+            }
+            $total+=$e.Length
+            if($total -gt 1500000000){throw 'Archive expansion exceeds limit'}
+          }
+          if(!$seen.Contains('OuzenDesktop.exe') -or !$seen.Contains('Ouzen.Desktop.UI.exe') -or !$seen.Contains('Ouzen.Desktop.Core.exe')){throw 'Unexpected portable layout'}
+        }finally{$a.Dispose()}
+        [IO.Compression.ZipFile]::ExtractToDirectory($zipPath,$dst)
+        if(Get-ChildItem -LiteralPath $dst -Recurse -Force -Attributes ReparsePoint){throw 'Refuse reparse extracted files'}
+        $installer=Join-Path $box 'OuzenDesktop-1.5.0-x64-Setup.exe'
+        if((Get-FileHash -LiteralPath $installer).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA){throw 'Installer stage changed'}
+        python -I .github/qa/ouzen-150-verified-pe-reader.py "$dst" "$installer"
+        if($LASTEXITCODE -ne 0){throw 'Independent PE identity verification failed'}
+    - name: Capture only an app-owned WinUI window, if native input desktop exists
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        ./.github/qa/ouzen-150-tutorial-capture-r15.ps1 -App (Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-app') -Evidence (Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-evidence') -PortableDigest $env:PORTABLE_SHA -SourceRun $env:SOURCE_RUN -SourceArtifact $env:SOURCE_ARTIFACT -SourceHead $env:SOURCE_HEAD
+    - name: Keep only app-owned PNGs and nonprivate capture manifest for review
+      if: success()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: ouzen-150-r15-review-only-tutorial-evidence
+        path: |
+          ${{ runner.temp }}/ouzen-150-tutorial-evidence/capture-manifest.json
+          ${{ runner.temp }}/ouzen-150-tutorial-evidence/**/*.png
+        if-no-files-found: error
+        retention-days: 2
+        compression-level: 0
+env:
+  BASE: 'dff9482d1bca8c67e7ed1a414f541a85a72a7cbc'
+  SOURCE_RUN: '51339634901'
+  SOURCE_JOB: '158607279461'
+  SOURCE_HEAD: '324d43c04c6470f196dd3c5f54c5825f34b954bd'
+  SOURCE_ARTIFACT: '17664713224'
+  ARTIFACT_NAME: 'OuzenDesktop-1.5.0-QA-only-not-release'
+  ARTIFACT_SHA: '0a3b825cf40b016dd5a9c51e1f2cf4013b7d05eaa24a4f78561b8eb22a02ceb6'
+  ARTIFACT_BYTES: '169882612'
+  PORTABLE_SHA: '49e867249d645478943477a8e8147ac0ddc00e9e2703c55415961b8577683e71'
+  PORTABLE_BYTES: '100951219'
+  INSTALLER_SHA: '1bd156cb9eff82e7cfc2cea6fc252ac8afdc3ef5be6acf9d60dfb63fd551c5fc'
+  INSTALLER_BYTES: '68929663'
+  PROVENANCE_SHA: '88ebd9f424ec954637b9009111cab03971537bbee353defb954552436f49e4ac'
+  SUMS_SHA: 'f0f8a3b8f8c93a4750a09d38ffefc4684d550becbb017d2391bfb3bac14d0b51'
+  EXACT_TREE: '17098e828c01a6a2d4c0bf805611c8b43e6de6d6'
+  PARSER_SHA: '883ae86539384464daaf2a854f99dd3a695c21a4f9df3f3883c32cdb13b27ebf'
+  CAPTURE_SHA: 'f7e322a676a1b9355052f88ab35cb194513e30d59c10e4bf22aefb67a931abd7'
