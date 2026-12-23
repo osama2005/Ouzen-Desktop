@@ -1,0 +1,134 @@
+# REVIEWED CAPTURE-ONLY DRAFT: commit only after coordinating release owner approves.
+# Isolated review branch. No publishing, installation, rebuilding, source mutation,
+# signing or access to real user settings; screenshot bytes only.
+name: Ouzen Desktop 1.6.0 exact-production screenshots
+'on':
+  push:
+    branches: ['ouzen-160-capture-r4-231710']
+    paths: ['.github/workflows/ouzen-160-capture.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ouzen-160-capture-ouzen-160-capture-r4-231710
+  cancel-in-progress: false
+env:
+  PINNED_STABLE_BASE: 'a7a784224dc860b0c367e00bb0dae8345effbe28'
+  PINNED_SCRIPT_COMMIT: '450a5fe9fbe651aedb3f8efd3a48c25923c54751'
+  PINNED_SCRIPT_SHA: 'd8a069c8a2be6970fba0c2dbd96bc7329a99e366bb002bcf23a9df9c330dd5cf'
+  PINNED_RUN_ID: '51387181188'
+  PINNED_RUN_HEAD: '03bca00d32755495d707de79f138b5859ff6e0e7'
+  PINNED_BUILD_JOB_ID: '158771974512'
+  PINNED_BUILD_JOB_NAME: 'build'
+  PINNED_PRODUCT_ARTIFACT_ID: '17685424824'
+  PINNED_PRODUCT_ARTIFACT_NAME: 'OuzenDesktop-1.6.0-verified-build-not-release'
+  PINNED_PRODUCT_ARTIFACT_DIGEST: 'sha256:bb40f68f380b11f978d1a82c5de60a0d18a9e946460cfcf121c65323b8456a56'
+  PINNED_PRODUCT_ARTIFACT_SIZE: '189465348'
+  PINNED_PORTABLE_SHA: 'b2fd1a095d994d4e322d23cc6902b0d13ae823f52a50673d9feeab9df14e4ea4'
+jobs:
+  screenshot:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-160-capture-r4-231710'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - locale: en
+            organizer: false
+            lane: english
+          - locale: ar
+            organizer: false
+            lane: arabic
+          - locale: ar
+            organizer: true
+            lane: arabic-organizer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact capture-only review branch and script bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted'){throw 'Disposable hosted runner required'}
+          foreach($name in @('PINNED_SCRIPT_SHA','PINNED_PORTABLE_SHA')){
+            if((Get-Item ("Env:\"+$name)).Value -cnotmatch '^[a-f0-9]{64}$'){throw "Invalid pin: $name"}
+          }
+          if($env:PINNED_RUN_HEAD -cnotmatch '^[a-f0-9]{40}$' -or $env:PINNED_PRODUCT_ARTIFACT_DIGEST -cnotmatch '^sha256:[a-f0-9]{64}$'){throw 'Invalid official run/artifact digest pins'}
+          foreach($name in @('PINNED_RUN_ID','PINNED_BUILD_JOB_ID','PINNED_PRODUCT_ARTIFACT_ID','PINNED_PRODUCT_ARTIFACT_SIZE')){
+            if((Get-Item ("Env:\"+$name)).Value -cnotmatch '^[1-9][0-9]*$'){throw "Invalid numeric pin: $name"}
+          }
+          if($env:PINNED_PRODUCT_ARTIFACT_NAME.StartsWith('__') -or $env:PINNED_BUILD_JOB_NAME.StartsWith('__')){throw 'Product artifact or build job name not pinned'}
+          $tip=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $tip.Count -ne 2 -or $tip[0] -cne $env:GITHUB_SHA){throw 'Expected an exact single-parent workflow commit'}
+          $script=(git rev-list --parents -n 1 $tip[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $script.Count -ne 2 -or $script[0] -cne $env:PINNED_SCRIPT_COMMIT -or $script[1] -cne $env:PINNED_STABLE_BASE){throw 'Capture branch must contain exactly two commits above stated stable base'}
+          $scriptPath=@(git diff-tree --no-commit-id --no-renames --name-status -r $script[0])
+          $workflowPath=@(git diff-tree --no-commit-id --no-renames --name-status -r $tip[0])
+          if($scriptPath.Count -ne 1 -or $scriptPath[0] -cne "A`t.github/qa/Capture-Ouzen160.ps1"){throw 'Unexpected script commit changes'}
+          if($workflowPath.Count -ne 1 -or $workflowPath[0] -cne "A`t.github/workflows/ouzen-160-capture.yml"){throw 'Unexpected workflow commit changes'}
+          # Preserve exact script blob bytes on Windows (no checkout CRLF conversion).
+          $dest=Join-Path $env:RUNNER_TEMP 'Capture-Ouzen160.ps1'
+          if(Test-Path -LiteralPath $dest){throw 'Capture script path already exists'}
+          python -c "import pathlib,subprocess,sys; pathlib.Path(sys.argv[1]).write_bytes(subprocess.check_output(['git','cat-file','blob','HEAD:.github/qa/Capture-Ouzen160.ps1']))" $dest
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PINNED_SCRIPT_SHA){throw 'Capture script bytes differ from reviewed SHA'}
+          $tokens=$null;$errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($dest,[ref]$tokens,[ref]$errors)
+          if($errors.Count){$errors|ForEach-Object{Write-Error $_};throw 'Capture script parse failed'}
+          "OUZEN_CAPTURE_SCRIPT=$dest" >> $env:GITHUB_ENV
+      - name: Read exact official artifact metadata and successful product build job
+        shell: pwsh
+        env:
+          GH_CAPTURE_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!$env:GH_CAPTURE_READ_TOKEN){throw 'Read-only same-repository artifact token required'}
+          $headers=@{Authorization="Bearer $env:GH_CAPTURE_READ_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $root='https://api.github.com/repos/osama2005/Ouzen-Desktop/actions'
+          $run=Invoke-RestMethod -Headers $headers -Uri "$root/runs/$env:PINNED_RUN_ID"
+          if([string]$run.id -cne $env:PINNED_RUN_ID -or $run.head_sha -cne $env:PINNED_RUN_HEAD){throw 'Capture run does not match reviewed product run'}
+          $job=Invoke-RestMethod -Headers $headers -Uri "$root/jobs/$env:PINNED_BUILD_JOB_ID"
+          if([string]$job.id -cne $env:PINNED_BUILD_JOB_ID -or [string]$job.run_id -cne $env:PINNED_RUN_ID -or $job.head_sha -cne $env:PINNED_RUN_HEAD -or $job.name -cne $env:PINNED_BUILD_JOB_NAME -or $job.status -cne 'completed' -or $job.conclusion -cne 'success'){throw 'Exact product build job not verified successful'}
+          # Product runtime matrix may still be running. These screenshots
+          # are not release approval; any product-byte revision invalidates them.
+          $asset=Invoke-RestMethod -Headers $headers -Uri "$root/artifacts/$env:PINNED_PRODUCT_ARTIFACT_ID"
+          if([string]$asset.id -cne $env:PINNED_PRODUCT_ARTIFACT_ID -or [string]$asset.workflow_run.id -cne $env:PINNED_RUN_ID -or $asset.name -cne $env:PINNED_PRODUCT_ARTIFACT_NAME -or $asset.expired -or $asset.digest -cne $env:PINNED_PRODUCT_ARTIFACT_DIGEST -or [string]$asset.size_in_bytes -cne $env:PINNED_PRODUCT_ARTIFACT_SIZE){throw 'Official artifact identity, digest or size differs'}
+          Write-Host "Verified official product artifact digest $env:PINNED_PRODUCT_ARTIFACT_DIGEST"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ env.PINNED_PRODUCT_ARTIFACT_ID }}
+          run-id: ${{ env.PINNED_RUN_ID }}
+          repository: osama2005/Ouzen-Desktop
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ouzen-160-capture-input
+      - name: Capture actual unmodified candidate foreground windows
+        shell: pwsh
+        env:
+          CAPTURE_LOCALE: ${{ matrix.locale }}
+          CAPTURE_ORGANIZER: ${{ matrix.organizer }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $inputRoot=Join-Path $env:RUNNER_TEMP 'ouzen-160-capture-input'
+          $found=@(Get-ChildItem -LiteralPath $inputRoot -Recurse -File -Filter 'OuzenDesktop-1.6.0-x64-Portable.zip')
+          if($found.Count -ne 1){throw 'Unexpected exact artifact extraction'}
+          $portable=$found[0]
+          # The official whole artifact size/digest and exact portable SHA are pinned.
+          # Browser download did not expose the standalone portable file length,
+          # so record its actual length rather than pretending it was pre-pinned.
+          if($portable.Length -le 0 -or (Get-FileHash -LiteralPath $portable.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PINNED_PORTABLE_SHA){throw 'Immutable portable bytes differ'}
+          Write-Host "Verified exact portable SHA; actual length $($portable.Length) bytes"
+          $args=@{PortableZip=$portable.FullName;ExpectedPortableSha=$env:PINNED_PORTABLE_SHA;
+            Language=$env:CAPTURE_LOCALE;OutputDir=(Join-Path $env:RUNNER_TEMP 'ouzen-160-docs-output')}
+          if($env:CAPTURE_ORGANIZER -eq 'true'){$args['Organizer']=$true}
+          & $env:OUZEN_CAPTURE_SCRIPT @args
+          if(-not $?){throw 'Exact capture fixture failed'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OuzenDesktop-1.6.0-actual-screens-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/ouzen-160-docs-output/*.png
+            ${{ runner.temp }}/ouzen-160-docs-output/capture-manifest-*.json
+          if-no-files-found: error
+          retention-days: 7
