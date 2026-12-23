@@ -19,6 +19,7 @@ internal static class Program
     [DllImport("user32.dll")] static extern bool IsIconic(nint h);
     [DllImport("Microsoft.WindowsAppRuntime.dll", ExactSpelling = true)]
     static extern int WindowsAppRuntime_EnsureIsLoaded();
+    internal static uint ReleaseMessage { get; private set; }
     internal static uint NavMessage
     {
         get; private set;
@@ -102,6 +103,7 @@ internal static class Program
                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
             Log("1.1.0 x64 managed entry");
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
+            ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
             using var single = new Mutex(true, @"Local\Ouzen.Desktop.UI.1", out bool fresh);
             var route = Array.IndexOf(Pages, args.FirstOrDefault());

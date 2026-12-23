@@ -51,6 +51,13 @@ internal sealed partial class MainWindow
                                                         current.Height+864-(int)root.ActualHeight));
         await Task.Delay(1400);
         if (closed) return;
+        if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
+        {
+            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains("1.2.0"))
+                throw new InvalidOperationException("Missing release notice");
+            Program.Log("Release notification passed "+(Ar?"AR":"EN"));
+            Notice.IsOpen=false;
+        }
         await Capture("Home");
         await Press(L("Wallpapers","الخلفيات"));
         await Task.Delay(800);
@@ -135,6 +142,8 @@ internal sealed partial class MainWindow
         Go("settings");
         tab="appearance"; Draw();
         await Capture("Appearance");
+        tab="updates"; Draw();
+        await Capture("Updates");
         Go("walls");
         await Task.Delay(350);
         Program.Log("Interaction checks passed " + (Ar ? "ar" : "en"));

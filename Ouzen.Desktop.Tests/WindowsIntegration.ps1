@@ -79,17 +79,22 @@ Write-Host "PASS installer and all $count portable files match"
 $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Ouzen Desktop.lnk'
 $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne "$installation\$exe") {throw 'Incorrect desktop shortcut'}
+# Seed a private local fixture for the notice. This never creates a public release.
+New-Item -ItemType Directory -Path $state -Force | Out-Null
+@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.2.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $env:OUZEN_CHECK_UI='1'
+$env:OUZEN_CHECK_NOTICE='1'
 function Check-Library($language) {
     $file="$state\Library-$language.png"
     Wait-For { (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 260
+    if (!(Select-String -Path "$state\ui.log" -Pattern "Release notification passed $language")) {throw 'Release notice missing'}
     if ((Get-Item $file).Length -lt 170000) {throw "Empty capture $language"}
-    foreach ($screen in @('Home','Library','Details','Widgets','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance')) {
+    foreach ($screen in @('Home','Library','Details','Widgets','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance','Updates')) {
         $img="$state\$screen-$language.png"
         if (!(Test-Path $img) -or (Get-Item $img).Length -lt 10000) {throw "Missing $screen $language"}
         Copy-Item $img "$PSScriptRoot\Screens\" -Force
     }
-    Write-Host "PASS $language 14 views, 9 images, filters, search, gallery, details, widget creation, duplication, groups, undo and redo"
+    Write-Host "PASS $language 15 views, 9 images, filters, search, gallery, details, widget creation, duplication, groups, undo and redo"
 }
 $launcher=Start-Process $shortcut.TargetPath -PassThru
 if (!$launcher.WaitForExit(30000)) {throw 'Default shortcut did not open the full editor'}
@@ -131,8 +136,9 @@ if (!$full.MainWindowHandle -or !$full.Responding -or $full.MainWindowTitle -ne 
 $navMsg=[OuzenWindow]::RegisterWindowMessage('Ouzen.Desktop.Navigate.1')
 $pages=@('home','walls','widgets','dock','groups','themes','personal','profiles','monitor','settings','about')
 foreach ($idx in 0..10) {
+    $beforeNav=@(Select-String -Path "$state\ui.log" -Pattern '  Frame ').Count
     if (![OuzenWindow]::PostMessage($full.MainWindowHandle,$navMsg,$idx,0)) {throw "Navigation failed $idx"}
-    Wait-For { (Get-Content "$state\ui.log" -Tail 1) -like "*Rendered $($pages[$idx])" } "Did not render $($pages[$idx])" 24
+    Wait-For { (@(Select-String -Path "$state\ui.log" -Pattern '  Frame ').Count -gt $beforeNav) -and ((Get-Content "$state\ui.log" -Tail 3) -like "*Frame $($pages[$idx]) *") } "Did not render $($pages[$idx])" 24
     $full.Refresh()
     if ($full.HasExited -or !$full.Responding) {throw "Editor stopped at page $idx"}
 }
@@ -146,6 +152,8 @@ Wait-For { !(Test-Path "$installation\$exe") -and !(Test-Path $link) } 'Uninstal
 if (!(Test-Path "$state\settings.json")) {throw 'Uninstaller removed personal settings'}
 Write-Host 'PASS clean shutdown and uninstall with preserved user data'
 Remove-Item Env:\OUZEN_CHECK_UI
+Remove-Item Env:\OUZEN_CHECK_NOTICE
+@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.0.2'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $q=Get-Quick "$portableApp\$exe"
 Close-UI $q
 Close-Engine
@@ -177,3 +185,8 @@ if ($PreviousInstaller) {
     Close-Engine
     Write-Host 'PASS in-place update from 1.0.2 and desktop link, Arabic and low power preference retained'
 }
+$check=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--release-check' -PassThru
+if (!$check.WaitForExit(22000)) {throw 'Online check timeout'}
+if ($check.ExitCode -gt 1073741824) {
+    Write-Host "PASS live GitHub Releases endpoint, numeric version $($check.ExitCode - 1073741824)"
+} else { Write-Warning "GitHub metadata unavailable. Offline behavior applied, code $($check.ExitCode)" }

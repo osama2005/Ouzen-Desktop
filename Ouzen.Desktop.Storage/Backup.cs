@@ -72,6 +72,7 @@ internal static class Backup
         if (S(o, "cursor") != "")
             Require(ValidPath(S(o, "cursor")) && Path.GetExtension(S(o, "cursor")).ToLowerInvariant() is ".cur" or ".ani");
         o["startup"] = false;
+        o["githubUpdates"] = false;
         o["autoUpdates"] = false;
         o.Remove("feed");
         return o;

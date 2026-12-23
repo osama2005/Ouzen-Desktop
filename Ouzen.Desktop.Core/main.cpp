@@ -4,6 +4,7 @@
 #include "../Ouzen.Desktop.Organizer/Shortcut.hpp"
 #include "../Ouzen.Desktop.Widgets/Surface.hpp"
 #include "TrayStyle.hpp"
+#include "../Ouzen.Desktop.Updater/GitHub.hpp"
 
 namespace ouzen {
 NOTIFYICONDATAW tray{sizeof(tray)};
@@ -62,6 +63,8 @@ inline void refresh(bool force) {
     walls::apply(force);
     panels::rebuild(force);
     updateTimers();
+    updates::schedule();
+    if(!updates::enabled() && !updates::manual)updates::stop();
 }
 void heartbeatTick() {
     auto was = policy;
@@ -109,6 +112,10 @@ void commit(J changed) {
 }
 J response(const J &msg) {
     string cmd = str(msg, "cmd");
+    if (cmd == "release") {
+        if(flag(msg,"check"))updates::start(true);
+        return updates::status();
+    }
     if (cmd == "exit")
         return J{{"ok", true}};
     if (cmd == "shortcut") {
@@ -265,6 +272,7 @@ inline void shutdownApp() {
     if (closing)
         return;
     closing = true;
+    updates::stop();
     ipc::finish();
     panels::clear();
     try {
@@ -318,6 +326,10 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (trayStyle::measure(reinterpret_cast<MEASUREITEMSTRUCT*>(lp))) return TRUE;
             break;
         case TrayMsg:
+            if(lp==NIN_BALLOONUSERCLICK && updates::enabled() && updates::newest>updates::installed) {
+                launch(L"https://github.com/osama2005/Ouzen-Desktop/releases/latest");
+                return 0;
+            }
             if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU)
                 menu();
             else if (lp == WM_LBUTTONDBLCLK)
@@ -330,6 +342,8 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             refresh();
             return 0;
         case WM_TIMER:
+            if(wp==71){KillTimer(host,71);updates::start(false);}
+            if(wp==72)updates::finish(tray);
             if (wp == 1)
                 heartbeatTick();
             if (wp == 2)
@@ -426,6 +440,7 @@ int run(PWSTR args) {
     if (!safe && flag(state, "changeStartup") && wcsstr(args, L"--startup"))
         walls::advance();
     refresh(true);
+    updates::init();
     ipc::start();
     if (!wcsstr(args, L"--background") && (!wcsstr(args, L"--startup") || !flag(state, "minimized", true)))
         launchUI();
@@ -442,6 +457,9 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int) {
     using namespace ouzen;
     instance = h;
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+    if(!wcscmp(args,L"--release-check")) {
+        try{return static_cast<int>(updates::query());}catch(...){return 1;}
+    }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
         return 2;

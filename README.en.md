@@ -20,6 +20,12 @@ In Widgets, select a card to add it. Drag a widget in the editor or resize it fr
 
 Select a card to see its settings. Press it again for a separate details view. Click the large preview to view the file, then choose a display and apply. The blue check marks your selection. A green screen identifies the active wallpaper. Drop a file or folder onto the window, or use the arrow beside Add Wallpaper. The local Gallery lets you restore removed built-ins. The sort menu also contains favorites, list view and the slideshow editor.
 
+## Updates and motion
+
+Starting with version 1.1.0 the native engine checks the latest stable GitHub release once per day, including when only the tray is active. Disable automatic checks under Settings → Updates or choose Check now. Only a normal public HTTPS request is made. The helper sends no personal settings or telemetry. The download button opens this repository’s release page. Installation stays manual. Older versions require a manual upgrade. To notify users, publish a full release with a three-part numeric tag like v1.2.0 and the Windows installer, and mark it as latest.
+
+The short page transition follows Windows animation preferences. Use Settings → Appearance → Reduce page motion to turn it off.
+
 ## Build on Windows
 
 Start from a clean checkout. Use .NET 10 SDK, a Windows SDK with the XAML tools, MinGW-w64 x64 POSIX, Python 3 and NSIS 3. Run `./Build.ps1` in PowerShell. The build runs the policy and data checks. Its outputs go into `artifacts`. The optional `-SkipInstaller` switch builds the application folder only.

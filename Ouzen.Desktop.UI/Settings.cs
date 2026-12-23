@@ -75,6 +75,7 @@ internal sealed partial class MainWindow
             Line(p);
             RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
             Bool(p, L("Compact sidebar", "قائمة جانبية مطوية"), draft, "compact");
+            Bool(p,L("Reduce page motion","تقليل حركة التنقّل"),draft,"reduceMotion");
             Bool(p, L("Reduce dock motion", "تقليل حركة الشريط"), draft, "reduce");
         }
         if (tab == "performance")
@@ -143,11 +144,15 @@ internal sealed partial class MainWindow
         }
         if (tab == "updates")
         {
-            p.Children.Add(Hint(L("Offline update checks use a local JSON manifest and matching file. No release server is configured.", "التحقق محلي عبر ملف JSON وملف الإصدار المطابق. لا يوجد خادم إصدارات مهيّأ.")));
+            Bool(p,L("Notify me about new GitHub releases","إشعاري بإصدارات GitHub الجديدة"),draft,"githubUpdates",true);
+            p.Children.Add(Hint(L("Checks for stable releases once a day while Ouzen runs. No automatic downloads or installs.","يفحص الإصدارات المستقرة مرة يوميًا أثناء عمل أوزن. لا يُنزّل التحديث ولا يثبّته تلقائيًا.")));
+            p.Children.Add(Act(L("Check now","تحقّق الآن"),()=>{ _=ReleaseNotice(true); },true,"\uE72C"));
+            Line(p);
+            p.Children.Add(Txt(L("Offline verification","التحقق من ملف محلي"),15,true));
             p.Children.Add(Hint(S.S("feed", L("No manifest selected", "لم يتم تحديد ملف"))));
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
-            p.Children.Add(Btn(L("Check now", "تحقق الآن"), () => CheckUpdate(true)));
+            p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
             p.Children.Add(Hint("1.1.0  ·  " + L("New dashboard, visual widget editor and desktop previews.", "لوحة رئيسية ومحرّر مرئي للويدجت ومعاينات لسطح المكتب.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
@@ -181,7 +186,10 @@ internal sealed partial class MainWindow
                 if (!ValidColor(draft.S("accent", "#287EFF")))
                     throw new InvalidDataException("#RRGGBB");
                 bool changed = draft.B("startup") != S.B("startup");
+                bool wasEnabled=S.B("githubUpdates",true);
                 await Save(draft);
+                if (!S.B("githubUpdates",true)) { Notice.IsOpen=false;shownRelease=""; }
+                else if(!wasEnabled) _=ReleaseNotice(false);
                 if (changed)
                     Login(S.B("startup"));
             }, true, "\uE74E"));
@@ -251,6 +259,7 @@ internal sealed partial class MainWindow
         p.Children.Add(Hint(L("Free • Local storage • No account • C++20 and WinUI 3", "مجاني • تخزين محلي • دون حساب • C++20 وWinUI 3")));
         p.Children.Add(Hint(L("Weather snapshots provided by Open-Meteo at your request. Media compatibility depends on installed Windows codecs.", "قراءات الطقس من Open-Meteo عند الطلب. يعتمد دعم الوسائط على الترميزات المثبّتة في ويندوز.")));
         p.Children.Add(Act("Open-Meteo", () => Open("https://open-meteo.com/")));
+        p.Children.Add(Act(L("Check GitHub for updates","التحقّق من تحديثات GitHub"),()=>{ _=ReleaseNotice(true); },true));
         p.Children.Add(Btn(L("Check for a local release", "التحقق من إصدار محلي"), () => CheckUpdate(true)));
     }
 }

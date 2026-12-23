@@ -80,6 +80,11 @@ internal sealed partial class MainWindow : Window
                 Marshal.WriteInt32(l,36,4096);
                 return result;
             }
+            if (Program.ReleaseMessage != 0 && m == Program.ReleaseMessage)
+            {
+                DispatcherQueue.TryEnqueue(() => { if(ready && !closed) _=ReleaseNotice(false); });
+                return 0;
+            }
             if (Program.NavMessage != 0 && m == Program.NavMessage && w >= 0 && w < Program.Pages.Length)
             {
                 DispatcherQueue.TryEnqueue(() => Go(Program.Pages[(int)w]));
@@ -201,6 +206,7 @@ internal sealed partial class MainWindow : Window
             if (closed)
                 return;
             Program.Log("Library ready, " + vm.Walls.Count + " entries");
+            _ = ReleaseNotice(false);
             if (CheckLibrary) await CheckLibraryAsync();
             if (db.Recovery != null)
                 Warn(L("An unreadable library was backed up under Recovery. Your original media is unchanged.", "حُفظت نسخة من المكتبة التالفة في مجلد Recovery. ملفاتك الأصلية لم تتغيّر."));
@@ -234,7 +240,10 @@ internal sealed partial class MainWindow : Window
             backStack.Push(vm.Page);
         }
         delay.Stop();
+        var started=Stopwatch.GetTimestamp();
+        var previous=vm.Page;
         vm.NavigateCommand.Execute(page);
+        if(previous!=vm.Page)Transition(started);
     }
     async void ReleaseMetrics()
     {

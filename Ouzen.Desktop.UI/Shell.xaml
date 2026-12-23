@@ -46,7 +46,10 @@
             <Grid Grid.Row="1" x:Name="Shelf" Height="61" BorderThickness="0,0,0,1" BorderBrush="#343843" Padding="32,0,16,0">
                 <StackPanel x:Name="Quick" Orientation="Horizontal" Spacing="19" VerticalAlignment="Stretch"/>
             </Grid>
-            <InfoBar x:Name="Banner" Grid.Row="2" Margin="16,2,16,6" IsClosable="True"/>
+            <StackPanel Grid.Row="2">
+                <InfoBar x:Name="UpdateNotice" Margin="16,2,16,4" Severity="Informational" IsClosable="True"/>
+                <InfoBar x:Name="Banner" Margin="16,2,16,6" IsClosable="True"/>
+            </StackPanel>
             <Grid Grid.Row="3" x:Name="ContentArea" Margin="27,13,9,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
