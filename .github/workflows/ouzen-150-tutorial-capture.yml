@@ -20,7 +20,7 @@ jobs:
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        fetch-depth: 13
+        fetch-depth: 15
         persist-credentials: false
     - name: Fail closed unless reviewed pins and allowed commits match
       shell: pwsh
@@ -33,7 +33,17 @@ jobs:
            $env:INSTALL_HARNESS_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:ARTIFACT_NAME -cnotmatch '^OuzenDesktop-1\.5\.0-[A-Za-z0-9._-]{1,90}$'){throw 'Incomplete manual review pins'}
         if($env:ARTIFACT_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:ARTIFACT_BYTES -cnotmatch '^[0-9]{5,10}$' -or
            $env:PROVENANCE_SHA -cnotmatch '^[0-9a-f]{64}$'){throw 'Missing exact outer and provenance evidence pins'}
-        $interopWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        $observerWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $observerWorkflow.Count -ne 2){throw 'Expected one reviewed observer workflow parent'}
+        $observerWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $observerWorkflow[0])
+        if($LASTEXITCODE -ne 0 -or $observerWorkflowPaths.Count -ne 1 -or $observerWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-150-tutorial-capture.yml"){throw 'Unexpected observer workflow path'}
+        $observerScript=(git rev-list --parents -n 1 $observerWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $observerScript.Count -ne 2 -or $observerScript[1] -cne 'e1d09c0f149a1311e9452045a28edcf9eb100dc4'){throw 'Unexpected observer fixture commit ancestry'}
+        $observerPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $observerScript[0])
+        if($LASTEXITCODE -ne 0 -or $observerPaths.Count -ne 1 -or $observerPaths[0] -cne "A`t.github/qa/ouzen-150-runtime-start-observer.ps1"){throw 'Unexpected path outside exact Start observer QA script'}
+        $observerPrevious=git rev-parse "$($observerScript[1]):.github/workflows/ouzen-150-tutorial-capture.yml"
+        if($LASTEXITCODE -ne 0 -or $observerPrevious -cne 'ea3a6e734da51a464afd8ebdd91ba7b0c5665a6a'){throw 'Unreviewed R17 workflow predecessor'}
+        $interopWorkflow=(git rev-list --parents -n 1 $observerScript[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
         if($LASTEXITCODE -ne 0 -or $interopWorkflow.Count -ne 2){throw 'Expected one reviewed interop workflow parent'}
         $interopWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $interopWorkflow[0])
         if($LASTEXITCODE -ne 0 -or $interopWorkflowPaths.Count -ne 1 -or $interopWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-150-tutorial-capture.yml"){throw 'Unexpected interop workflow path'}
@@ -94,7 +104,7 @@ jobs:
         $parentPaths=@(git diff-tree --no-commit-id --name-status -r $oldWorkflow[1])
         $expect=@("A`t.github/qa/ouzen-150-installer-smoke.ps1","A`t.github/qa/ouzen-150-tutorial-capture.ps1","A`t.github/qa/ouzen-150-verified-pe-reader.py","A`t.github/qa/ouzen-150-real-runtime-smoke.ps1")
         if($LASTEXITCODE -ne 0 -or $parentPaths.Count -ne $expect.Count -or @($parentPaths | Where-Object {$_ -cnotin $expect}).Count){throw 'Unexpected harness paths'}
-        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- .github/qa/ouzen-150-tutorial-capture.ps1 .github/qa/ouzen-150-installer-smoke.ps1 .github/qa/ouzen-150-verified-pe-reader.py .github/qa/ouzen-150-real-runtime-smoke.ps1 .github/qa/ouzen-150-runtime-dock-selector.ps1 .github/qa/ouzen-150-runtime-dock-create.ps1 .github/qa/ouzen-150-tutorial-capture-owned.ps1 .github/qa/ouzen-150-runtime-dock-button.ps1 .github/qa/ouzen-150-tutorial-capture-buttons.ps1 .github/qa/ouzen-150-runtime-start-input.ps1 .github/qa/ouzen-150-runtime-start-interop.ps1
+        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- .github/qa/ouzen-150-tutorial-capture.ps1 .github/qa/ouzen-150-installer-smoke.ps1 .github/qa/ouzen-150-verified-pe-reader.py .github/qa/ouzen-150-real-runtime-smoke.ps1 .github/qa/ouzen-150-runtime-dock-selector.ps1 .github/qa/ouzen-150-runtime-dock-create.ps1 .github/qa/ouzen-150-tutorial-capture-owned.ps1 .github/qa/ouzen-150-runtime-dock-button.ps1 .github/qa/ouzen-150-tutorial-capture-buttons.ps1 .github/qa/ouzen-150-runtime-start-input.ps1 .github/qa/ouzen-150-runtime-start-interop.ps1 .github/qa/ouzen-150-runtime-start-observer.ps1
         if($LASTEXITCODE -ne 0){throw 'Cannot materialize allowlisted reviewed QA files as exact LF'}
         $harness='.github/qa/ouzen-150-tutorial-capture.ps1'
         # Compare immutable Git blob bytes and execution file hash (LF must be staged and checked out unchanged).
@@ -120,7 +130,9 @@ jobs:
         if((Get-FileHash -LiteralPath $startInput).Hash.ToLowerInvariant() -cne $env:START_INPUT_SHA){throw 'Unexpected real owned Start input harness SHA'}
         $interop='.github/qa/ouzen-150-runtime-start-interop.ps1'
         if((Get-FileHash -LiteralPath $interop).Hash.ToLowerInvariant() -cne $env:START_INTEROP_SHA){throw 'Unexpected interop fixture SHA'}
-        foreach($script in @($harness,$install,$runtime,$runtimeSelector,$dockCreate,$ownedCapture,$dockButton,$captureButtons,$startInput,$interop)){
+        $observer='.github/qa/ouzen-150-runtime-start-observer.ps1'
+        if((Get-FileHash -LiteralPath $observer).Hash.ToLowerInvariant() -cne $env:START_OBSERVER_SHA){throw 'Unexpected Start observer fixture SHA'}
+        foreach($script in @($harness,$install,$runtime,$runtimeSelector,$dockCreate,$ownedCapture,$dockButton,$captureButtons,$startInput,$interop,$observer)){
           $tokens=$null; $errors=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)
           if($errors.Count -ne 0){throw 'PowerShell parser rejected harness'}
@@ -244,7 +256,7 @@ jobs:
         $null=New-Item -ItemType Directory -Path $out
         ./Ouzen.Desktop.Tests/FullSmoke.ps1 -App $app
         if(-not $?){throw 'Actual portable launcher/WinUI smoke failed'}
-        ./.github/qa/ouzen-150-runtime-start-interop.ps1 -App $app -Evidence $out |
+        ./.github/qa/ouzen-150-runtime-start-observer.ps1 -App $app -Evidence $out |
           Tee-Object -FilePath (Join-Path $out 'ui-acceptance.txt')
         if(!(Select-String -LiteralPath (Join-Path $out 'ui-acceptance.txt') -Quiet -SimpleMatch 'PASS: Sidebar accessibility, widget category navigation, and both explicit narrow preferences survived actual process reopen')){
           throw 'Required actual WinUI sidebar persistence and Widgets checks did not pass'
@@ -293,3 +305,4 @@ env:
   CAPTURE_BUTTON_SHA: d712bfa7bb15517cdfe0abde3027012281d075a563e7151c208b0967d93b8e38
   START_INPUT_SHA: b647d583e453fbedf8ba04abbde4ac0bb8cdcaadfee5b7da9c2bc02dbf916ba7
   START_INTEROP_SHA: 56d21f6f1b3814f2d8d026e5a5b9ff4482f9ae5afd50caaadf7551d7e7690752
+  START_OBSERVER_SHA: bdbdb34225e4c4efc737c492e99b24912b049bb590522b7808c615f70f1345bd
