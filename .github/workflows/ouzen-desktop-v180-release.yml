@@ -1,0 +1,586 @@
+# UNEXECUTED REVIEW TEMPLATE: do not stage or run until the root has approved
+# 26 successful actual exact-byte lanes and visually reviewed genuine screenshot receipts. REVIEW_* values deliberately fail before any repository write.
+name: Ouzen Desktop 1.8.0 exact verified release
+'on':
+  push:
+    branches: [ouzen-180-final-release-staging]
+    paths: ['.github/workflows/ouzen-desktop-v180-release.yml']
+permissions: {}
+concurrency:
+  group: ouzen-desktop-exact-v180-delivery
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-180-final-release-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: 'osama2005/Ouzen-Desktop'
+      BASE: '93da38fbb999f761495679b2053e3f44815670f6'
+      BASE_TREE: '69d7392012488cfecafe3ad83347a9bdb9ae7e4d'
+      EXE_BYTES: '74606693'
+      V180_SOURCE_BYTES: '7302582'
+      UI_SHA: 'ca9d82827b398f0515d273d96cbf7a8863489f91526c2074460ff378bb5675fe'
+      CORE_SHA: '37e20cde422ef8379ea48d19878fc8cef3a96cc6790b56d8c2a2c47add30b065'
+      RECEIPT_BYTES: '30627'
+      DOCS_PATH_COUNT: '11'
+      FINAL_TREE: 'a952be28650c28f23f170573623ac697a23bceb2'
+      PREVIOUS: 'v1.7.0'
+      VERSION: 'v1.8.0'
+      V180_RUN: '51439511197'
+      V180_HEAD: '45bcaff53dbed70a5a468ccd958c0bbf164fdce5'
+      V180_BUILD_JOB: '158952902701'
+      V180_QA_ID: '17709865615'
+      V180_QA_BYTES: '336530'
+      V180_QA_SHA: '676192f0f82727bdef44f1e2c87f6bed2ff09bd967073087196790e53b8bfa26'
+      V180_PACKAGE_ID: '17707569883'
+      V180_PACKAGE_NAME: 'OuzenDesktop-1.8.0-verified-build-not-release'
+      V180_PACKAGE_SHA: 'ec55943056160e054ae143aa9396678ca5db0ed468b0635c4c3592cd4457b2e7'
+      V180_PACKAGE_BYTES: '191323993'
+      V180_SOURCE_SHA: '88e61a6eefc58164c9701d0bd7b7d564453826e90dc5b28e99f0c3de32308056'
+      EXE_SHA: 'a3e496546c73613745919f595b16b81921d12de6947243fc7d3bfd9867a3093d'
+      PORTABLE_SHA: '86c7b013b467b15505aad958b7a883013d4903d6ccf554e5c6c9bd928c6adec7'
+      PORTABLE_BYTES: '109413296'
+      PRODUCT_TREE: 'c6997d9d7a27f12f4cc8fe6095550998554824d3'
+      PATCH_FILE: 'ouzen-180-product.patch'
+      PATCH_SHA: '852ec050cb43684df757110dd6aed891750cc84ca9ac794322d76a4ea30c1a22'
+      PATCH_BYTES: '586098'
+      PRODUCT_PATH_COUNT: '75'
+      DOCS_FILE: 'ouzen-180-reviewed-docs.zip'
+      DOCS_SHA: '272ff704fdd097c35f42281afdabc710c520b899efb5a5406bcacf1df3e4ca06'
+      DOCS_BYTES: '698072'
+      RECEIPT_FILE: 'ouzen-v180-delivery-receipt.json'
+      RECEIPT_SHA: '30619bd96284f6f2d8e25ab7cb2ff1d6b7f0e2316a4e87e2e01c8c1580d6938a'
+      TEST_SPECS: '{"Capture-Ouzen180.ps1":{"path":".github/qa/Capture-Ouzen180.ps1","sha":"4a839d4c790481fd4826a61c3049bba8a5aba3e48a97f4f244f3701768bd23da","size":25689},"FileManagerExternalCheck-R2.1.ps1":{"path":".github/qa/FileManagerExternalCheck-R2.1.ps1","sha":"c092e08c6c27a9ba296b20a5d61ffc0884ac6ee8e73b93898b4515eccf835503","size":18376},"FileManagerWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1","sha":"6478eaf043b78b55207fbeb1c9bbb0ac13b208cc500115b532ccef19b73f75a0","size":3295},"GridMotionWindowsCheck.ps1":{"path":".github/qa/GridMotionWindowsCheck.ps1","sha":"f0b3dba6bae480fb3b7856ac569f4edb11ccc7fc17c00c911f30a653c653289e","size":44399},"LifecycleWindowsCheck-v2.ps1":{"path":".github/qa/LifecycleWindowsCheck-v2.ps1","sha":"3a5a3ba13a7108291b12bbc39a1cd8d9bd135e7bcc858b60f9a3ea83185be337","size":21505},"NamedAppearanceWindowsCheck.ps1":{"path":".github/qa/NamedAppearanceWindowsCheck.ps1","sha":"3efcc8d4738a14a7337383033e24694be9677ab25019a890882aa60754447767","size":19870},"NativeDockWidget18WindowsCheck.ps1":{"path":".github/qa/NativeDockWidget18WindowsCheck.ps1","sha":"a87ce4e57769ed819f665792833f87169bac6a61288e1d232c5a9325e9fbd174","size":57084},"OrganizerRollWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/OrganizerRollWindowsCheck.ps1","sha":"c01f5f66b4b6236ee4ed2986bc6848c68b6cd37df07a93a364c382913f0a3a1a","size":5642},"OrganizerWindowsCheck-R5.4-Roll.ps1":{"path":".github/qa/OrganizerWindowsCheck-R5.4-Roll.ps1","sha":"70fbdfe9307eb47bc1f8d5e4055b6e7324bec66658ddd7b75d734e6abb3ef6cf","size":27348},"PackBWindowsExternal.ps1":{"path":".github/qa/PackBWindowsExternal.ps1","sha":"72591b5b043a8fab2f0c398f481c072e13edf78367efc93d73c892016428a274","size":37887},"QuickToolsWindowsCheck.ps1":{"path":".github/qa/QuickToolsWindowsCheck.ps1","sha":"924d71bc581953cd760e8d3dbe01cd2e57722041f08cc70ca951afb68f44b0fc","size":35605},"Test-DesktopChrome180.ps1":{"path":".github/qa/Test-DesktopChrome180.ps1","sha":"8db93cbd0fc14881eab8a0312558f330a5b98ff8de4b12007316a819af71fa1c","size":9474},"Test-PackBLogic.ps1":{"path":".github/qa/Test-PackBLogic.ps1","sha":"3f878ba6d93be38c94f98f1f2fec76496e586034ee4df0c37fbb73438020b60b","size":5793},"Test-QuickSearchLogic.ps1":{"path":".github/qa/Test-QuickSearchLogic.ps1","sha":"f3e8a4d62208fe6e32252dc0ae7c8d4fe27bb65fd65a50e32212c8e6d13fbb31","size":7332},"TimeAppearanceTests.cpp":{"path":".github/qa/TimeAppearanceTests.cpp","sha":"70295c430c79d4bb9871b149502f5385024e7c9b1fff9b824aa1c2528211beae","size":2444},"WindowLayoutWindowsCheck.ps1":{"path":".github/qa/WindowLayoutWindowsCheck.ps1","sha":"8dfefef1ec4a78cc788f4ee2d83a511ff0be3bbac560fdd4c148417b0dd79906","size":12427}}'
+      SUPPLEMENTAL_RUNS_JSON: '{"51445610866":{"run_id":51445610866,"head_sha":"737c019f3476888216a8ab4f653589d2ffd0aeb9","branch":"ouzen-180-runtime-r5-supplemental","stage_commit":"8062edea6cebec801ba561cbb219d9a31ff03b5c","workflow":{"path":".github/workflows/ouzen-180-verify.yml","blob":"368438f85c95fad89ed2327d43d0d6f525ba1eef","sha256":"911c750cdf9d100fbf61b966b7e59a98638362e14da5a914d5ddc8856360fcfe","bytes":54478},"qa_inputs":[{"path":".github/qa/LifecycleWindowsCheck-v2.ps1","blob":"8e3e314cfce91255d85e59507bf9a7fd08f37a05","sha256":"8118bbd1f1137224ee753102c5b2f4886f1de826b97ea830e26ca56c7daa50f7","bytes":23614}],"lanes":{"lifecycle":{"job_id":158973846665,"job_name":"production-runtime (lifecycle)","fresh_step":"Require fresh disposable runtime account","scope_step":"Confirm exact supplemental two-commit scope and reviewed fixture syntax","gate_step":"Verify exact official artifact identity and package/test hashes before any product execution","exercise_step":"Exercise actual same-byte uninstrumented production lane","motion_step":"Reject actual motion errors in candidate-owned log","staging_step":"Stage bounded synthetic runtime evidence within workspace","retention_step":"Retain scoped actual runtime logs and actual fixture screenshots"}},"auxiliary_jobs":[]}}'
+      SOURCE_REF: 'ouzen-v180-verified-release-source'
+      PRODUCT_COMMIT: '85b9af30ad7f76608160d947047ad4c2bd4a084d'
+      DOCS_COMMIT: 'd1a08eedc174aa9eb9db8bc3f7d5d240977b5832'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact reviewed staging and completed exact-byte build/runtime evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          for n in BASE BASE_TREE V180_HEAD PRODUCT_TREE FINAL_TREE PRODUCT_COMMIT DOCS_COMMIT; do [[ "${!n}" =~ ^[0-9a-f]{40}$ ]]; done
+          for n in DOCS_SHA RECEIPT_SHA PATCH_SHA V180_QA_SHA V180_PACKAGE_SHA V180_SOURCE_SHA PORTABLE_SHA EXE_SHA UI_SHA CORE_SHA; do [[ "${!n}" =~ ^[0-9a-f]{64}$ ]]; done
+          for n in DOCS_PATH_COUNT DOCS_BYTES RECEIPT_BYTES PATCH_BYTES PRODUCT_PATH_COUNT V180_RUN V180_BUILD_JOB V180_QA_ID V180_QA_BYTES V180_PACKAGE_ID V180_PACKAGE_BYTES EXE_BYTES V180_SOURCE_BYTES PORTABLE_BYTES; do [[ "${!n}" =~ ^[1-9][0-9]*$ ]]; done
+          # Exact supplemental workflow pins must be reviewed and frozen explicitly; {} covers no supplemental runs.
+          python3 -c 'import json,os; v=json.loads(os.environ["SUPPLEMENTAL_RUNS_JSON"]); assert type(v) is dict'
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse "$BASE^{tree}")" == "$BASE_TREE" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $DOCS_COMMIT" ]]
+          [[ "$(git rev-list --parents -n1 "$DOCS_COMMIT")" == "$DOCS_COMMIT $PRODUCT_COMMIT" ]]
+          [[ "$(git rev-list --parents -n1 "$PRODUCT_COMMIT")" == "$PRODUCT_COMMIT $BASE" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'A\t.github/workflows/ouzen-desktop-v180-release.yml' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$DOCS_COMMIT")" == $'A\t'"$DOCS_FILE" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$PRODUCT_COMMIT")" == $'A\t'"$PATCH_FILE" ]]
+          [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.8.0") | .id')" ]]
+          stage="$RUNNER_TEMP/ouzen-180-release-stage"
+          mkdir -m 700 "$stage"
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous.json"
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$BASE" ]]
+          printf '%s\n' '{"id":495097153,"tag_name":"v1.7.0","target_commitish":"93da38fbb999f761495679b2053e3f44815670f6","draft":false,"prerelease":false,"assets":[{"id":929913121,"name":"OuzenDesktop-1.7.0-Source.zip","size":7200615,"digest":"sha256:464da5bd730808002d7a1df28acaaf6433222438a59dd9a77ec75d4da8cea199"},{"id":929913124,"name":"OuzenDesktop-1.7.0-x64-Portable.zip","size":109214989,"digest":"sha256:2a8abd6f87868dd3cba4643a13881ac505b22cfb597c6180bbab3fd7910ec62c"},{"id":929913125,"name":"SHA256SUMS.txt","size":297,"digest":"sha256:e4f042095504f8b479dac928ed3071383602c7e73c856dcf12298305315634de"},{"id":929913131,"name":"OuzenDesktop-1.7.0-x64-Setup.exe","size":74475786,"digest":"sha256:9546bff03abe7c5b2e45b928363943d1674aec0d95c5708eeadc9b741038bcdb"}]}' | jq -S . > "$stage/previous-pinned.json"
+          cmp "$stage/previous-pinned.json" "$stage/previous.json"
+          mkdir "$stage/package" "$stage/docs" "$stage/captures"
+          git show "$PRODUCT_COMMIT:$PATCH_FILE" > "$stage/source.patch"
+          git show "$DOCS_COMMIT:$DOCS_FILE" > "$stage/docs.zip"
+          [[ "$(stat -c %s "$stage/source.patch")" == "$PATCH_BYTES" && "$(stat -c %s "$stage/docs.zip")" == "$DOCS_BYTES" ]]
+          (cd "$stage"; printf '%s  %s\n' "$PATCH_SHA" source.patch "$DOCS_SHA" docs.zip | sha256sum --strict --check -)
+          gh api "repos/$REPO/actions/runs/$V180_RUN" | jq -e --arg head "$V180_HEAD" '.head_sha==$head and .status=="completed" and (.conclusion=="success" or .conclusion=="failure") and .run_attempt==1' >/dev/null
+          gh api "repos/$REPO/actions/jobs/$V180_BUILD_JOB" | jq -e --argjson run "$V180_RUN" --arg head "$V180_HEAD" '
+            .run_id==$run and .head_sha==$head and .name=="build" and .status=="completed" and .conclusion=="success" and
+            ([.steps[]|select(.name=="Confirm exact two-commit stage and materialize isolated LF product source" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Validate toolchain and run all pure C++ and managed fixtures" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Build exact uninstrumented product, pinned Rust organizer, and installer" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Independently verify actual PE metadata and package exact immutable bytes" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Retain verified uninstrumented candidate assets (not a release)" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Retain separate exact regression scripts, never publish" and .conclusion=="success")]|length)==1
+          ' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$V180_PACKAGE_ID" | jq -e --argjson id "$V180_PACKAGE_ID" --argjson run "$V180_RUN" --arg head "$V180_HEAD" --arg name "$V180_PACKAGE_NAME" --arg digest "sha256:$V180_PACKAGE_SHA" --argjson bytes "$V180_PACKAGE_BYTES" '
+            .id==$id and .name==$name and .expired==false and .digest==$digest and .size_in_bytes==$bytes and .workflow_run.id==$run and .workflow_run.head_sha==$head
+          ' >/dev/null
+          gh api --allow-escape-sequences "repos/$REPO/actions/artifacts/$V180_PACKAGE_ID/zip" > "$stage/windows.zip"
+          [[ "$(stat -c %s "$stage/windows.zip")" == "$V180_PACKAGE_BYTES" ]]
+          (cd "$stage"; printf '%s  %s\n' "$V180_PACKAGE_SHA" windows.zip | sha256sum --strict --check -)
+          gh api "repos/$REPO/actions/artifacts/$V180_QA_ID" | jq -e --argjson id "$V180_QA_ID" --argjson run "$V180_RUN" --arg head "$V180_HEAD" --arg digest "sha256:$V180_QA_SHA" --argjson bytes "$V180_QA_BYTES" '
+            .id==$id and .name=="OuzenDesktop-1.8.0-regression-scripts-not-release" and .expired==false and .digest==$digest and .size_in_bytes==$bytes and .workflow_run.id==$run and .workflow_run.head_sha==$head
+          ' >/dev/null
+          gh api --allow-escape-sequences "repos/$REPO/actions/artifacts/$V180_QA_ID/zip" > "$stage/qa.zip"
+          [[ "$(stat -c %s "$stage/qa.zip")" == "$V180_QA_BYTES" ]]
+          (cd "$stage"; printf '%s  %s\n' "$V180_QA_SHA" qa.zip | sha256sum --strict --check -)
+      - name: Verify exact artifact members and reviewed capture receipts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-180-release-stage"
+          python3 - "$stage" <<'PY'
+          import base64,hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,zipfile
+          root=pathlib.Path(sys.argv[1]); env=os.environ
+          def digest(data):return hashlib.sha256(data).hexdigest()
+          def file_digest(path):
+              with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          def members(z):
+              names=z.namelist()
+              assert len(names)==len(set(names))
+              for info in z.infolist():
+                  p=pathlib.PurePosixPath(info.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in info.filename and p.parts
+                  assert (info.external_attr>>16)&0o170000 in (0,0o040000,0o100000),info.filename
+              return {i.filename for i in z.infolist() if not i.is_dir()}
+          def extract_member(z,name,output,sha):
+              assert z.getinfo(name).file_size>0
+              with z.open(name) as src,output.open('xb') as dst:shutil.copyfileobj(src,dst)
+              assert file_digest(output)==sha,name
+          exe='OuzenDesktop-1.8.0-x64-Setup.exe'
+          portable='OuzenDesktop-1.8.0-x64-Portable.zip'
+          source='OuzenDesktop-1.8.0-Source.zip'
+          product={exe:env['EXE_SHA'],portable:env['PORTABLE_SHA'],source:env['V180_SOURCE_SHA']}
+          with zipfile.ZipFile(root/'windows.zip') as z:
+              assert members(z)==set(product)|{'SHA256SUMS.txt','run-provenance.txt'}
+              sums=dict(tuple(reversed(line.split('  ',1))) for line in z.read('SHA256SUMS.txt').decode('ascii').splitlines())
+              assert sums==product
+              provenance=z.read('run-provenance.txt').decode('ascii').splitlines()
+              for line in (
+                 'base='+env['BASE'],'productTree='+env['PRODUCT_TREE'],'productPatch='+env['PATCH_SHA'],
+                 'baseTree='+env['BASE_TREE'],'verificationCommit='+env['V180_HEAD']):
+                  assert line in provenance,line
+              assert z.getinfo(portable).file_size==int(env['PORTABLE_BYTES'])
+              assert z.getinfo(exe).file_size==int(env['EXE_BYTES'])
+              assert z.getinfo(source).file_size==int(env['V180_SOURCE_BYTES'])
+              for name,sha in product.items():
+                  dest=root/'v180-source.zip' if name==source else root/'package'/name
+                  extract_member(z,name,dest,sha)
+          def gh_json(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+env['REPO']+'/'+path]))
+          def pin_sha(s): return isinstance(s,str) and re.fullmatch('[0-9a-f]{64}',s)
+          def pin_id(s): return type(s) is int and s>0
+          expected_lanes=set('files-en files-ar files-capture lifecycle chrome-en chrome-ar organizer-roll workspace installer-upgrade dock-widgets grid-motion quicktools-en quicktools-ar named-appearance-en named-appearance-ar windows-layout-guard packb-theme-en packb-theme-ar packb-schedule-en packb-schedule-ar packb-shortcuts-en packb-shortcuts-ar packb-overview-en packb-overview-ar screens-en screens-ar'.split())
+          def exact_blob(blob,sha,number):
+              assert re.fullmatch('[0-9a-f]{40}',blob) and pin_sha(sha) and pin_id(number)
+              metadata=gh_json('git/blobs/'+blob)
+              assert metadata['sha']==blob and metadata['encoding']=='base64' and metadata['size']==number
+              raw=base64.b64decode(metadata['content'])
+              assert len(raw)==number and digest(raw)==sha
+              assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==blob
+              return raw
+          original=gh_json('actions/runs/'+env['V180_RUN']+'/jobs?per_page=100')
+          assert original['total_count']==len(original['jobs'])==27
+          original_jobs={j['name'].removeprefix('production-runtime (').removesuffix(')'):j for j in original['jobs'] if j['name'].startswith('production-runtime (')}
+          assert len(original_jobs)==26 and original_jobs.keys()==expected_lanes
+          assert all(j['status']=='completed' for j in original['jobs'])
+          assert all(j['conclusion'] in ('success','failure') for j in original_jobs.values())
+          assert {j['id'] for j in original['jobs'] if j['name']=='build'}=={int(env['V180_BUILD_JOB'])}
+          original_failed={key for key,j in original_jobs.items() if j['conclusion']!='success'}
+          supplemental=json.loads(env['SUPPLEMENTAL_RUNS_JSON'])
+          approved={}
+          for run_text,pin in supplemental.items():
+              # The independent root review freezes the supplemental workflow bytes,
+              # exact stage parent, every QA input and exact allowed failed-lane jobs.
+              assert re.fullmatch('[1-9][0-9]*',run_text) and pin_id(pin['run_id']) and int(run_text)==pin['run_id']
+              assert pin['run_id']!=int(env['V180_RUN']) and re.fullmatch('[0-9a-f]{40}',pin['head_sha'])
+              assert re.fullmatch(r'ouzen-180-[a-z0-9-]{1,80}',pin['branch'])
+              workflow=pin['workflow']
+              assert re.fullmatch(r'\.github/workflows/ouzen-180-[a-z0-9-]+\.yml',workflow['path'])
+              exact_blob(workflow['blob'],workflow['sha256'],workflow['bytes'])
+              commit=gh_json('commits/'+pin['head_sha'])
+              assert [p['sha'] for p in commit['parents']]==[pin['stage_commit']]
+              assert len(commit['files'])==1
+              f=commit['files'][0];assert f['filename']==workflow['path'] and f['status']=='added' and f['sha']==workflow['blob']
+              stage=gh_json('commits/'+pin['stage_commit'])
+              assert [p['sha'] for p in stage['parents']]==[env['BASE']]
+              qa={q['path']:q for q in pin['qa_inputs']}
+              assert len(qa)==len(pin['qa_inputs'])==len(stage['files'])
+              assert all(re.fullmatch(r'\.github/qa/[A-Za-z0-9_./-]+\.(?:ps1|json|cpp|yml)',path) and '..' not in pathlib.PurePosixPath(path).parts for path in qa)
+              for f in stage['files']:
+                  q=qa[f['filename']]
+                  assert f['status']=='added' and f['sha']==q['blob']
+                  exact_blob(q['blob'],q['sha256'],q['bytes'])
+              run=gh_json('actions/runs/'+run_text)
+              assert run['head_sha']==pin['head_sha'] and run['head_branch']==pin['branch'] and run['path']==workflow['path']
+              assert run['status']=='completed' and run['run_attempt']==1 and run['conclusion'] in ('success','failure')
+              current=gh_json('actions/runs/'+run_text+'/jobs?per_page=100')
+              jobs={j['id']:j for j in current['jobs']}
+              assert len(jobs)==current['total_count']<=100
+              assert set(pin['lanes'])<=original_failed and not (set(pin['lanes'])&approved.keys())
+              # Every non-lane job e.g. designated artifact verifier is explicitly
+              # pinned and must succeed; no unreviewed extra jobs.
+              aux={a['job_id']:a for a in pin['auxiliary_jobs']}
+              lane_ids={item['job_id'] for item in pin['lanes'].values()}
+              assert len(lane_ids)==len(pin['lanes']) and not (lane_ids&aux.keys())
+              assert set(jobs)==lane_ids|aux.keys()
+              for jid,item in aux.items():
+                  j=jobs[jid];assert j['name']==item['job_name'] and j['status']=='completed' and j['conclusion']=='success'
+                  for step in item['required_steps']:
+                      assert len([s for s in j['steps'] if s['name']==step and s['conclusion']=='success'])==1
+              for key,item in pin['lanes'].items():
+                  j=jobs[item['job_id']]
+                  assert j['name']==item['job_name'] and j['status']=='completed' and j['conclusion']=='success'
+                  for field in ('fresh_step','scope_step','gate_step','exercise_step','motion_step','staging_step','retention_step'):
+                      assert isinstance(item[field],str) and item[field] and 'REVIEW' not in item[field]
+                  approved[key]=(pin,item)
+          assert set(approved)==original_failed,'Only failed original lanes may be replaced; all failed originals require exact approved supplements'
+          def completed_job(lane):
+              for k in ('run_id','job_id'):assert pin_id(lane[k]),k
+              key=lane['lane'];original_job=original_jobs[key]
+              if key not in original_failed:
+                  assert lane['run_id']==int(env['V180_RUN']) and lane['head_sha']==env['V180_HEAD']
+                  assert lane['job_id']==original_job['id'] and lane['job_name']==original_job['name']
+                  assert lane['gate_step']=='Verify exact official artifact identity and package/test hashes before any product execution'
+                  assert lane['exercise_step']=='Exercise actual same-byte uninstrumented production lane'
+                  required=('Require fresh disposable runtime account',lane['gate_step'],lane['exercise_step'],'Reject actual motion errors in candidate-owned log','Stage bounded synthetic runtime evidence within workspace','Retain scoped actual runtime logs and actual fixture screenshots')
+              else:
+                  pin,item=approved[key]
+                  assert lane['run_id']==pin['run_id'] and lane['head_sha']==pin['head_sha'] and lane['job_id']==item['job_id']
+                  assert all(lane[k]==item[k] for k in ('job_name','gate_step','exercise_step'))
+                  required=tuple(item[k] for k in ('fresh_step','scope_step','gate_step','exercise_step','motion_step','staging_step','retention_step'))
+              j=gh_json('actions/jobs/'+str(lane['job_id']))
+              assert j['run_id']==lane['run_id'] and j['head_sha']==lane['head_sha'] and j['name']==lane['job_name']
+              assert j['status']=='completed' and j['conclusion']=='success'
+              for step in required:
+                  assert len([s for s in j['steps'] if s['name']==step and s['conclusion']=='success'])==1,step
+              assert lane['product_artifact_id']==int(env['V180_PACKAGE_ID']) and lane['portable_sha256']==env['PORTABLE_SHA']
+              assert lane['test_artifact_id']==int(env['V180_QA_ID'])
+              return j
+          # All exact QA scripts must match official reviewed verification contract.
+          with zipfile.ZipFile(root/'qa.zip') as qa:
+              specs=json.loads(env['TEST_SPECS'])
+              assert members(qa)==specs.keys()
+              for name,item in specs.items():
+                  raw=qa.read(name)
+                  assert len(raw)==item['size'] and digest(raw)==item['sha'],name
+          # Pin executable evidence from the exact immutable portable package.
+          with zipfile.ZipFile(root/'package'/portable) as p:
+              pnames=members(p)
+              for name,sha in [('Ouzen.Desktop.UI.exe',env['UI_SHA']),('Ouzen.Desktop.Core.exe',env['CORE_SHA'])]:
+                  assert name in pnames and digest(p.read(name))==sha
+          readmes={'README.md','README.ar.md','README.en.md'}
+          screen_path=re.compile(r'docs/screens/v1\.8\.0/([A-Za-z0-9][A-Za-z0-9_-]{0,80}\.png)')
+          with zipfile.ZipFile(root/'docs.zip') as docs:
+              receipt=docs.read(env['RECEIPT_FILE'])
+              assert len(receipt)==int(env['RECEIPT_BYTES']) and digest(receipt)==env['RECEIPT_SHA']
+              rec=json.loads(receipt)
+              assert rec['schema']==2 and rec['repository']==env['REPO'] and rec['version']=='1.8.0' and rec['base']==env['BASE']
+              assert rec['product_tree_sha']==env['PRODUCT_TREE'] and rec['product_patch_sha256']==env['PATCH_SHA']
+              assert rec['product_artifact_id']==int(env['V180_PACKAGE_ID']) and rec['test_artifact_id']==int(env['V180_QA_ID'])
+              assert rec['portable_sha256']==env['PORTABLE_SHA'] and rec['ui_sha256']==env['UI_SHA'] and rec['core_sha256']==env['CORE_SHA']
+              assert rec['verification_run_id']==int(env['V180_RUN']) and rec['verification_head']==env['V180_HEAD']
+              lanes={r['lane']:r for r in rec['runtime_lanes']}
+              assert len(rec['runtime_lanes'])==len(lanes)==26 and lanes.keys()==expected_lanes
+              assert len({r['job_id'] for r in lanes.values()})==26
+              for lane in lanes.values():completed_job(lane)
+              # Actual honest Windows-layout eligibility fixture. Success of pure
+              # fixtures or an elevated-window negative check is not positive
+              # evidence of ordinary native HWND placement on this hosted runner.
+              native_guard=lanes['windows-layout-guard']
+              raw_log=subprocess.check_output(['gh','api','--allow-escape-sequences','repos/'+env['REPO']+'/actions/jobs/'+str(native_guard['job_id'])+'/logs']).decode('utf-8',errors='strict')
+              def result_line(message):
+                  return any(re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z '+re.escape(message),line) for line in raw_log.splitlines())
+              negative=result_line('PASS native elevated-window exclusion and mutation refusal; POSITIVE non-elevated native layout unavailable on this hosted runner')
+              positive=all(result_line(v) for v in ('PASS actual native HWND geometry changed','PASS unselected native fixture unchanged','PASS actual same-window geometry undo restored','PASS stale native undo refused'))
+              assert negative!=positive,'Actual ordinary-positive or elevated-negative outcome, never both, is required'
+              if negative:
+                  for message in ('PASS actual elevated synthetic HWNDs excluded from Discover','PASS actual elevated synthetic window excluded from Preview','PASS actual Restore refuses elevated stale synthetic confirmation','PASS actual Undo refuses exact elevated synthetic HWND','PASS both actual elevated fixture geometries unchanged'):
+                      assert result_line(message),message
+              assert rec['window_layout_native_outcome']==('elevated-negative-only' if negative else 'ordinary-positive')
+              # Every successful R3 runtime lane must have its exact official retained
+              # evidence archive, including the engine/UI/product identity receipt.
+              artifact_ids=set()
+              evidence_by_lane={}
+              for key,lane in lanes.items():
+                  aid=lane['artifact_id']
+                  assert pin_id(aid) and aid not in artifact_ids and pin_id(lane['artifact_size'])
+                  artifact_ids.add(aid)
+                  assert pin_sha(lane['artifact_sha256']) and pin_sha(lane['receipt_sha256']) and pin_id(lane['receipt_size'])
+                  artifact=gh_json('actions/artifacts/'+str(aid))
+                  expected_artifact=f'OuzenDesktop-1.8.0-{"supplemental" if key in original_failed else "production"}-{key}-evidence'
+                  assert artifact['id']==aid and artifact['name']==lane['artifact_name']==expected_artifact
+                  assert not artifact['expired'] and artifact['digest']=='sha256:'+lane['artifact_sha256'] and artifact['size_in_bytes']==lane['artifact_size']
+                  assert artifact['workflow_run']['id']==lane['run_id'] and artifact['workflow_run']['head_sha']==lane['head_sha']
+                  path=root/'captures'/f'{aid}.zip'
+                  with path.open('xb') as f:
+                      subprocess.check_call(['gh','api','--allow-escape-sequences',f"repos/{env['REPO']}/actions/artifacts/{aid}/zip"],stdout=f)
+                  assert path.stat().st_size==lane['artifact_size'] and file_digest(path)==lane['artifact_sha256']
+                  with zipfile.ZipFile(path) as evidence:
+                      available=members(evidence)
+                      raw=evidence.read('evidence-receipt.json')
+                      assert len(raw)==lane['receipt_size'] and digest(raw)==lane['receipt_sha256']
+                      receipt=json.loads(raw.decode('utf-8-sig'))
+                      assert receipt['schema']==1 and receipt['runId']==str(lane['run_id']) and receipt['attempt']=='1'
+                      assert receipt['verificationCommit']==lane['head_sha'] and receipt['productTree']==env['PRODUCT_TREE']
+                      if key in original_failed:
+                          assert receipt['originalVerificationCommit']==env['V180_HEAD'] and str(receipt['originalRunId'])==env['V180_RUN']
+                          assert str(receipt['originalFailedJobId'])==str(original_jobs[key]['id'])
+                          assert str(receipt['productArtifactId'])==env['V180_PACKAGE_ID'] and receipt['productArtifactDigest']==env['V180_PACKAGE_SHA']
+                          assert str(receipt['qaArtifactId'])==env['V180_QA_ID'] and receipt['qaArtifactDigest']==env['V180_QA_SHA']
+                          assert receipt['sourceSha']==env['V180_SOURCE_SHA'] and str(receipt['sourceBytes'])==env['V180_SOURCE_BYTES']
+                      assert receipt['portableSha']==env['PORTABLE_SHA'] and receipt['uiSha']==env['UI_SHA'] and receipt['coreSha']==env['CORE_SHA']
+                      assert receipt['lane']==key and receipt['exerciseOutcome']=='success'
+                      rows={row['file']:row for row in receipt['files']}
+                      assert len(rows)==len(receipt['files']) and len(rows)<=100
+                      assert available=={'evidence-receipt.json'}|rows.keys()
+                      for filename,row in rows.items():
+                          permitted=(re.fullmatch(r'runtime/(?:ui|engine|startup)\.log',filename)
+                            or re.fullmatch(r'runtime/Files-[A-Za-z0-9_-]+\.png',filename)
+                            or (key.startswith('quicktools-') and re.fullmatch(r'quicktools/[A-Za-z0-9_-]+\.png',filename))
+                            or (key.startswith('screens-') and re.fullmatch(r'screens/(?:[A-Za-z0-9_-]+\.png|capture-manifest-(?:EN|AR)\.json)',filename)))
+                          assert permitted and pin_sha(row['sha256']) and type(row['bytes']) is int and 0<=row['bytes']<=32*1024*1024
+                          data=evidence.read(filename)
+                          assert len(data)==row['bytes'] and digest(data)==row['sha256'],(key,filename)
+                      if 'runtime/ui.log' in rows:
+                          log=evidence.read('runtime/ui.log')
+                          # Existing official runtime motion step additionally checks actual
+                          # UI log. This independent byte check rejects known error markers.
+                          assert b'Transition unavailable' not in log and b'Dialog motion unavailable' not in log
+                  evidence_by_lane[key]=path
+              captures={c['lane']:c for c in rec['captures']}
+              assert len(captures)==len(rec['captures']) and {'screens-en','screens-ar'}<=captures.keys()
+              assert captures.keys()<={'screens-en','screens-ar','files-capture','quicktools-en','quicktools-ar'}
+              assert len({c['artifact_id'] for c in captures.values()})==len(captures)
+              opened={}
+              manifests={}
+              for key,c in captures.items():
+                  lane=lanes[key]
+                  assert all(c[k]==lane[k] for k in ('run_id','job_id','head_sha'))
+                  for k in ('artifact_id','artifact_size'):assert pin_id(c[k]),k
+                  assert pin_sha(c['artifact_sha256'])
+                  artifact=gh_json('actions/artifacts/'+str(c['artifact_id']))
+                  assert artifact['id']==c['artifact_id'] and not artifact['expired']
+                  assert artifact['name']==c['artifact_name']==f'OuzenDesktop-1.8.0-{"supplemental" if key in original_failed else "production"}-{key}-evidence'
+                  assert artifact['digest']=='sha256:'+c['artifact_sha256'] and artifact['size_in_bytes']==c['artifact_size']
+                  assert artifact['workflow_run']['id']==c['run_id'] and artifact['workflow_run']['head_sha']==c['head_sha']
+                  assert all(c[k]==lane[k] for k in ('artifact_id','artifact_name','artifact_size','artifact_sha256'))
+                  path=evidence_by_lane[key]
+                  captured=zipfile.ZipFile(path);available=members(captured)
+                  opened[c['artifact_id']]=(captured,available,key)
+                  if key.startswith('screens-'):
+                      locale=key.split('-')[-1]
+                      m=c['manifest_member']
+                      assert m in available and m==f'screens/capture-manifest-{locale.upper()}.json'
+                      raw=captured.read(m)
+                      assert pin_sha(c['manifest_sha256']) and digest(raw)==c['manifest_sha256']
+                      assert len(raw)==c['manifest_size'] and 0<len(raw)<=1_000_000
+                      manifest=json.loads(raw.decode('utf-8-sig'))
+                      assert manifest['productPortableSha']==env['PORTABLE_SHA'] and manifest['locale']==locale
+                      assert manifest['skipped']==[] and isinstance(manifest['captures'],list)
+                      rows={r['file']:r for r in manifest['captures']}
+                      assert len(rows)==len(manifest['captures']) and rows
+                      manifests[c['artifact_id']]=rows
+              overlay={i['repo_path']:i for i in rec['overlay']}
+              assert len(overlay)==len(rec['overlay'])==int(env['DOCS_PATH_COUNT']) and readmes<=overlay.keys()
+              screens=overlay.keys()-readmes
+              assert 2<=len(screens)<=64 and all(screen_path.fullmatch(p) for p in screens)
+              assert members(docs)=={env['RECEIPT_FILE']}|{'overlay/'+p for p in overlay}
+              referenced=set();screen_locales=set();home_locales=set()
+              for name,item in overlay.items():
+                  assert pin_sha(item['sha256']) and type(item['size']) is int and 0<item['size']<=10_000_000
+                  raw=docs.read('overlay/'+name)
+                  assert len(raw)==item['size'] and digest(raw)==item['sha256']
+                  if name in readmes:
+                      t=raw.decode('utf-8')
+                      assert '\x00' not in t and 'OUZEN18_CAPTURE_' not in t and 'REVIEW_' not in t
+                      assert not re.search(r'docs/videos/|\.(?:mp4|webm|mov|avi)\b',t,re.I),'Obsolete video link'
+                      if negative:
+                          limitation=('Positive native placement of non-elevated windows was not verified on this hosted runner.' if name=='README.en.md' else 'لم يُتحقّق من تحريك نوافذ الحساب العادي على هذا الخادم المستضاف.')
+                          assert limitation in t,'Hosted native layout limitation must be explicit in every README'
+                      referenced.update(re.findall(r'docs/screens/v1\.8\.0/[A-Za-z0-9][A-Za-z0-9_-]{0,80}\.png',t))
+                  else:
+                      assert item['visual_review']=='approved-actual-capture'
+                      aid=item['source_artifact_id'];member=item['source_member']
+                      captured,available,key=opened[aid]
+                      assert member in available and captured.read(member)==raw
+                      assert member.startswith('screens/' if key.startswith('screens-') else 'runtime/' if key=='files-capture' else 'quicktools/')
+                      leaf=pathlib.PurePosixPath(member).name
+                      assert leaf==screen_path.fullmatch(name).group(1)
+                      assert raw[:8]==b'\x89PNG\r\n\x1a\n' and raw[12:16]==b'IHDR'
+                      width,height=struct.unpack('>II',raw[16:24])
+                      assert 0<width<=8192 and 0<height<=8192 and (width,height)==(item['width'],item['height'])
+                      assert item['locale'] in ('en','ar') and leaf.endswith('-'+item['locale'].upper()+'.png')
+                      if key.startswith('screens-'):
+                          assert item['locale']==key.split('-')[-1]
+                          row=manifests[aid][leaf]
+                          assert row['sha256']==item['sha256'] and row['width']==width and row['height']==height
+                          assert row['locale']==item['locale'] and row['productPortableSha']==env['PORTABLE_SHA']
+                          assert row['capture']=='physical pixels, candidate-owned window only'
+                          assert row['exeSha']==env['UI_SHA'],'Only candidate editor windows reviewed for documentation'
+                          screen_locales.add(item['locale'])
+                          if leaf==f"home-{item['locale'].upper()}.png":home_locales.add(item['locale'])
+                      else:
+                          assert key=='files-capture' or key==f"quicktools-{item['locale']}"
+                  dest=root/'docs'/name
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(raw)
+              assert referenced==screens and screen_locales==home_locales=={'en','ar'}
+              for captured,_,_ in opened.values():captured.close()
+          print('Verified all 26 successful actual exact-byte runtime lanes, exact built EXE/portable/source, all QA script hashes and visually reviewed actual screenshot artifact members.')
+          PY
+      - name: Recreate only approved source tree and archive exact final source
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-180-release-stage"
+          git config core.autocrlf false
+          git switch --detach "$BASE"
+          [[ -z "$(git status --porcelain)" ]]
+          git apply --check --index -- "$stage/source.patch"
+          git apply --index -- "$stage/source.patch"
+          [[ "$(git write-tree)" == "$PRODUCT_TREE" ]]
+          # The 1.8 build explicitly disabled autocrlf and generated canonical LF.
+          # Compare every source ZIP member to the reviewed actual Git blob exactly.
+          python3 - "$stage" <<'PY'
+          import hashlib,os,pathlib,subprocess,sys,zipfile
+          stage=pathlib.Path(sys.argv[1]); env=os.environ
+          def changed():
+              return set(subprocess.check_output(['git','diff','--cached','--name-only','-z']).decode().split('\0'))-{''}
+          def tree_files(tree):
+              out={}
+              for row in subprocess.check_output(['git','ls-tree','-r','-z',tree]).decode().split('\0'):
+                  if not row:continue
+                  meta,name=row.split('\t',1);mode,typ,sha=meta.split()
+                  assert mode in ('100644','100755') and typ=='blob' and name not in out,name
+                  out[name]=(mode,sha)
+              return out
+          def check_archive(archive,tree):
+              wanted=tree_files(tree)
+              def archive_names(z):
+                  names=[i.filename for i in z.infolist() if not i.is_dir()]
+                  assert len(names)==len(set(names)) and set(names)==wanted.keys()
+                  return names
+              with zipfile.ZipFile(archive) as z:
+                  names=archive_names(z)
+                  for name in names:
+                      p=pathlib.PurePosixPath(name)
+                      assert not p.is_absolute() and '..' not in p.parts and chr(92) not in name
+                      raw=z.read(name)
+                      blob=subprocess.check_output(['git','cat-file','blob',wanted[name][1]])
+                      sha=hashlib.sha1(b'blob '+str(len(blob)).encode()+bytes((0,))+blob).hexdigest()
+                      assert sha==wanted[name][1],name
+                      assert raw==blob,name
+              print(f'1.8 canonical source archive: {len(wanted)} exact verified Git blobs, no line-ending substitutions.')
+          paths=changed()
+          assert len(paths)==int(env['PRODUCT_PATH_COUNT'])
+          statuses=subprocess.check_output(['git','diff','--cached','--no-renames','--name-status','-z']).decode().split('\0')
+          assert statuses.pop()=='' and len(statuses)==len(paths)*2 and all(s in ('A','M') for s in statuses[::2])
+          assert all(not p.startswith(('.github/','docs/screens/')) and p not in ('README.md','README.ar.md','README.en.md') for p in paths)
+          check_archive(stage/'v180-source.zip',env['PRODUCT_TREE'])
+          docs={p.relative_to(stage/'docs').as_posix():p for p in (stage/'docs').rglob('*') if p.is_file()}
+          assert paths.isdisjoint(docs)
+          for n,p in docs.items():
+              target=pathlib.Path(n)
+              if n.startswith('docs/screens/v1.8.0/'):assert not target.exists()
+              target.parent.mkdir(parents=True,exist_ok=True)
+              target.write_bytes(p.read_bytes())
+          subprocess.check_call(['git','add','--',*sorted(docs)])
+          assert changed()==paths|docs.keys()
+          assert not subprocess.check_output(['git','diff','--name-only']).strip()
+          (stage/'docs-count').write_text(str(len(docs)))
+          (stage/'expected-paths').write_text('\n'.join(sorted(paths|docs.keys()))+'\n')
+          PY
+          [[ "$(git write-tree)" == "$FINAL_TREE" ]]
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Ouzen Desktop 1.8.0: verified source and Arabic guide'
+          target="$(git rev-parse HEAD)"
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$target $BASE" ]]
+          diff -u "$stage/expected-paths" <(git diff-tree --no-commit-id --no-renames --name-only -r HEAD | sort)
+          git -c core.autocrlf=false archive --format=zip -o "$stage/package/OuzenDesktop-1.8.0-Source.zip" HEAD
+          unzip -tq "$stage/package/OuzenDesktop-1.8.0-Source.zip"
+          python3 - "$stage/package/OuzenDesktop-1.8.0-Source.zip" <<'PY'
+          import hashlib,subprocess,sys,zipfile
+          expected={}
+          for row in subprocess.check_output(['git','ls-tree','-r','-z','HEAD']).decode().split('\0'):
+              if not row:continue
+              metadata,name=row.split('\t',1); mode,typ,sha=metadata.split()
+              assert mode in ('100644','100755') and typ=='blob'
+              expected[name]=sha
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=[i.filename for i in z.infolist() if not i.is_dir()]
+              assert len(names)==len(set(names)) and set(names)==expected.keys()
+              for name in names:
+                  raw=z.read(name)
+                  assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==expected[name],name
+          PY
+          (
+            cd "$stage/package"
+            sha256sum OuzenDesktop-1.8.0-Source.zip OuzenDesktop-1.8.0-x64-Portable.zip OuzenDesktop-1.8.0-x64-Setup.exe > SHA256SUMS.txt
+            sha256sum --strict --check SHA256SUMS.txt
+          )
+          printf '%s\n' "$target" > "$stage/target"
+      - name: Verify staged assets then publish stable release without force or overwrite
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-180-release-stage"
+          target="$(cat "$stage/target")"
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$(git rev-list --parents -n1 HEAD)" == "$target $BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.8.0") | .id')" ]]
+          (cd "$stage/package"; sha256sum --strict --check SHA256SUMS.txt)
+          [[ "$(find "$stage/package" -maxdepth 1 -type f | wc -l)" == 4 ]]
+          # Unique source ref, non-force push. Recheck actual remote before draft.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/$SOURCE_REF"
+          [[ "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF" | cut -f1)" == "$target" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          gh release create "$VERSION" --repo "$REPO" --target "$target" --draft --title 'Ouzen Desktop 1.8.0 · Windows x64' --notes 'الإصدار النهائي لأوزن سطح المكتب 1.8.0؛ تحسينات في الواجهة، تنظيم التطبيقات والويدجت، تخصيص الألوان والإعدادات، وإدارة الملفات والنوافذ. يتضمن مثبّت ويندوز والنسخة المحمولة والسورس ودليلًا عربيًا مع لقطات حقيقية. راجع [دليل الاستخدام العربي](https://github.com/osama2005/Ouzen-Desktop/blob/v1.8.0/README.ar.md) لشرح الميزات وحدود الاختبارات.'
+          gh release upload "$VERSION" --repo "$REPO" "$stage/package/OuzenDesktop-1.8.0-x64-Setup.exe" "$stage/package/OuzenDesktop-1.8.0-x64-Portable.zip" "$stage/package/OuzenDesktop-1.8.0-Source.zip" "$stage/package/SHA256SUMS.txt"
+          draft_id="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.8.0" and .draft==true) | .id')"
+          [[ "$draft_id" =~ ^[1-9][0-9]*$ ]]
+          cat > "$stage/check-assets.py" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]);target=sys.argv[2];draft=sys.argv[3]=='draft'
+          j=json.loads((root/'release.json').read_text())
+          assert j['draft'] is draft and not j['prerelease'] and j['tag_name']=='v1.8.0' and j['target_commitish']==target
+          expected={}
+          for p in (root/'package').iterdir():
+              assert p.is_file()
+              with p.open('rb') as f:expected[p.name]=(p.stat().st_size,'sha256:'+hashlib.file_digest(f,'sha256').hexdigest())
+          actual={a['name']:(a['size'],a.get('digest')) for a in j['assets'] if a.get('state')=='uploaded'}
+          assert len(j['assets'])==len(expected)==4 and actual==expected
+          PY
+          verified=0
+          for attempt in 1 2 3 4 5 6; do
+            gh api "repos/$REPO/releases/$draft_id" > "$stage/release.json"
+            if python3 "$stage/check-assets.py" "$stage" "$target" draft; then verified=1;break;fi
+            sleep 5
+          done
+          [[ "$verified" == 1 ]]
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$BASE" ]]
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous-before-main.json"
+          cmp "$stage/previous-pinned.json" "$stage/previous-before-main.json"
+          # Never overwrite existing stable release, foreign draft, main history,
+          # or a target tag. If a race or partial failure occurs, stop for review.
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.8.0") | .id')" == "$draft_id" ]]
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/main"
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$target" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          gh release edit "$VERSION" --repo "$REPO" --draft=false --prerelease=false --latest
+          [[ "$(gh api "repos/$REPO/git/ref/tags/$VERSION" --jq .object.sha)" == "$target" ]]
+          gh api "repos/$REPO/releases/latest" > "$stage/release.json"
+          python3 "$stage/check-assets.py" "$stage" "$target" published
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous-final.json"
+          cmp "$stage/previous-pinned.json" "$stage/previous-final.json"
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$BASE" ]]
+          jq '{html_url,assets:[.assets[]|{name,size,digest}]}' "$stage/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
