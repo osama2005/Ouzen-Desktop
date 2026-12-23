@@ -4,7 +4,7 @@ on:
     branches: [verify-windows]
 permissions:
   contents: write
-concurrency: ouzen-package-120
+concurrency: ouzen-package-130
 jobs:
   source:
     if: github.repository == 'osama2005/Ouzen-Desktop' && github.actor == 'osama2005'
@@ -20,17 +20,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-dd8079840b.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-265da19f09.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo 'abe73c7b551a46a059c16b7515d6cb55bacb3748ab7164eb023f64355f2ec9a4  input.zip' | sha256sum -c -
+          echo '00c32dda1f34e70f0aa88829b492f07add8a0cd1b5e6992531161947e4a1a2a8  input.zip' | sha256sum -c -
           unzip -qo input.zip
-          git -C product rm -rq -- Assets/Wallpapers Assets/Themes Assets/Covers Ouzen.Desktop.Tests/Screens
+          git -C product rm -rq -- Ouzen.Desktop.Tests/Screens
           cp -R src/. product/
           cd product
-          test "$(git rev-parse HEAD)" = 'ce21c0401163e458b6ab63e01c1aa7e71e692d43'
+          test "$(git rev-parse HEAD)" = 'ad684a4d30e2d3dfefb433aa090827951a8de51e'
           git add -A
-          test "$(git write-tree)" = 'dd8079840bca8c9c302aba7ebe53d75935f99eff'
+          test "$(git write-tree)" = '265da19f09307435e208760a386a5a57192c6b44'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +52,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne 'abe73c7b551a46a059c16b7515d6cb55bacb3748ab7164eb023f64355f2ec9a4') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne '00c32dda1f34e70f0aa88829b492f07add8a0cd1b5e6992531161947e4a1a2a8') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -64,6 +64,9 @@ jobs:
         shell: pwsh
         run: |
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          # This trial uses quick compression and never stages a release.
+          $nsi="src/Ouzen.Desktop.Installer/Setup.nsi"
+          (Get-Content -LiteralPath $nsi -Raw).Replace("SetCompressor /SOLID lzma","SetCompressor zlib").Replace("SetCompressorDictSize 8","") | Set-Content -LiteralPath $nsi -Encoding utf8NoBOM
           ./src/Build.ps1 -NativeDirectory "$pwd\native"
       - name: Package portable files
         shell: pwsh
@@ -71,13 +74,13 @@ jobs:
           mkdir output
           Copy-Item src/artifacts/*-Setup.exe output
           Rename-Item src/artifacts/app OuzenDesktop
-          python -c "import shutil; shutil.make_archive('output/OuzenDesktop-1.2.0-x64-Portable','zip','src/artifacts','OuzenDesktop')"
+          python -c "import shutil; shutil.make_archive('output/OuzenDesktop-1.3.0-x64-Portable','zip','src/artifacts','OuzenDesktop')"
       - name: Fetch previous Ouzen Desktop installer for the upgrade check
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v1.1.0 --repo "$env:GITHUB_REPOSITORY" --pattern 'OuzenDesktop-1.1.0-x64-Setup.exe' --dir "$env:RUNNER_TEMP"
+          gh release download v1.2.0 --repo "$env:GITHUB_REPOSITORY" --pattern 'OuzenDesktop-1.2.0-x64-Setup.exe' --dir "$env:RUNNER_TEMP"
           if ($LASTEXITCODE -ne 0) {throw 'Unable to download previous release'}
       - name: Install and test Quick, WinUI, uninstall, portable and upgrade
         shell: pwsh
@@ -85,7 +88,7 @@ jobs:
           $screens="src/Ouzen.Desktop.Tests/Screens"
           Move-Item $screens "src/packaged-screens"
           New-Item -ItemType Directory -Path $screens | Out-Null
-          ./src/Ouzen.Desktop.Tests/WindowsIntegration.ps1 -PreviousInstaller "$env:RUNNER_TEMP\OuzenDesktop-1.1.0-x64-Setup.exe" -Installer "$pwd\output\OuzenDesktop-1.2.0-x64-Setup.exe" -Portable "$pwd\output\OuzenDesktop-1.2.0-x64-Portable.zip"
+          ./src/Ouzen.Desktop.Tests/WindowsIntegration.ps1 -PreviousInstaller "$env:RUNNER_TEMP\OuzenDesktop-1.2.0-x64-Setup.exe" -Installer "$pwd\output\OuzenDesktop-1.3.0-x64-Setup.exe" -Portable "$pwd\output\OuzenDesktop-1.3.0-x64-Portable.zip"
       - name: Read application diagnostics from the disposable Windows VM
         if: always()
         shell: pwsh
@@ -100,100 +103,3 @@ jobs:
           name: Windows-captures
           path: src/Ouzen.Desktop.Tests/Screens/*.png
           retention-days: 3
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installed-and-checked
-          path: |
-            output/OuzenDesktop-1.2.0-x64-Portable.zip
-            output/OuzenDesktop-1.2.0-x64-Setup.exe
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-  deliver:
-    needs: [source, windows]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          path: product
-      - uses: actions/download-artifact@v4
-        with:
-          name: installed-and-checked
-          path: output
-      - uses: actions/download-artifact@v4
-        with:
-          name: checked-input
-      - uses: actions/download-artifact@v4
-        with:
-          name: Windows-captures
-          path: captures
-      - name: Publish the tested source and prepare the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test -s output/OuzenDesktop-1.2.0-x64-Setup.exe
-          test -s output/OuzenDesktop-1.2.0-x64-Portable.zip
-          unzip -tq output/OuzenDesktop-1.2.0-x64-Portable.zip
-          echo 'abe73c7b551a46a059c16b7515d6cb55bacb3748ab7164eb023f64355f2ec9a4  input.zip' | sha256sum -c -
-          unzip -qo input.zip
-          git -C product rm -rq -- Assets/Wallpapers Assets/Themes Assets/Covers Ouzen.Desktop.Tests/Screens
-          cp -R src/. product/
-          cd product
-          test "$(git rev-parse HEAD)" = 'ce21c0401163e458b6ab63e01c1aa7e71e692d43'
-          git add -A
-          test "$(git write-tree)" = 'dd8079840bca8c9c302aba7ebe53d75935f99eff'
-          # Refresh only the screenshots named in the reviewed source tree.
-          python3 - <<'PY'
-          from pathlib import Path
-          import struct
-          dest=Path('Ouzen.Desktop.Tests/Screens')
-          for path in sorted(dest.glob('*.png')):
-              photo=Path('../captures') / path.name
-              raw=photo.read_bytes()
-              assert raw[:8].hex()=='89504e470d0a1a0a' and 4000<len(raw)<4000000,photo
-              if not path.name.startswith('Quick-'):
-                  assert struct.unpack('>II',raw[16:24])==(1536,864),photo
-              path.write_bytes(raw)
-          print('Windows screenshots:',len(list(dest.glob('*.png'))))
-          PY
-          git add -- Ouzen.Desktop.Tests/Screens
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --cached --quiet; then
-            git commit -m "Ouzen Desktop 1.2.0: responsive dashboard, interactive light and dark widgets, taskbar mode and custom install"
-            git push origin HEAD:main
-          fi
-          revision=$(git rev-parse HEAD)
-          cd ..
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$revision"
-          git -C product archive --format=zip --prefix=OuzenDesktop-1.2.0/ "$revision" > output/OuzenDesktop-1.2.0-Source.zip
-          cd output
-          unzip -tq OuzenDesktop-1.2.0-Source.zip
-          sha256sum *.exe *.zip | tee SHA256SUMS.txt
-          cat > ../changes.md <<'EOF'
-          ## أوزن لسطح المكتب 1.2.0
-
-          - اختر القرص ومجلد التثبيت. تبدأ المكتبة الجديدة فارغة وتبقى ملفاتك المستوردة في مكانها.
-          - واجهة عربية بخط Harmattan ووضع فاتح وداكن. تحتفظ القائمة الجانبية بعناصرها أثناء التنقّل وتظهر بطاقات الويدجت على دفعات.
-          - اختر بطاقات ناعمة أو منقّطة. جرّب تقويم الأسبوع، جدول اليوم، العد التنازلي للموعد، تقدّم اليوم والسنة، الساعة العمودية وبوصلة المؤشر. عدّاد الخطوات يدوي وتوقعات الساعات تتطلب اتصالًا عند الطلب.
-          - من شريط التطبيقات يمكنك استخدام أوزن مكان شريط ويندوز الرئيسي مؤقتًا. انقر على الساعة للعودة إلى الشريط الأصلي. تختفي أيقونات منطقة إشعارات ويندوز أثناء الاستبدال.
-
-          ## التنزيل والتثبيت
-
-          - **OuzenDesktop-1.2.0-x64-Setup.exe** لتثبيت البرنامج على Windows 10 22H2 أو Windows 11 بمعمارية x64.
-          - للتحديث من 1.1.0 اختر «خروج واستعادة» من قائمة أوزن بجوار الساعة ثم شغّل المثبّت واختر المجلد السابق بنفس حساب ويندوز. عند تغيير القرص أزل التثبيت السابق أولًا حتى لا تبقى نسختان.
-          - للنسخة المحمولة فك ضغط **OuzenDesktop-1.2.0-x64-Portable.zip** إلى مجلد جديد ثم افتح **OuzenDesktop.exe**.
-          - ملفات التشغيل غير موقّعة رقميًا. تتوفّر بصمات التنزيلات في **SHA256SUMS.txt**.
-
-          تم اختبار هذه الحزمة على Windows Server 2025 في جهاز سحابي. قد يختلف سلوك شريط المهام حسب إصدار Explorer والشاشات.
-
-          [الشرح والصور](https://github.com/osama2005/Ouzen-Desktop#readme) · [دليل الاستخدام والقيود](https://github.com/osama2005/Ouzen-Desktop/blob/main/README.ar.md)
-
-          قام على المشروع أسامة محمد الحاج
-          EOF
-          printf '\n[نتيجة اختبار ويندوز](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> ../changes.md
-          gh release create v1.2.0 --repo "$GITHUB_REPOSITORY" --draft --target "$revision" --title 'Ouzen Desktop 1.2.0 · Windows x64' --notes-file ../changes.md *.exe *.zip SHA256SUMS.txt
-          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name=="v1.2.0" and .draft) | .html_url,.target_commitish,(.assets[]|.digest)'
