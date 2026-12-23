@@ -30,7 +30,23 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $rawVerifier=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $hwndWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $hwndWorkflow.Count -ne 2){throw 'Expected a single-parent smoke-handle workflow update'}
+          $hwndFixHead=(git rev-list --parents -n 1 $hwndWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $hwndFixHead.Count -ne 2 -or $hwndFixHead[1] -cne 'cb01fe460f10c54f39b037580cd8bd68ca9772e1'){
+            throw 'Expected only the reviewed smoke-handle patch and workflow after R8'
+          }
+          $newWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $hwndWorkflow[0])
+          if($LASTEXITCODE -ne 0 -or $newWorkflowPaths.Count -ne 1 -or $newWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'New workflow commit must revise only the scoped verification workflow'
+          }
+          $hwndPatchPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $hwndFixHead[0])
+          if($LASTEXITCODE -ne 0 -or $hwndPatchPaths.Count -ne 1 -or $hwndPatchPaths[0] -cne "A`t.github/qa/ouzen-desktop-1.5.0-smoke-hwnd-fix.patch"){
+            throw 'Smoke-handle correction commit must add only the exact inert patch'
+          }
+          $priorHwndWorkflow=git rev-parse "$($hwndFixHead[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $priorHwndWorkflow -cne '0b462cbed36ab3b62a562b1d3c0ad95f8b6bc342'){throw 'Prior R8 workflow did not match approved blob'}
+          $rawVerifier=(git rev-list --parents -n 1 $hwndFixHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $rawVerifier.Count -ne 2 -or $rawVerifier[1] -cne 'cacfd63ab091c800d2c9eae23bfbc0fc2064e41c'){
             throw 'Expected existing R7 source and only a new PE verification workflow'
           }
@@ -164,7 +180,7 @@ jobs:
             throw 'Runner-only SDK manifest differs from pinned exact bytes'
           }
           $candidate=Join-Path $capsule 'source'
-          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $rawVerifier[0]
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $hwndWorkflow[0]
           if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
           Set-Location -LiteralPath $candidate
           $env:GIT_CONFIG_COUNT='2'
@@ -173,7 +189,7 @@ jobs:
           $env:GIT_CONFIG_KEY_1='core.eol'
           $env:GIT_CONFIG_VALUE_1='lf'
           $gotHead=git rev-parse HEAD
-          if($LASTEXITCODE -ne 0 -or $gotHead -cne $rawVerifier[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $hwndWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
           $unexpected=@(git status --porcelain=v1 --untracked-files=all)
           if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
           if($unexpected.Count){
@@ -226,6 +242,13 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Native PE correction preflight failed'}
           git apply --index --whitespace=error-all $nativeVersionFix
           if($LASTEXITCODE -ne 0){throw 'Native PE correction did not apply'}
+          $smokeHwndFix='.github/qa/ouzen-desktop-1.5.0-smoke-hwnd-fix.patch'
+          if((Get-FileHash -LiteralPath $smokeHwndFix -Algorithm SHA256).Hash.ToLowerInvariant() -cne '6efa06d98e6dd3e120df0ca2a22d441b2fd1efc1cf6601b82846cee1bc7107bc'){throw 'Unreviewed inert smoke-handle correction'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.Tests/Post150Smoke.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cb23c6cfa8080a4329a2dae6fdc213d4c5cea3b1dbc10cbff0bfb737419a24b7'){throw 'Smoke-handle correction requires exact earlier test harness'}
+          git apply --check --index --whitespace=error-all $smokeHwndFix
+          if($LASTEXITCODE -ne 0){throw 'Smoke-handle correction preflight failed'}
+          git apply --index --whitespace=error-all $smokeHwndFix
+          if($LASTEXITCODE -ne 0){throw 'Smoke-handle correction did not apply'}
           $candidateFiles=@{
             'Build.ps1' = '5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9'
             'Ouzen.Desktop.Core/Core.rc' = 'a7b75c2ebb08cf71ca5db6815f6dcf9f8b962a08301d0543bf5b3288f888e8b8'
@@ -264,7 +287,7 @@ jobs:
             'Ouzen.Desktop.Widgets/LiveFaces.inl' = 'a1abe3dd858c76f556dedb3db0ad5874e94b5fa0c3869646b08bc2da849fa69f'
             'Ouzen.Desktop.Widgets/Surface.hpp' = '5601f57996922ab04faf6e00d42f3ccec5ac4f18054be572d75d7d4d4caf698b'
             'Ouzen.Desktop.Widgets/WidgetAppearance.hpp' = '85a1bc0939e60dad183456a7ed3781fe61116499dcdbacb462c636c5370509b0'
-            'Ouzen.Desktop.Tests/Post150Smoke.ps1' = 'cb23c6cfa8080a4329a2dae6fdc213d4c5cea3b1dbc10cbff0bfb737419a24b7'
+            'Ouzen.Desktop.Tests/Post150Smoke.ps1' = '041526e56568eb756c73e3074f1b3331b33634600e909a4e698e9e5fb6b01125'
           }
           $staged=@(git diff --cached --name-only)
           if($LASTEXITCODE -ne 0 -or @(Compare-Object @($candidateFiles.Keys | Sort-Object) @($staged | Sort-Object) -CaseSensitive).Count -ne 0){throw 'Unexpected added/deleted/unmodified product paths'}
@@ -621,8 +644,21 @@ jobs:
           } finally { $z.Dispose() }
           @(foreach($n in @($installer,$zip)){ "$( (Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() )  $n" }) |
             Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
-          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; PE metadata fix 5bc3d011429360c3300045b15303467cfbfce70acbce18977c0048657486fccb; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
+          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; PE metadata fix 5bc3d011429360c3300045b15303467cfbfce70acbce18977c0048657486fccb; smoke HWND fix 6efa06d98e6dd3e120df0ca2a22d441b2fd1efc1cf6601b82846cee1bc7107bc; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
             Set-Content -LiteralPath (Join-Path $out 'run-provenance.txt')
+      - name: Retain strictly verified build bytes temporarily for isolated QA only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OuzenDesktop-1.5.0-QA-only-not-release
+          path: |
+            ${{ runner.temp }}/ouzen-150-evidence/OuzenDesktop-1.5.0-x64-Setup.exe
+            ${{ runner.temp }}/ouzen-150-evidence/OuzenDesktop-1.5.0-x64-Portable.zip
+            ${{ runner.temp }}/ouzen-150-evidence/SHA256SUMS.txt
+            ${{ runner.temp }}/ouzen-150-evidence/run-provenance.txt
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
       - name: Exercise real portable launcher, WinUI, and supported native UI probes
         shell: pwsh
         run: |
@@ -642,16 +678,15 @@ jobs:
           if(-not $?){throw 'Actual portable launcher/WinUI smoke failed'}
           ./Ouzen.Desktop.Tests/Post150Smoke.ps1 -App $app -Evidence $out |
             Tee-Object -FilePath (Join-Path $out 'ui-acceptance.txt')
-      - name: Retain only reviewed app output and scoped QA evidence, not a public release
+          if(!(Select-String -LiteralPath (Join-Path $out 'ui-acceptance.txt') -Quiet -SimpleMatch 'PASS: Sidebar accessibility, widget category navigation, window close and sidebar persistence')){
+            throw 'Real WinUI sidebar, widgets and persistence assertions were not reached and passed'
+          }
+      - name: Retain scoped successful real UI evidence separately from build bytes
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: OuzenDesktop-1.5.0-verified-candidate
+          name: OuzenDesktop-1.5.0-runtime-evidence
           path: |
-            ${{ runner.temp }}/ouzen-150-evidence/OuzenDesktop-1.5.0-x64-Setup.exe
-            ${{ runner.temp }}/ouzen-150-evidence/OuzenDesktop-1.5.0-x64-Portable.zip
-            ${{ runner.temp }}/ouzen-150-evidence/SHA256SUMS.txt
-            ${{ runner.temp }}/ouzen-150-evidence/run-provenance.txt
             ${{ runner.temp }}/ouzen-150-evidence/ui-acceptance.txt
             ${{ runner.temp }}/ouzen-150-evidence/01-widgets.png
             ${{ runner.temp }}/ouzen-150-evidence/02-native-start.png
