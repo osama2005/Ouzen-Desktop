@@ -7,7 +7,7 @@ Unicode true
 !endif
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
 !define APPNAME "Ouzen Desktop"
-Name "Ouzen Desktop 1.5.0"
+Name "Ouzen Desktop 1.6.0"
 OutFile "${OUTPUT}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
@@ -16,11 +16,11 @@ SetCompressorDictSize 8
 ShowInstDetails show
 ShowUninstDetails show
 ManifestDPIAware true
-VIProductVersion "1.5.0.0"
+VIProductVersion "1.6.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
-VIAddVersionKey /LANG=1033 "ProductVersion" "1.5.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "1.6.0"
 VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.5.0.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "1.6.0.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
 !define MUI_ICON "..\Assets\Ouzen.ico"
 !define MUI_UNICON "..\Assets\Ouzen.ico"
@@ -65,9 +65,11 @@ FunctionEnd
   FindWindow $1 "Ouzen.Desktop.Engine"
   FindWindow $2 "" "Ouzen Desktop"
   FindWindow $3 "Ouzen.Desktop.Quick"
+  FindWindow $4 "OuzenDesktop.OrganizerEngine.Control"
   ${If} $1 != 0
   ${OrIf} $2 != 0
   ${OrIf} $3 != 0
+  ${OrIf} $4 != 0
     MessageBox MB_ICONEXCLAMATION|MB_OK "$(CloseFirst)" /SD IDOK
     Abort
   ${EndIf}
@@ -107,13 +109,20 @@ Section "Ouzen Desktop"
  IfFileExists "$INSTDIR\Ouzen.Desktop.UI.dll" 0 Failed
  IfFileExists "$INSTDIR\coreclr.dll" 0 Failed
  IfFileExists "$INSTDIR\Microsoft.WindowsAppRuntime.dll" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\pecofence.exe" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\pecofence-cli.exe" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\pecofence-watchdog.exe" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\pecofence-shell.exe" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\WebView2Loader.dll" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\LICENSE" 0 Failed
+ IfFileExists "$INSTDIR\OrganizerEngine\NOTICE" 0 Failed
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Quick.lnk" "$INSTDIR\OuzenDesktop.exe" "--quick" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Full.lnk" "$INSTDIR\OuzenDesktop.exe" "--full" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.5.0"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.6.0"
  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
@@ -128,7 +137,12 @@ Section "Ouzen Desktop"
  Done:
 SectionEnd
 Section "Uninstall"
- DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OuzenDesktop"
+ ; The v1.2+ command is the exact quoted core path. Do not remove another
+ ; installation's or otherwise replaced startup value.
+ ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OuzenDesktop"
+ ${If} $0 == '"$INSTDIR\Ouzen.Desktop.Core.exe" --startup'
+   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OuzenDesktop"
+ ${EndIf}
  DeleteRegKey HKCU "${KEY}"
  Delete "$SMPROGRAMS\Ouzen Desktop.lnk"
  Delete "$SMPROGRAMS\Ouzen Desktop - Quick.lnk"

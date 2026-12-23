@@ -17,6 +17,10 @@ internal sealed partial class MainWindow
     }
     static SolidColorBrush Brush(string s, byte alpha = 255) => new(Colour(s, alpha));
     string WorkspaceAccent => accent == "#2155E8" ? Palette.Accent : accent;
+    // A luminous fill is the reference design's accent; light-theme text
+    // and borders use the darker olive accent for accessible contrast.
+    string WorkspacePrimaryFill => PaletteId=="graphite" && accent=="#2155E8"
+        ? "#E9FF53" : WorkspaceAccent;
     static string OnFill(string value)
     {
         var c = Colour(value);
@@ -52,7 +56,7 @@ internal sealed partial class MainWindow
     }
     Button MakeButton(string title, bool primary, string? glyph)
     {
-        string tone = primary ? WorkspaceAccent : elevated;
+        string tone = primary ? WorkspacePrimaryFill : elevated;
         string ink = primary ? OnFill(tone) : fg;
         var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = 36, Padding = new Thickness(14, 3, 14, 4), CornerRadius = new CornerRadius(19), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
         if (glyph != null)
@@ -142,7 +146,7 @@ internal sealed partial class MainWindow
             row.Children.Add(child);
         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
     }
-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceVeil(surface,elevated), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
     StackPanel Section(string title, string? note = null)
     {
         var p = Stack(12);

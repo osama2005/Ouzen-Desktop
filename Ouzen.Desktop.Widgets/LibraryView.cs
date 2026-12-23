@@ -5,7 +5,7 @@ internal sealed partial class MainWindow
 {
     int WidgetCategory(string type) => type switch
     {
-        "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
+        "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
         "instrument" or "bento" or "prism" or "terminaltrace" or "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
         "zenplayer" or "waves" or "player" or "media" or "volume" or "music" => 3,
         "glassfocus" or "focus" or "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
@@ -152,14 +152,15 @@ internal sealed partial class MainWindow
         else heading.Children.Add(filters);
         bool dark=cardDark??!light;
         var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
-        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة"]:["Studio","Dots","Live"],liveMode?2:dotFace?1:0,i=>{liveMode=i==2;dotFace=i==1;tab="";JumpTop();},prominent:true);
+        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة","عربية"]:["Studio","Dots","Live","Arabic"],arabicMode?3:liveMode?2:dotFace?1:0,i=>{arabicMode=i==3;liveMode=i>=2;dotFace=i==1;tab="";JumpTop();},prominent:true);
         heading.Children.Add(Pair(modes,faces));
+        if(widgets.Count>0)heading.Children.Add(Hint(L("Tip: right-click any interactive desktop widget to customize just that widget.", "تلميح: اضغط بالزر الأيمن على أي ويدجت تفاعلي على سطح المكتب لتخصيصه وحده.")));
         int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
         var tiles=new List<UIElement>();
         string[] order=["clock","calendar","dayprogress","yearprogress","agenda","week","date","steps","analog","vertical","media","battery","planner","forecast","weather","meeting","compass","volume","cpu","ram","gpu","pomodoro"];
         var generation=++galleryGeneration;
         if(liveMode)order=Array.Empty<string>();
-        var matches=(liveMode?LiveDesigns:Widgets).OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
+        var matches=(liveMode?LiveDesigns:Widgets).Where(x=>!liveMode||ArabicDesign(x.id)==arabicMode).OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
             .Where(x=>(which==0||WidgetCategory(x.id)==which)&&(x.en+" "+x.ar+" "+x.id).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)).ToArray();
         if(matches.Length==0){items.Children.Add(Hint(L("No widgets match the current filter.","لا يوجد ويدجت يطابق البحث.")));return;}
         int next=0;

@@ -34,6 +34,7 @@ internal sealed partial class DeskModel : ObservableObject
     [ObservableProperty] public partial string Warning { get; set; } = "";
     public Obj State { get; private set; } = new();
     public Arr Displays { get; private set; } = new();
+    public Obj Organizer { get; private set; } = new();
     public int Revision { get; private set; } = -1;
     public bool Arabic => State.S("lang", System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) == "ar";
     public string L(string en, string ar) => Arabic ? ar : en;
@@ -70,6 +71,7 @@ internal sealed partial class DeskModel : ObservableObject
         State = reply.O("state");
         Revision = reply.I("revision");
         Displays = reply.A("displays");
+        Organizer = reply.O("organizer");
         Active = reply.S("active", "desktop");
         Safe = reply.B("safe");
         Warning = reply.S("warning");

@@ -3,6 +3,9 @@
 #include "Envelope.hpp"
 #include "Arrangement.hpp"
 #include "WidgetAppearance.hpp"
+#include "QuickEdit.hpp"
+#include "AlignmentGuides.hpp"
+#include "WidgetDiagnostics.hpp"
 #include "../Ouzen.Desktop.Dock/Launch.hpp"
 #include <windowsx.h>
 #include <dwrite_3.h>
@@ -122,21 +125,22 @@ struct Canvas {
         return brush.Get();
     }
     void label(const wstring &s, float x, float y, float width, float height, float sz, int fg,
-               wstring family = L"Harmattan", bool start = false) {
+               wstring family = L"Harmattan", bool start = false, bool forceArabic = false) {
+        const bool rtl=ar||forceArabic;
         if (width <= 0 || height <= 0 || s.empty())
             return;
         if (!rt) {
             RECT box{int(x), int(y), int(x + width), int(y + height)};
             HFONT font = CreateFontW(-int(sz * scale), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                                     ar ? ARABIC_CHARSET : DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                     rtl ? ARABIC_CHARSET : DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                                      CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, family.c_str());
             auto prior = SelectObject(dc, font);
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, bgr(fg));
-            UINT align = start ? (ar ? DT_RIGHT : DT_LEFT) : DT_CENTER;
+            UINT align = start ? (rtl ? DT_RIGHT : DT_LEFT) : DT_CENTER;
             bool single = s.find(L'\n') == wstring::npos;
             DrawTextW(dc, s.c_str(), -1, &box,
-                      DT_NOPREFIX | DT_END_ELLIPSIS | align | (ar ? DT_RTLREADING : 0) |
+                      DT_NOPREFIX | DT_END_ELLIPSIS | align | (rtl ? DT_RTLREADING : 0) |
                           (single ? DT_SINGLELINE | DT_VCENTER : DT_WORDBREAK));
             SelectObject(dc, prior);
             DeleteObject(font);
@@ -146,11 +150,14 @@ struct Canvas {
         if(family==L"Harmattan" && !harmattan)family=L"Segoe UI";
         if (FAILED(fonts->CreateTextFormat(family.c_str(), family==L"Harmattan"?harmattan.Get():nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * scale,
-                                           ar ? L"ar-EG" : L"en-US", &f)))
-            return;
+                                           rtl ? L"ar-EG" : L"en-US", &f))) {
+            auto backup=harmattan?L"Harmattan":L"Segoe UI";
+            if(FAILED(fonts->CreateTextFormat(backup,harmattan?harmattan.Get():nullptr,DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,sz*scale,rtl?L"ar-EG":L"en-US",&f)))return;
+        }
         f->SetTextAlignment(start ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
         f->SetParagraphAlignment(start ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        if (ar && start)
+        if ((rtl && start)||forceArabic)
             f->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
         if (start)
             f->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, sz * scale * 1.4f, sz * scale * 1.08f);
@@ -222,6 +229,9 @@ inline bool restoreReplacement() {
     requestRefresh();
     return true;
 }
+struct Panel;
+inline vector<widget_snap::Rect> neighborsFor(const Panel& moving,const Display& mon);
+inline vector<widget_render_stats::Target> diagnosticTargets();
 struct Panel {
     string kind, id, type;
     int index;
@@ -235,7 +245,7 @@ struct Panel {
     POINT origin{};
     int x = 0, y = 0, w = 0, h = 0, unit = 0, icon = 36, hover = -1, page = 0, slots = 1;
     uint64_t due = 0, hideAt = 0;
-    float scale = 1;
+    float scale = 1, dragScale = 1;
     Links links;
     std::unique_ptr<Canvas> canvas;
     std::optional<widget_grid::Point> gridPosition;
@@ -257,8 +267,10 @@ struct Panel {
         : kind(name), id(str(v, "id")), type(str(v, "type")), index(i), item(v), dock(name == "docks"),
           group(name == "groups") {}
     ~Panel() {
-        if (window)
+        if (window) {
+            guides::hide(window);
             DestroyWindow(window);
+        }
     }
     J *source() {
         if (index < 0 || !state.contains(kind) || index >= (int)state[kind].size())
@@ -344,6 +356,7 @@ struct Panel {
     void paint(bool preview=false) {
         if ((!window&&!preview) || w <= 0 || h <= 0 || hidden)
             return;
+        widget_diagnostics::PaintSample measured(!preview&&!dock&&!group&&index>=0,id);
         if (!canvas || canvas->w != w || canvas->h != h)
             canvas = std::make_unique<Canvas>(w, h, scale);
         auto &c = *canvas;
@@ -607,7 +620,11 @@ struct Panel {
             AppendMenuW(menu, MF_STRING, 5, tr(L"Collapse / expand", L"طي أو توسيع"));
         if (type == "pomodoro" || type == "stopwatch" || type=="focus")
             AppendMenuW(menu, MF_STRING, 6, tr(L"Reset timer", L"تصفير المؤقت"));
-        if(!dock&&!group&&index>=0)AppendMenuW(menu,MF_STRING,9,tr(L"Light / dark card",L"تبديل البطاقة بين الفاتح والداكن"));
+        if(!dock&&!group&&index>=0){
+            AppendMenuW(menu,MF_STRING,10,tr(L"Customize this widget…",L"تخصيص هذا الويدجت…"));
+            AppendMenuW(menu,MF_STRING,11,tr(L"Compare widget render costs (10 s)",L"مقارنة تكلفة رسم الويدجت (١٠ ثوانٍ)"));
+            AppendMenuW(menu,MF_STRING,9,tr(L"Light / dark card",L"تبديل البطاقة بين الفاتح والداكن"));
+        }
         if (index >= 0 && !dock)
             AppendMenuW(menu, MF_STRING | (flag(item, "locked") ? MF_CHECKED : 0), 7,
                         tr(L"Lock position", L"تثبيت الموقع"));
@@ -615,7 +632,7 @@ struct Panel {
         POINT p;
         GetCursorPos(&p);
         SetForegroundWindow(host);
-        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, host, nullptr);
+        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | (ar ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, host, nullptr);
         DestroyMenu(menu);
         if (cmd == 1 && hitIndex >= 0)
             links[hitIndex]->open();
@@ -634,10 +651,18 @@ struct Panel {
         }
         if (cmd == 7)
             item["locked"] = !flag(item, "locked");
+        if(cmd==10) quickedit::open(item,window);
+        if(cmd==11) widget_diagnostics::open(diagnosticTargets());
         if(cmd==9){
-            item["night"]=!flag(item,"night",true);
-            if(!item.contains("face"))item["face"]="studio";
-            item.erase("bg");item.erase("fg");persist();paint();
+            auto match=widget_edit::find(state,id,type);
+            if(match){
+                const auto prior=state["widgets"][*match];
+                const bool dark=widget_appearance::dark(str(prior,"widgetTheme"),flag(prior,"night",true),widgetSystemDark);
+                if(widget_edit::merge(state,id,type,J{{"widgetTheme",dark?"light":"dark"}},prior)){
+                    try{saveState();}catch(...){state["widgets"][*match]=prior;throw;}
+                    requestRefresh();
+                }
+            }
         }
         if (cmd == 8)
             launchUI(dock ? L"--full dock" : group ? L"--full groups" : L"--full widgets");
@@ -658,13 +683,14 @@ struct Panel {
             moved = false;
             resize = !folded && a > w - px(19) && b > h - px(19);
             box = {x, y, w, h};
+            dragScale = scale;
             SetCapture(window);
             return 0;
         }
         if(msg==WM_MOUSEWHEEL && (type=="waves"||type=="player")){
             J v={{"type","volume"}};press(v,GET_WHEEL_DELTA_WPARAM(wp)>0?2:0,0);return 0;
         }
-        if(msg==WM_MOUSEWHEEL && (type=="calendar"||type=="week"||type=="planner")){
+        if(msg==WM_MOUSEWHEEL && (type=="calendar"||type=="week"||type=="planner"||type=="arabic_month")){
             shift=std::clamp(shift+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),-1200,1200);
             paint();return 0;
         }
@@ -685,13 +711,42 @@ struct Panel {
                 moved = true;
                 int grid = flag(item, "snap", true) ? px(8) : 1;
                 if (resize) {
+                    guides::hide(window);
                     w = std::clamp(snap(box.right + dx, grid), px(96), std::min(4096, px(1600)));
                     h = std::clamp(snap(box.bottom + dy, grid), px(56), std::min(4096, px(1600)));
                     paint();
-                } else {
+                } else if (group) {
                     x = snap(box.left + dx, grid);
                     y = snap(box.top + dy, grid);
                     SetWindowPos(window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                } else {
+                    // Work in physical pixels on the monitor containing the
+                    // pointer. Repaint only when crossing a DPI/size boundary.
+                    auto mon=screen(str(item,"screen"));
+                    for(const auto& candidate:displays)if(PtInRect(&candidate.bounds,p)){mon=candidate;break;}
+                    const auto area=mon.work;
+                    if(area.right<=area.left || area.bottom<=area.top)return 0;
+                    float nextScale=std::max(48,mon.dpi)/96.f;
+                    int nextW=std::clamp(int(std::round(box.right/dragScale*nextScale)),1,std::min(4096,int(area.right-area.left)));
+                    int nextH=std::clamp(int(std::round(box.bottom/dragScale*nextScale)),1,std::min(4096,int(area.bottom-area.top)));
+                    bool repaint=nextW!=w || nextH!=h || nextScale!=scale;
+                    w=nextW;h=nextH;scale=nextScale;
+                    int rawX=box.left+dx,rawY=box.top+dy;
+                    const bool bypass=(GetKeyState(VK_MENU)&0x8000)!=0;
+                    int step=!bypass&&flag(item,"snap",true)?std::max(1,px(8)):1;
+                    int gridX=area.left+snap(rawX-area.left,step),gridY=area.top+snap(rawY-area.top,step);
+                    widget_snap::Rect work{int(area.left),int(area.top),int(area.right),int(area.bottom)};
+                    if(!bypass&&flag(item,"smartSnap",true)){
+                        auto proposed=widget_snap::align(rawX,rawY,gridX,gridY,w,h,work,neighborsFor(*this,mon),
+                            widget_snap::proximity(mon.dpi),std::max(0,px(num(item,"gridGap",12,0,64))));
+                        x=proposed.x;y=proposed.y;guides::show(window,proposed,mon);
+                    }else{
+                        guides::hide(window);
+                        x=widget_snap::clampOrigin(gridX,work.left,work.right,w);
+                        y=widget_snap::clampOrigin(gridY,work.top,work.bottom,h);
+                    }
+                    SetWindowPos(window,nullptr,x,y,w,h,(repaint?0:SWP_NOSIZE)|SWP_NOZORDER|SWP_NOACTIVATE);
+                    if(repaint){canvas.reset();paint();}
                 }
             } else if (group || dock) {
                 int i = hit(a, b);
@@ -715,12 +770,17 @@ struct Panel {
             paint();
             return 0;
         }
-        if (msg == WM_CAPTURECHANGED) {
-            drag = false;
+        if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
+            const bool restore=drag&&moved&&!dock&&!group;
+            drag=false;
+            guides::hide(window);
+            if(msg==WM_CANCELMODE&&GetCapture()==window)ReleaseCapture();
+            if(restore){place();paint();}
             return 0;
         }
         if (msg == WM_LBUTTONUP && drag) {
             drag = false;
+            guides::hide(window);
             ReleaseCapture();
             if (moved) {
                 auto d = screen(str(item, "screen"));
@@ -730,14 +790,28 @@ struct Panel {
                 if (!autoArrange() || !resize) {
                     if (autoArrange()) { item["autoGrid"] = false; gridPosition.reset(); }
                     item["screen"] = d.id;
-                    item["x"] = int((x - d.work.left) * 96 / d.dpi);
-                    item["y"] = int((y - d.work.top) * 96 / d.dpi);
+                    item["x"] = int(std::lround((x - d.work.left) * 96.0 / d.dpi));
+                    item["y"] = int(std::lround((y - d.work.top) * 96.0 / d.dpi));
                 }
-                item["width"] = int(w / scale);
-                if (!folded)
-                    item["height"] = int(h / scale);
-                persist();
-                if (!dock && !group) requestRefresh();
+                if(resize||group){
+                    item["width"] = int(std::lround(w / scale));
+                    if (!folded) item["height"] = int(std::lround(h / scale));
+                }
+                if(!dock&&!group){
+                    // Preserve concurrent main or quick-editor edits.
+                    auto match=widget_edit::find(state,id,type);
+                    if(match && !flag(state["widgets"][*match],"locked")){
+                        auto& current=state["widgets"][*match];
+                        const auto old=current;
+                        if(resize){
+                            current["width"]=item["width"];if(item.contains("height"))current["height"]=item["height"];
+                        }else for(auto key:{"screen","x","y","autoGrid"})
+                            if(item.contains(key)) current[key]=item[key];
+                        try{saveState();}catch(...){current=old;throw;}
+                        applied=J();
+                    }
+                    requestRefresh();
+                }else persist();
                 place();
                 paint();
             } else if (replaces) {
@@ -810,6 +884,7 @@ struct Panel {
             return 0;
         }
         if (msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE) {
+            if(msg==WM_DPICHANGED&&drag&&!dock&&!group)return 0;
             SetTimer(host, 3, 700, nullptr);
             return 0;
         }
@@ -817,6 +892,25 @@ struct Panel {
     }
 };
 inline vector<std::unique_ptr<Panel>> all;
+inline vector<widget_snap::Rect> neighborsFor(const Panel& moving,const Display& mon){
+    vector<widget_snap::Rect> result;
+    for(const auto& p:all){
+        if(p.get()==&moving || p->dock || p->group || p->hidden || !p->window || !IsWindowVisible(p->window))continue;
+        if(screen(str(p->item,"screen")).id!=mon.id)continue;
+        if(p->w<=0||p->h<=0)continue;
+        result.push_back({p->x,p->y,p->x+p->w,p->y+p->h});
+    }
+    return result;
+}
+inline vector<widget_render_stats::Target> diagnosticTargets(){
+    vector<widget_render_stats::Target> result;
+    for(const auto& p:all){
+        if(p->dock||p->group||p->hidden||p->index<0||!p->window||!IsWindowVisible(p->window))continue;
+        result.push_back({p->id,str(p->item,"name",p->type),p->type,p->x,p->y});
+        if(result.size()>widget_render_stats::Sample::maxWidgets)break;
+    }
+    return result;
+}
 inline int menuDepth = 0;
 inline int gridParked = 0;
 inline void refreshWidgetTheme() {
@@ -891,7 +985,7 @@ inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 inline void rebuild(bool force) {
     J sig = J::array({get(state, "widgets"), get(state, "docks"), get(state, "groups"), str(state, "accent"),
-                      policy.profile, policy.base, policy.hideDock, policy.hideWidgets, ar, safe});
+                      policy.profile, policy.base, policy.hideDock, policy.hideWidgets, ar, safe, organizer::active()});
     if (!force && sig == applied)
         return;
     if (menuDepth) {
@@ -925,10 +1019,10 @@ inline void rebuild(bool force) {
             logError(e.what());
         }
     };
-    if (!safe)
+    if (!safe && !workspace::clean)
         for (string k : {"groups", "widgets", "docks"}) {
             if ((k == "docks" && policy.hideDock) || (k == "widgets" && policy.hideWidgets) ||
-                (k == "groups" && (policy.base == "gaming" || policy.base == "minimal")))
+                (k == "groups" && (organizer::active() || policy.base == "gaming" || policy.base == "minimal")))
                 continue;
             int i = -1;
             for (auto &v : get(state, k)) {
@@ -991,6 +1085,9 @@ inline void tick(bool dockOnly = false) {
             }
 }
 inline void clear() {
+    widget_diagnostics::close();
+    guides::close();
+    quickedit::close();
     KillTimer(host,86); output.reset();
     startPanel::destroy();taskbar::restore();
     all.clear();

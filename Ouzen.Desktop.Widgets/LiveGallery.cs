@@ -22,12 +22,23 @@ internal sealed partial class MainWindow
         ("glassfocus","Glass focus","تركيز زجاجي","\uE916"),
         ("matrixclock","Dot matrix clock","ساعة المصفوفة","\uE823"),
         ("zenplayer","Zen audio","صوت زِن","\uE8D6"),
-        ("terminaltrace","Terminal telemetry","لوحة المؤشرات التقنية","\uE9D9")];
+        ("terminaltrace","Terminal telemetry","لوحة المؤشرات التقنية","\uE9D9"),
+        ("arabic_weekday","Arabic weekday & time","اليوم العربي والساعة","\uE823"),
+        ("arabic_clock","Arabic numeral clock","ساعة الأرقام العربية","\uE823"),
+        ("arabic_date","Arabic date","تاريخ عربي","\uE787"),
+        ("arabic_dualdate","Arabic dual calendar","تاريخ ميلادي وهجري حسابي","\uE787"),
+        ("arabic_month","Arabic month calendar","تقويم الشهر العربي","\uE8BF")];
+    static bool ArabicDesign(string id)=>id is "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month";
+    static bool ArabicClockDesign(string id)=>id is "arabic_weekday" or "arabic_clock";
     static bool WideLiveDesign(string id)=>id is "flip" or "trace" or "player" or "solar" or "stream" or
-        "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace";
+        "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace" or "arabic_weekday" or "arabic_clock" or "arabic_dualdate";
     static bool LiveDesign(string id)=>LiveDesigns.Any(d=>d.id==id);
-    bool liveMode;
+    bool liveMode, arabicMode;
     string Gesture(string id)=>id switch{
+        "arabic_weekday" or "arabic_clock"=>L("Click to switch 12/24-hour time. Choose numerals, typography and seconds in settings.","انقر لتبديل نظام 12/24 ساعة. اختر الأرقام والخط والثواني من الإعدادات."),
+        "arabic_month"=>L("Scroll to browse the Gregorian months; click center to return to today.","مرّر لتصفح الشهور الميلادية وانقر في الوسط للعودة إلى اليوم."),
+        "arabic_dualdate"=>L("Gregorian date and calculated civil Hijri date; Hijri can differ from local observation.","التاريخ الميلادي والهجري الحسابي؛ قد يختلف الهجري عن الرؤية المحلية."),
+        "arabic_date"=>L("Local date with Arabic typography.","التاريخ المحلي بالخط العربي."),
         "instrument"=>L("Click to cycle CPU, RAM, and GPU. A dash means a reading is unavailable.","انقر للتبديل بين المعالج والذاكرة والرسوميات. الشرطة تعني عدم توفّر القياس."),
         "metro" or "matrixclock"=>L("Click to switch local time between 12 and 24 hours.","انقر للتبديل بين عرض الوقت المحلي بنظام 12 أو 24 ساعة."),
         "bento"=>L("Click to switch between battery percentage and remaining time when reported by Windows.","انقر للتبديل بين نسبة البطارية والمدة المتبقية إذا أتاحها ويندوز."),

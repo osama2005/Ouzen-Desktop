@@ -6,9 +6,13 @@ namespace Ouzen;
 internal sealed partial class MainWindow
 {
     readonly record struct WorkspacePalette(string Background,string Rail,string Surface,string Elevated,string Border,string Text,string Muted,string Accent);
-    WorkspacePalette Palette => (S.S("workspacePalette","garnet"), light) switch
+    const string DefaultWorkspacePalette = "graphite";
+    string PaletteId => AppearanceStyle.S("workspacePalette",DefaultWorkspacePalette);
+    WorkspacePalette Palette => (PaletteId, light) switch
     {
         ("theme",_) => PaletteFromTheme(),
+        ("graphite",true) => new("#E4E4DC","#353735","#F4F4EE","#EBEBE5","#C2C4B8","#232622","#53584E","#526100"),
+        ("graphite",false) => new("#1B1D1B","#30332F","#262A25","#343932","#4B5346","#F5F7EC","#BBC5AF","#E9FF53"),
         ("garnet",true) => new("#F8ECEE","#35151D","#FFF9FA","#F3DFE5","#DEC1CC","#35222C","#624552","#A33359"),
         ("garnet",false) => new("#32141D","#211116","#4A232D","#5C2E3C","#774655","#FFF1F5","#E0B7C3","#FFAD9D"),
         ("cocoa",true) => new("#F5EEE6","#271B14","#FFF9F1","#EFE0D0","#D8C2AA","#38271D","#614A39","#914B24"),
@@ -55,7 +59,7 @@ internal sealed partial class MainWindow
         if(new[]{baseColor,surface,elevated}.Any(bg=>Contrast(muted,bg)<4.5))muted=text;
         return new(baseColor,rail,surface,elevated,Tint(baseColor,text,.28),text,muted,accent);
     }
-    static readonly string[] PaletteIds = ["garnet","cocoa","indigo","lagoon","clay","ink","theme"];
+    static readonly string[] PaletteIds = ["graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"];
     static readonly string[] ArabicFontIds = ["harmattan","segoe","naskh","ruqah","thuluth"];
     static readonly Lazy<HashSet<string>> FontRegistryNames=new(() =>
     {
@@ -100,7 +104,7 @@ internal sealed partial class MainWindow
     FontFamily ReadingFont(bool bold, bool heading=false)
     {
         if(!Ar)return LatinUiFont;
-        var id=S.S("arabicTypeface","harmattan");
+        var id=AppearanceStyle.S("arabicTypeface","harmattan");
         // The two decorative choices are deliberately limited to display headings.
         if(id is "ruqah" or "thuluth" && !heading)return bold?ArabicBold:ArabicRegular;
         var family=InstalledArabicFamily(id);
@@ -112,13 +116,18 @@ internal sealed partial class MainWindow
     }
     void WorkspaceStyleOptions(StackPanel panel, Obj draft)
     {
-        var names=Ar?new[]{"عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
-        var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette","garnet")),i=>draft["workspacePalette"]=PaletteIds[i]);
+        var names=Ar?new[]{"جرافيت وليموني","عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Graphite & Lime","Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
+        var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette",DefaultWorkspacePalette)),i=>
+        {
+            draft["workspacePalette"]=PaletteIds[i];
+            QueueAppearancePreview();
+        });
         var samples=Row(6);
-        foreach(var color in new[]{"#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
+        foreach(var color in new[]{"#E9FF53","#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
             samples.Children.Add(new Border{ Width=18,Height=8,CornerRadius=new(4),Background=Brush(color) });
         panel.Children.Add(samples);
         AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
+        AutomationProperties.SetAutomationId(part,"Ouzen.Appearance.Palette");
         var fonts=Ar?new[]{"حرمتان (مضمّن)","Segoe UI (النظام)","نسخ نوتو","رقعة (للعناوين)","ثلث (للعناوين)"}
             :new[]{"Harmattan (bundled)","Segoe UI (system)","Noto Naskh","Ruq’ah (headings)","Thuluth (headings)"};
         for(int i=2;i<fonts.Length;i++)
@@ -133,6 +142,7 @@ internal sealed partial class MainWindow
                 : new FontFamily(family+", "+BundledArabicBold+", Segoe UI");
         }
         var combo=Select(panel,L("Arabic typeface","الخط العربي"),fonts,Array.IndexOf(ArabicFontIds,selected));
+        AutomationProperties.SetAutomationId(combo,"Ouzen.Appearance.ArabicFont");
         var status=Hint("");
         combo.SelectionChanged+=(_,_)=>
         {
@@ -148,10 +158,17 @@ internal sealed partial class MainWindow
             status.Text=id is "ruqah" or "thuluth"
                 ?L("Applies to Arabic headings; menus and controls stay readable.","ينطبق على العناوين العربية؛ تبقى القوائم والأزرار بخط مقروء.")
                 :"";
+            QueueAppearancePreview();
         };
         Preview(selected);
         panel.Children.Add(Box(preview,10));
         panel.Children.Add(status);
-        Bool(panel,L("Interface sounds (off by default)","أصوات الواجهة (مطفأة افتراضيًا)"),draft,"uiSounds");
+        var sounds=Toggle(panel,L("Interface sounds (off by default)","أصوات الواجهة (مطفأة افتراضيًا)"),draft.B("uiSounds"),value=>
+        {
+            if(rendering)return;
+            draft["uiSounds"]=value;
+            QueueAppearancePreview();
+        });
+        AutomationProperties.SetAutomationId(sounds,"Ouzen.Appearance.Sounds");
     }
 }

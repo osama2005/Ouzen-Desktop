@@ -1,7 +1,9 @@
 #include "../Ouzen.Desktop.IPC/Server.hpp"
 #include "../Ouzen.Desktop.Wallpapers/Desktop.hpp"
+#include "../Ouzen.Desktop.Organizer/PecoOrganizer.hpp"
 #include "../Ouzen.Desktop.Organizer/Shell.hpp"
 #include "../Ouzen.Desktop.Organizer/Shortcut.hpp"
+#include "../Ouzen.Desktop.Profiles/WorkspaceRuntime.hpp"
 #include "../Ouzen.Desktop.Widgets/Surface.hpp"
 #include "TrayStyle.hpp"
 #include "../Ouzen.Desktop.Updater/GitHub.hpp"
@@ -12,6 +14,8 @@ UINT explorerMessage = 0;
 uint64_t wakeUntil = 0;
 bool modal = false;
 int heartbeat = 0;
+bool trayInstalled = false;
+constexpr UINT_PTR TrayRetryTimer = 87;
 void installTray() {
     tray.hWnd = host;
     tray.uID = 1;
@@ -19,8 +23,12 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.5.0");
-    Shell_NotifyIconW(NIM_ADD, &tray);
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.6.0");
+    trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
+    if (trayInstalled)
+        KillTimer(host, TrayRetryTimer);
+    else
+        SetTimer(host, TrayRetryTimer, 5000, nullptr);
 }
 inline bool measuring() {
     return want("cpu") || want("ram") || want("battery") || want("gpu") || want("network") || want("disk") ||
@@ -58,11 +66,13 @@ inline void refresh(bool force) {
     if (!ctx.resumed)
         wakeUntil = 0;
     auto before = policy;
-    policy = compute(state, ctx, safe);
+    if(safe && organizer::active())organizer::requestStop();
+    policy = workspace::policyFor();
     if (force || before.hideIcons != policy.hideIcons)
         shell::appearance(false);
     walls::apply(force);
     panels::rebuild(force);
+    workspace::syncKeys();
     updateTimers();
     updates::schedule();
     if(!updates::enabled() && !updates::manual)updates::stop();
@@ -73,7 +83,7 @@ void heartbeatTick() {
     ctx.resumed = ticks() < wakeUntil;
     if (!ctx.resumed)
         wakeUntil = 0;
-    policy = compute(state, ctx, safe);
+    policy = workspace::policyFor();
     if (was.profile != policy.profile || was.pause != policy.pause || was.hideWidgets != policy.hideWidgets ||
         was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons)
         refresh();
@@ -113,17 +123,51 @@ void commit(J changed) {
 }
 J response(const J &msg) {
     string cmd = str(msg, "cmd");
+    if(cmd=="workspaceStatus") return workspace::status();
+    if(cmd=="workspaceRetryKeys"){
+        workspace::syncKeys(true);
+        return workspace::status();
+    }
+    if(cmd=="workspaceClean"){
+        const auto next=flag(msg,"value");
+        if(workspace::clean!=next){
+            workspace::clean=next;
+            refresh(true);
+            ++revision; // UI reads fresh state, but nothing is written to disk.
+        }
+        return workspace::status();
+    }
     if (cmd == "release") {
         if(flag(msg,"check"))updates::start(true);
         return updates::status();
     }
     if (cmd == "exit")
         return J{{"ok", true}};
+    if (cmd == "trayStatus")
+        return J{{"available", trayInstalled}};
+    if(cmd=="organizerStart"){
+        if(safe)throw std::runtime_error("Leave safe mode before enabling organization");
+        organizer::ensureStartable();
+        // Restore only icons previously managed by Ouzen, before handing control to PecoFence.
+        shell::icons(false,0);
+        organizer::start();
+        refresh(true);
+    }else if(cmd=="organizerStop"){
+        organizer::requestStop();
+    }
     if (cmd == "shortcut") {
         shell::shortcut(msg);
         return J{{"ok", true}};
     }
     if (cmd == "livePreview")return panels::thumbnail(msg);
+    if(cmd=="widgetDiagnostics"){
+        auto targets=panels::diagnosticTargets();
+        if(targets.empty() || safe || closing)
+            throw std::runtime_error(ar?"أظهر ويدجت واحداً على الأقل على سطح المكتب قبل القياس.":"Show at least one widget on the desktop before measuring.");
+        if(!panels::widget_diagnostics::open(targets))
+            throw std::runtime_error(ar?"تعذّر فتح قياس الويدجت.":"Could not open the widget sample.");
+        return J{{"ok",true}};
+    }
     if (cmd == "status")
         return J{{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
     if (cmd == "idle") {
@@ -148,12 +192,14 @@ J response(const J &msg) {
         if (cmd == "save")
             commit(get(msg, "state"));
         if (cmd == "reset") {
+            organizer::requestStop();
             safe = false;
             commit(initial());
             walls::restore();
             shell::appearance(true);
         }
         if (cmd == "restore") {
+            organizer::requestStop();
             auto s = state;
             s["walls"] = J::object();
             s["interval"] = 0;
@@ -161,6 +207,7 @@ J response(const J &msg) {
             s["cursor"] = "";
             s["iconSize"] = 0;
             s["hideIcons"] = false;
+            s["organizerStartup"] = false;
             s["automatic"] = false;
             s["profile"] = "desktop";
             commit(s);
@@ -176,11 +223,13 @@ J response(const J &msg) {
     } else if (cmd == "snapshot")
         return J{{"positions", shell::layout()}};
     else if (cmd == "arrange") {
+        if(organizer::active())throw std::runtime_error("Stop the organizer before restoring a legacy icon layout.");
         auto &layout = get(msg, "positions");
         if (!layout.is_object())
             throw std::runtime_error("Layout");
         shell::layout(&layout);
     } else if (cmd == "undoLayout") {
+        if(organizer::active())throw std::runtime_error("Stop the organizer before restoring a legacy icon layout.");
         J v = readJson(local / L"layout-undo.json");
         if (!v.is_object())
             throw std::runtime_error("No layout backup");
@@ -189,13 +238,15 @@ J response(const J &msg) {
         lastError.clear();
         walls::monitors();
         refresh(true);
-    } else if (cmd != "get")
+    } else if (cmd != "get" && cmd!="organizerStart" && cmd!="organizerStop")
         throw std::runtime_error("Unknown command");
     return J{{"revision", revision},
              {"state", state},
              {"safe", safe},
              {"active", policy.profile},
              {"displays", walls::monitorList()},
+             {"trayAvailable", trayInstalled},
+             {"organizer", organizer::status()},
              {"warning", lastError}};
 }
 void menu() {
@@ -232,6 +283,7 @@ void menu() {
     add(9, L"Safe mode", L"الوضع الآمن", safe);
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     add(10, L"Settings", L"الإعدادات");
+    add(12, L"Temporary clean desktop", L"سطح مكتب نظيف مؤقتاً", workspace::clean);
     add(11, L"Exit and restore", L"خروج واستعادة");
     trayStyle::prepare(m,profiles,host,str(state,"appearance")=="light");
     POINT p{};
@@ -263,6 +315,11 @@ void menu() {
          MessageBoxW(host, tr(L"Exit Ouzen and restore Windows settings?", L"الخروج واستعادة إعدادات ويندوز؟"),
                      L"Ouzen Desktop", MB_YESNO | MB_ICONQUESTION) == IDYES))
         PostMessageW(host, WM_CLOSE, 0, 0);
+    if(id==12){
+        workspace::clean=!workspace::clean;
+        refresh(true);
+        ++revision;
+    }
     if (id >= 100 && id - 100 < (int)names.size()) {
         auto s = state;
         s["profile"] = names[id - 100];
@@ -274,8 +331,10 @@ inline void shutdownApp() {
     if (closing)
         return;
     closing = true;
+    workspace::unregisterKeys();
     updates::stop();
     ipc::finish();
+    organizer::stopForExit();
     panels::clear();
     try {
         walls::restore();
@@ -287,7 +346,9 @@ inline void shutdownApp() {
     walls::desktop.Reset();
     if (walls::gdip)
         Gdiplus::GdiplusShutdown(walls::gdip);
+    KillTimer(host, TrayRetryTimer);
     Shell_NotifyIconW(NIM_DELETE, &tray);
+    trayInstalled = false;
     WTSUnRegisterSessionNotification(host);
     DeleteFileW((local / L"running.lock").c_str());
     // Ask only this installation's UI to close when exiting via the tray.
@@ -316,6 +377,7 @@ inline void shutdownApp() {
 LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     try {
         if (explorerMessage && msg == explorerMessage) {
+            trayInstalled = false;
             installTray();
             SetTimer(hwnd, 3, 1100, nullptr);
             return 0;
@@ -343,10 +405,24 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case CmdMsg:
             ipc::dispatch(response);
             return 0;
+        case WM_HOTKEY:
+            if(workspace::registered && !ctx.locked && !safe &&
+                (wp==workspace::PrevHotkey || wp==workspace::NextHotkey)){
+                auto next=state;
+                next["profile"]=workspace::adjacentProfile(state,policy.profile,wp==workspace::NextHotkey);
+                next["automatic"]=false;
+                commit(next);
+            }
+            return 0;
         case ReloadMsg:
             refresh();
             return 0;
         case WM_TIMER:
+            if (wp == TrayRetryTimer) {
+                installTray();
+                return 0;
+            }
+            if(wp==organizer::PollTimer && organizer::poll())refresh(true);
             if(wp==86)panels::animate();
             if(wp==71){KillTimer(host,71);updates::start(false);}
             if(wp==72)updates::finish(tray);
@@ -449,15 +525,25 @@ int run(PWSTR args) {
     WTSRegisterSessionNotification(host, NOTIFY_FOR_THIS_SESSION);
     installTray();
     walls::monitors();
+    if(!safe&&flag(state,"organizerStartup")){
+        try{
+            organizer::ensureStartable();
+            shell::icons(false,0);
+            organizer::start(false);
+        }catch(const std::exception& e){logError(e.what());}
+    }
     if (!safe && flag(state, "changeStartup") && wcsstr(args, L"--startup"))
         walls::advance();
     refresh(true);
     updates::init();
     ipc::start();
-    if (!wcsstr(args, L"--background") && (!wcsstr(args, L"--startup") || !flag(state, "minimized", true)))
+    // No hidden login engine without a usable notification icon. Retry
+    // registration while Explorer starts, and expose the interface meanwhile.
+    if (!wcsstr(args, L"--background") && (!wcsstr(args, L"--startup") || !flag(state, "minimized", true) || !trayInstalled))
         launchUI();
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (panels::quickedit::dispatch(msg)||panels::widget_diagnostics::dispatch(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

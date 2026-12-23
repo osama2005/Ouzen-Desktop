@@ -205,6 +205,10 @@ internal sealed partial class MainWindow
             more.Add(Box(card));
         }
         items.Children.Add(Across(more,WidthAvailable>640?3:1,14));
+        var widgetCosts=Section(L("Widget rendering","رسم الويدجت"),
+            L("Measure actual render time for visible widgets for 10 seconds. Shared engine costs, CPU and RAM are not attributed to individual widgets.", "قياس زمن الرسم الفعلي للويدجت الظاهرة لمدة ١٠ ثوانٍ. لا يُنسب استهلاك المحرك المشترك أو CPU أو RAM لكل ويدجت."));
+        ButtonFull(widgetCosts,L("Compare widget render costs","مقارنة تكلفة رسم الويدجت"),
+            async ()=>{await Pipe.Ask(new Obj{{"cmd","widgetDiagnostics"}});},true,"\uE9D9");
         var pHistory=Stack(0);
         Toggle(pHistory,L("Save readings locally for seven days while the window is open","حفظ القراءات محليًا لسبعة أيام أثناء فتح النافذة"),S.B("history"),v=>Run(async()=>{S["history"]=v;await Save();}));
         items.Children.Add(Box(pHistory,12));

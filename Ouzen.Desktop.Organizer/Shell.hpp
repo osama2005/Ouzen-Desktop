@@ -114,7 +114,8 @@ inline void cursor(const string &path) {
 }
 inline void appearance(bool reset) {
     try {
-        icons(!reset && !safe && policy.hideIcons, reset || safe ? 0 : num(state, "iconSize", 0, 0, 256));
+        if(!organizer::active()&&!organizer::conflict())
+            icons(!reset && !safe && policy.hideIcons, reset || safe ? 0 : num(state, "iconSize", 0, 0, 256));
     } catch (std::exception &e) {
         logError(e.what());
     }

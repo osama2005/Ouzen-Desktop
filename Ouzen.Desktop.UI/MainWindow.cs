@@ -39,7 +39,7 @@ internal sealed partial class MainWindow : Window
     const double AutoSidebarWidth = 1040;
     static bool SidebarCollapsed(double width, bool compact, bool allowNarrowExpansion)
         => compact || (width < AutoSidebarWidth && !allowNarrowExpansion);
-    bool SidebarCollapsed(double width) => SidebarCollapsed(width,S.B("compact"),S.B("expandSidebarOnNarrow"));
+    bool SidebarCollapsed(double width) => SidebarCollapsed(width,AppearanceStyle.B("compact"),AppearanceStyle.B("expandSidebarOnNarrow"));
     readonly Stack<string> backStack = new();
     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     int bucket = -1;
@@ -128,10 +128,12 @@ internal sealed partial class MainWindow : Window
         catch (Exception ex) { Program.Log("Window sizing " + ex.Message); }
         try
         {
-            ExtendsContentIntoTitleBar = true;
-            SetTitleBar(Find<Grid>("DragArea"));
+            // Let Windows own the entire non-client title bar. This keeps caption
+            // commands, snapping, system menu, keyboard accessibility and per-DPI
+            // dragging native; the workspace toolbar is now ordinary client content.
+            ExtendsContentIntoTitleBar = false;
         }
-        catch (Exception e) { Program.Log("Title drag area " + e.Message); }
+        catch (Exception e) { Program.Log("Native title bar " + e.Message); }
         vm.Redraw += () => { delay.Stop(); search.Text = ""; tab = ""; widgetEditor=false; wallDetail=false; selectedId = ""; undo.Clear(); redo.Clear(); scroll.ChangeView(null, 0, null, true); Draw(); };
         search.TextChanged += (_, _) => { if (ready && !rendering) { delay.Stop(); delay.Start(); } };
         delay.Tick += (_, _) =>
@@ -176,11 +178,33 @@ internal sealed partial class MainWindow : Window
         Closed += (_, _) => { closed = true; polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); vm.DisposeLibrary(); };
         AppWindow.Closing += (_, e) =>
         {
-            if (ready && !willExit && !S.B("tray", true) && File.Exists(Path.Combine(Library.Root, "running.lock")))
+            // The native tray's Exit removes running.lock before asking this
+            // installation's interface to close. Never turn that into a second Exit.
+            if (!ready || willExit || !File.Exists(Path.Combine(Library.Root, "running.lock")))
+                return;
+            e.Cancel = true;
+            if (busy || modal)
             {
-                e.Cancel = true;
-                Run(async () => { if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen and restore Windows settings?", "الخروج واستعادة إعدادات ويندوز؟"))) await ExitAll(); });
+                if (!modal) Warn(L("Wait for the current action to finish, then close the window.", "انتظر اكتمال العملية الحالية ثم أغلق النافذة."));
+                return;
             }
+            Run(async () =>
+            {
+                if (!S.B("tray", true))
+                {
+                    if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen and restore Windows settings?", "الخروج واستعادة إعدادات ويندوز؟")))
+                        await ExitAll();
+                    return;
+                }
+                bool icon = false;
+                try { icon = (await Pipe.Ask(new() { { "cmd", "trayStatus" } })).B("available"); }
+                catch (Exception ex) { Program.Log("Tray availability " + ex.Message); }
+                if (!icon && !await Confirm(L("The notification icon is unavailable. Close the interface anyway? You can reopen Ouzen from the Start menu or shortcut.", "أيقونة أوزن بجوار الساعة غير متاحة. هل تريد إغلاق الواجهة رغم ذلك؟ يمكنك إعادة فتح أوزن من قائمة ابدأ أو الاختصار.")))
+                    return;
+                // Close only WinUI; the native engine, widgets, and organizer survive.
+                willExit = true;
+                Close();
+            });
         };
         RegisterShortcuts();
         root.Loaded += Start;
@@ -211,7 +235,8 @@ internal sealed partial class MainWindow : Window
                 return;
             Program.Log("Library ready, " + vm.Walls.Count + " entries");
             _ = ReleaseNotice(false);
-            if (CheckLibrary) await CheckLibraryAsync();
+            if (CheckLibrary && Environment.GetEnvironmentVariable("OUZEN_CHECK_WORKSPACE")=="1") await CheckWorkspaceAsync();
+            else if (CheckLibrary) await CheckLibraryAsync();
             if (db.Recovery != null)
                 Warn(L("An unreadable library was backed up under Recovery. Your original media is unchanged.", "حُفظت نسخة من المكتبة التالفة في مجلد Recovery. ملفاتك الأصلية لم تتغيّر."));
             if (S.B("autoUpdates") && S.S("feed").Length > 0)
@@ -321,6 +346,7 @@ internal sealed partial class MainWindow : Window
         try
         {
             polling.Stop();
+            MaintainAppearanceSession();
             liveCards.Clear();
             liveDraw.Clear();
             banner.IsOpen = false;
@@ -328,9 +354,9 @@ internal sealed partial class MainWindow : Window
                 p.Children.Clear();
 
             collapsed = SidebarCollapsed(root.ActualWidth);
-            light = S.S("appearance","light") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
-            zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
-            accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
+            light = AppearanceStyle.S("appearance","light") == "light" || AppearanceStyle.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
+            zoom = Math.Clamp(AppearanceStyle.I("scale", 100), 85, 135) / 100d;
+            accent = ValidColor(AppearanceStyle.S("accent")) ? AppearanceStyle.S("accent") : "#287EFF";
             if(accent=="#287EFF")accent="#2155E8";
             var palette=Palette;
             (surface,border,muted,fg,elevated)=(palette.Surface,palette.Border,palette.Muted,palette.Text,palette.Elevated);
@@ -340,31 +366,20 @@ internal sealed partial class MainWindow : Window
             // the child can let WinUI measure an RTL image grid at its natural width.
             scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
             ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
-            heading.FlowDirection = FlowDirection.LeftToRight;
+            heading.FlowDirection = Reading;
             rail.BorderBrush=Brush("#FFFFFF",31);
             var workspace=Find<Grid>("WorkspacePanel");
-            workspace.Background=WorkspaceVeil(palette.Background,palette.Surface);
+            workspace.Background=Brush(palette.Background);
             workspace.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = Brush(palette.Background);
-            rail.Background = WorkspaceVeil(palette.Rail, "#121014");
+            root.Background = Brush(RailBase);
+            rail.Background = Brush(RailBase);
             search.FontFamily=InterfaceFont;
             if(shell.Resources["ToggleSwitchFillOn"] is SolidColorBrush onFill)onFill.Color=Colour(WorkspaceAccent);
             if(shell.Resources["ToggleSwitchStrokeOn"] is SolidColorBrush onStroke)onStroke.Color=Colour(WorkspaceAccent);
             if(shell.Resources["ToggleSwitchKnobFillOn"] is SolidColorBrush onKnob)onKnob.Color=Colour(OnFill(WorkspaceAccent));
-            try
-            {
-                if (AppWindowTitleBar.IsCustomizationSupported())
-                {
-                    var t = AppWindow.TitleBar;
-                    t.BackgroundColor = Microsoft.UI.Colors.Transparent;
-                    t.ButtonBackgroundColor = t.BackgroundColor;
-                    t.ForegroundColor = Colour(fg);
-                    t.ButtonForegroundColor = Colour(fg);
-                }
-            }
-            catch (Exception ex) { Program.Log("Title bar " + ex.Message); }
+            UpdateNativeTitleBar();
             inspector.Background = Brush(surface);
             inspector.BorderBrush = Brush(border);
             inspector.Visibility = Visibility.Collapsed;

@@ -1,0 +1,262 @@
+diff --git a/crates/app/src/app/migrate.rs b/crates/app/src/app/migrate.rs
+index 853a20f..3bcea50 100644
+--- a/crates/app/src/app/migrate.rs
++++ b/crates/app/src/app/migrate.rs
+@@ -45 +45 @@ impl App {
+-        if fetch && !missing.is_empty() {
++        if fetch && !missing.is_empty() && crate::ouzen_owner_pid().is_none() {
+diff --git a/crates/app/src/app/mod.rs b/crates/app/src/app/mod.rs
+index 5624a55..4ae0654 100644
+--- a/crates/app/src/app/mod.rs
++++ b/crates/app/src/app/mod.rs
+@@ -1439 +1439 @@ impl App {
+-        let control_class = WindowClass::register("PecoFence.Control", ClassOptions::default())?;
++        let control_class = WindowClass::register("OuzenDesktop.OrganizerEngine.Control", ClassOptions::default())?;
+@@ -2633,0 +2634,5 @@ impl App {
++                        msg::WM_CLOSE => {
++                            tray::end_menu();
++                            queue.push(Command::Quit("Ouzen organizer closed"));
++                            Some(0)
++                        }
+@@ -2651,0 +2657,12 @@ impl App {
++        if let Some(owner) = crate::ouzen_owner_pid() {
++            // The owner handle is opened and waited for on a worker. A vanished host
++            // sends the same graceful close message as the organizer's Stop action.
++            let hwnd = control.hwnd().0 as usize;
++            let watcher = std::thread::Builder::new().name("ouzen-owner-watch".into()).spawn(move || {
++                process::wait_owner_exit(owner);
++                window::post_message(HWND(hwnd as _), msg::WM_CLOSE, 0, 0);
++            });
++            if watcher.is_err() {
++                queue.push(Command::Quit("Ouzen owner watcher unavailable"));
++            }
++        }
+@@ -3709,19 +3726,2 @@ impl App {
+-        // Portable/development runs do not change login startup. Normal releases
+-        // adopt the renamed entry while keeping an existing working PecoFence copy.
+-        if !args.portable {
+-            if let Err(error) = pecofence_platform::autostart::reconcile_product(
+-                app.state.config.settings.autostart,
+-                cfg!(debug_assertions),
+-            ) {
+-                tracing::warn!(%error, "autostart reconciliation failed");
+-            }
+-        } else if !cfg!(debug_assertions) {
+-            // A portable copy registers nothing by itself: 「随 Windows 启动」 shows whether the
+-            // startup entry starts this copy (a new portable configuration says on).
+-            let on = pecofence_platform::autostart::adopt_portable_entry();
+-            if app.state.config.settings.autostart != on {
+-                app.state.config.settings.autostart = on;
+-                app.state.mark_dirty();
+-            }
+-        }
+-        app.query_store_startup();
++        // Windows startup belongs exclusively to Ouzen Desktop.
++        app.state.config.settings.autostart = false;
+diff --git a/crates/app/src/app/plugins.rs b/crates/app/src/app/plugins.rs
+index 90c48a6..bcc8965 100644
+--- a/crates/app/src/app/plugins.rs
++++ b/crates/app/src/app/plugins.rs
+@@ -933,0 +934,4 @@ impl App {
++        // User-initiated plugin browsing remains, but no automatic network check.
++        if crate::ouzen_owner_pid().is_some() {
++            return;
++        }
+diff --git a/crates/app/src/app/settings.rs b/crates/app/src/app/settings.rs
+index f86d36a..e497093 100644
+--- a/crates/app/src/app/settings.rs
++++ b/crates/app/src/app/settings.rs
+@@ -1837,0 +1838,5 @@ impl App {
++        // The containing Ouzen app owns its lifecycle and privacy policy.
++        new.autostart = false;
++        new.auto_check_updates = false;
++        new.usage_stats = false;
++        new.keep_icons_hidden = false;
+diff --git a/crates/app/src/app/updates.rs b/crates/app/src/app/updates.rs
+index b578b1c..d2c94b3 100644
+--- a/crates/app/src/app/updates.rs
++++ b/crates/app/src/app/updates.rs
+@@ -537,8 +537,2 @@ impl App {
+-        if self.instance.is_none() || !test_feed() || pecofence_platform::process::is_packaged() {
+-            return None;
+-        }
+-        let installed = std::env::current_exe()
+-            .ok()
+-            .and_then(|exe| exe.parent().map(|dir| dir.join("unins000.exe").is_file()))
+-            .unwrap_or(false);
+-        Some(if installed { "installer" } else { "zip" })
++        // Only Ouzen's updater can replace this bundled component.
++        None
+diff --git a/crates/app/src/app/usage.rs b/crates/app/src/app/usage.rs
+index 1edace9..318559f 100644
+--- a/crates/app/src/app/usage.rs
++++ b/crates/app/src/app/usage.rs
+@@ -93,0 +94,4 @@ impl App {
++        // The embedded organizer never records or submits PecoFence usage reports.
++        if crate::ouzen_owner_pid().is_some() {
++            return;
++        }
+diff --git a/crates/app/src/main.rs b/crates/app/src/main.rs
+index d0a8c35..51a296e 100644
+--- a/crates/app/src/main.rs
++++ b/crates/app/src/main.rs
+@@ -351,0 +352,8 @@ impl Drop for LogWritten {
++/// Only the parent Ouzen runtime may start this embedded copy.
++pub(crate) fn ouzen_owner_pid() -> Option<u32> {
++    let args: Vec<String> = std::env::args().collect();
++    args.iter().position(|arg| arg == "--ouzen-owner")
++        .and_then(|index| args.get(index + 1))
++        .and_then(|value| value.parse().ok())
++}
++
+@@ -352,0 +361,8 @@ fn main() -> Result<()> {
++    let Some(owner) = ouzen_owner_pid() else { return Ok(()) };
++    let Ok(exe) = std::env::current_exe() else { return Ok(()) };
++    let Some(expected) = exe.parent().and_then(|p| p.parent()).map(|p| p.join("Ouzen.Desktop.Core.exe")) else { return Ok(()) };
++    let Some(actual) = pecofence_platform::process::image_path(owner) else { return Ok(()) };
++    if !actual.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy()) {
++        return Ok(());
++    }
++
+@@ -367 +383,2 @@ fn main() -> Result<()> {
+-    let instance_name = pecofence_core::brand::var("PECOFENCE_INSTANCE").ok();
++    // The default shared mutex is deliberate: never coexist with ordinary PecoFence.
++    let instance_name: Option<String> = None;
+@@ -424,0 +442 @@ fn main() -> Result<()> {
++    args.portable = true;
+diff --git a/crates/app/src/state.rs b/crates/app/src/state.rs
+index 5ed1283..1599a2b 100644
+--- a/crates/app/src/state.rs
++++ b/crates/app/src/state.rs
+@@ -239,4 +239,5 @@ fn portable_config_dir() -> PathBuf {
+-    let exe = std::env::current_exe().unwrap_or_default();
+-    exe.parent()
+-        .map(|p| p.join("config"))
+-        .unwrap_or_else(|| PathBuf::from("config"))
++    // Always outside the installer folder, so upgrading/removing program files
++    // cannot replace organization settings, snapshots or plugins.
++    shell::local_app_data()
++        .map(|(base, _)| base.join("OuzenDesktop").join("OrganizerEngine"))
++        .unwrap_or_else(|_| PathBuf::from(NO_CONFIG_DIR))
+@@ -491 +492 @@ impl AppState {
+-        let (config, first_run, recovered_from) = match outcome {
++        let (mut config, first_run, recovered_from) = match outcome {
+@@ -499,0 +501,10 @@ impl AppState {
++        config.settings.autostart = false;
++        config.settings.auto_check_updates = false;
++        config.settings.usage_stats = false;
++        config.settings.keep_icons_hidden = false;
++        if first_run {
++            config.settings.language = match std::env::args().skip_while(|x| x != "--ouzen-language").nth(1).as_deref() {
++                Some("ar") => pecofence_core::i18n::Language::Arabic,
++                _ => pecofence_core::i18n::Language::English,
++            };
++        }
+diff --git a/crates/cli/src/client.rs b/crates/cli/src/client.rs
+index 7184c93..91fa183 100644
+--- a/crates/cli/src/client.rs
++++ b/crates/cli/src/client.rs
+@@ -276 +276 @@ mod tests {
+-            .strip_prefix(r"\\.\pipe\PecoFenceArabic.")
++            .strip_prefix(r"\\.\pipe\OuzenOrganizer.")
+diff --git a/crates/cli/src/local.rs b/crates/cli/src/local.rs
+index 29ca1df..6cbe214 100644
+--- a/crates/cli/src/local.rs
++++ b/crates/cli/src/local.rs
+@@ -86 +86 @@ pub fn default_paths(
+-    appdata: Option<&Path>,
++    _appdata: Option<&Path>,
+@@ -88 +88 @@ pub fn default_paths(
+-    legacy_config_exists: impl Fn(&Path) -> bool,
++    _legacy_config_exists: impl Fn(&Path) -> bool,
+@@ -92,5 +92,2 @@ pub fn default_paths(
+-        .unwrap_or_else(|| PathBuf::from("."));
+-    let roaming = appdata
+-        .map(Path::to_path_buf)
+-        .unwrap_or_else(|| PathBuf::from("."));
+-    let log_dir = local.join(brand::NAME);
++        .unwrap_or_else(|| PathBuf::from(r"<no configuration folder>"));
++    let log_dir = local.join(brand::DATA_DIR);
+@@ -98,7 +95 @@ pub fn default_paths(
+-    let preferred = roaming.join(brand::NAME);
+-    let legacy = roaming.join(brand::LEGACY_DATA_DIR);
+-    let config_dir = if !legacy_config_exists(&preferred) && legacy_config_exists(&legacy) {
+-        legacy
+-    } else {
+-        preferred
+-    };
++    let config_dir = local.join("OuzenDesktop").join("OrganizerEngine");
+@@ -287 +278 @@ mod tests {
+-            PathBuf::from("C:\\Users\\me\\AppData\\Roaming\\PecoFence\\config.json")
++            PathBuf::from("C:\\Users\\me\\AppData\\Local\\OuzenDesktop\\OrganizerEngine\\config.json")
+@@ -291 +282 @@ mod tests {
+-            PathBuf::from("C:\\Users\\me\\AppData\\Local\\PecoFence\\pecofence.log")
++            PathBuf::from("C:\\Users\\me\\AppData\\Local\\OuzenOrganizer\\pecofence.log")
+@@ -295 +286 @@ mod tests {
+-            PathBuf::from("C:\\Users\\me\\AppData\\Local\\PecoFence")
++            PathBuf::from("C:\\Users\\me\\AppData\\Local\\OuzenOrganizer")
+@@ -302 +293 @@ mod tests {
+-        // Legacy data folder is used only when the new one has nothing.
++        // A standalone or legacy profile is never read by the bundled CLI.
+@@ -306 +297 @@ mod tests {
+-        assert!(config.ends_with("OpenFence\\config.json"), "{config:?}");
++        assert!(config.ends_with("OrganizerEngine\\config.json"), "{config:?}");
+@@ -308 +299 @@ mod tests {
+-        assert!(config.ends_with("PecoFence\\config.json"), "{config:?}");
++        assert!(config.ends_with("OrganizerEngine\\config.json"), "{config:?}");
+diff --git a/crates/core/src/brand.rs b/crates/core/src/brand.rs
+index a3bc1a7..b57a277 100644
+--- a/crates/core/src/brand.rs
++++ b/crates/core/src/brand.rs
+@@ -8,2 +8,2 @@ pub const NAME: &str = "PecoFence";
+-pub const DATA_DIR: &str = "PecoFenceArabic";
+-pub const AUTOSTART_NAME: &str = "PecoFenceArabic";
++pub const DATA_DIR: &str = "OuzenOrganizer";
++pub const AUTOSTART_NAME: &str = "OuzenOrganizer";
+@@ -61 +61 @@ pub fn ipc_pipe_name(user_sid: &str, instance: Option<&str>) -> String {
+-        r"\\.\pipe\PecoFenceArabic.{user_sid}{}",
++        r"\\.\pipe\OuzenOrganizer.{user_sid}{}",
+@@ -130 +130 @@ mod tests {
+-            r"\\.\pipe\PecoFenceArabic.S-1-5-21-1-2-3-1001"
++            r"\\.\pipe\OuzenOrganizer.S-1-5-21-1-2-3-1001"
+@@ -135 +135 @@ mod tests {
+-            r"\\.\pipe\PecoFenceArabic.S-1-5-21-1-2-3-1001.test"
++            r"\\.\pipe\OuzenOrganizer.S-1-5-21-1-2-3-1001.test"
+diff --git a/crates/platform/src/process.rs b/crates/platform/src/process.rs
+index 32e2dfc..56d181f 100644
+--- a/crates/platform/src/process.rs
++++ b/crates/platform/src/process.rs
+@@ -65,0 +66,11 @@ pub fn attend(pid: u32) -> Option<(u32, std::time::Duration, bool, u64)> {
++/// Wait for the controlling Ouzen process. Never terminates or modifies that process.
++pub fn wait_owner_exit(pid: u32) {
++    unsafe {
++        let h = OpenProcess(SYNCHRONIZE, false, pid);
++        if !h.0.is_null() {
++            let _ = WaitForSingleObject(h, INFINITE);
++            let _ = CloseHandle(h);
++        }
++    }
++}
++
+diff --git a/crates/watchdog/src/main.rs b/crates/watchdog/src/main.rs
+index de86e66..820c9ba 100644
+--- a/crates/watchdog/src/main.rs
++++ b/crates/watchdog/src/main.rs
+@@ -32 +32 @@ fn main() {
+-    let instance = pecofence_core::brand::var("PECOFENCE_INSTANCE").ok();
++    let instance: Option<String> = None;
+@@ -42,0 +43 @@ fn main() {
++        && !args.iter().any(|arg| arg == "--ouzen-owner")
+diff --git a/ui/settings.html b/ui/settings.html
+index 9ea3c72..f99e011 100644
+--- a/ui/settings.html
++++ b/ui/settings.html
+@@ -837 +837 @@
+-      <div class="card"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
++      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
+@@ -846 +846 @@
+-        <div class="card child" id="keepIconsCard"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
++        <div class="card child" id="keepIconsCard" style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
+@@ -1185 +1185 @@
+-      <div class="card"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
++      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>

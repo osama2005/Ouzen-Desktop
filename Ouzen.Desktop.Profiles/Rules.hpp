@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "ReferenceFaces.hpp"
+#include "ArabicFaces.hpp"
 
 namespace ouzen {
 using J = nlohmann::json;
@@ -163,7 +164,7 @@ inline Policy compute(const J &s, const Context &c, bool safe) {
 // Timers are needed for changing data, user rules and time-based media only.
 inline bool liveFace(const string &type){
     static const std::set<string> types={"rings","dial","trace","stream","flip","orbit","solar","focus","water","cells","waves","player"};
-    return types.count(type)!=0 || reference_faces::kind(type) != reference_faces::Kind::none;
+    return types.count(type)!=0 || reference_faces::kind(type) != reference_faces::Kind::none || arabic_faces::kind(type)!=arabic_faces::Kind::none;
 }
 inline int animationPeriod(const Policy &p,bool reduced,bool battery,bool full,bool loud,bool audio,bool moving){
     if(p.hideWidgets||p.base=="minimal"||full||(!audio&&!moving))return 0;

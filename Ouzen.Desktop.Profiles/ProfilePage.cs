@@ -58,6 +58,7 @@ internal sealed partial class MainWindow
         var status=Section(L("Automatic switching","التبديل التلقائي"));
         Toggle(status,L("Enable automatic switching","تفعيل التبديل التلقائي"),S.B("automatic",true),v=>Run(async()=>{S["automatic"]=v;await Save();}));
         status.Children.Add(Hint(L("Choosing a profile pauses automatic rules. Larger priorities win. The first matching rule breaks a tie.","اختيار وضع يدوي يوقف القواعد. الرقم الأكبر له الأولوية، وعند التعادل تُطبّق أول قاعدة مطابقة.")));
+        WorkspaceTools();
         var q = Section(L("Automatic rules", "القواعد التلقائية"));
         string[] ids = ["game", "fullscreen", "app", "time", "battery", "ac", "low", "lock", "wake"];
         string[] names = Ar ? ["لعبة Direct3D", "ملء الشاشة", "برنامج قيد التشغيل", "وقت محدد", "على البطارية", "الشاحن موصول", "بطارية منخفضة", "قفل الجهاز", "أول دقيقة بعد الاستئناف"] : ["Direct3D game", "Full screen", "Running app", "Time range", "On battery", "Plugged in", "Low battery", "Locked", "First minute after resume"];

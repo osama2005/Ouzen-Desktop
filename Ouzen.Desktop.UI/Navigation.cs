@@ -6,7 +6,9 @@ namespace Ouzen;
 internal sealed partial class MainWindow
 {
     double RailWidth => collapsed ? 84 : Math.Clamp(Math.Round(root.ActualWidth * .188), 225, 272);
-    string RailHighlight=>S.S("workspacePalette","garnet")=="theme" ? Tint(WorkspaceAccent,"#FFFFFF",.32) : "#E488FF";
+    string RailBase => Contrast(Palette.Rail,"#FFFFFF")>=7 ? Palette.Rail : Tint(Palette.Rail,"#101311",.72);
+    string RailHighlight => PaletteId=="graphite" && accent=="#2155E8"
+        ? "#E9FF53" : Contrast(WorkspaceAccent,RailBase)>=4.5 ? WorkspaceAccent : Tint(WorkspaceAccent,"#FFFFFF",.63);
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
@@ -45,6 +47,7 @@ internal sealed partial class MainWindow
         }
         const VirtualKeyModifiers ctrl = VirtualKeyModifiers.Control;
         Bind(VirtualKey.F, ctrl, () => { search.Focus(FocusState.Keyboard); search.SelectAll(); });
+        Bind(VirtualKey.K, ctrl, () => _ = OpenQuickSearch());
         Bind(VirtualKey.Tab, ctrl, () => Cycle(1));
         Bind(VirtualKey.Tab, ctrl | VirtualKeyModifiers.Shift, () => Cycle(-1));
         Bind(VirtualKey.Left, VirtualKeyModifiers.Menu, GoBack);
@@ -59,11 +62,18 @@ internal sealed partial class MainWindow
         double width = root.ActualWidth;
         bool compact = width < 1350;
         var shelf = Find<Grid>("Shelf");
+        shelf.FlowDirection = Reading;
         shelf.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
         shelf.Height = compact ? 44 : 50;
         var shortcuts = Find<StackPanel>("Shortcuts");
         shortcuts.Children.Clear();
-        Find<ScrollViewer>("Subrail").Visibility = Visibility.Collapsed;
+        var subrail=Find<ScrollViewer>("Subrail");
+        subrail.Visibility = Visibility.Collapsed;
+        subrail.FlowDirection=Reading;
+        Grid.SetColumn(subrail,Ar?2:0);
+        Grid.SetColumn(inspector,Ar?0:2);
+        subrail.Margin=Ar?new Thickness(16,0,0,12):new Thickness(0,0,16,12);
+        inspector.Margin=Ar?new Thickness(0,1,13,8):new Thickness(13,1,0,8);
         Find<StackPanel>("Subnav").Children.Clear();
         shelf.BorderBrush = Brush(border);
         shelf.Padding = new Thickness(compact ? 18 : 37, 0, 12, 0);
@@ -75,38 +85,76 @@ internal sealed partial class MainWindow
         inspector.Padding = compact ? new Thickness(14,15,14,18) : new Thickness(20,22,18,20);
         inspector.Background = Brush(surface);
         details.Spacing = compact ? 8 : 11;
-        root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
+        var workspace = Find<Grid>("WorkspacePanel");
+        // Keep the root grid physically LTR (native caption and viewport layout
+        // are not mirrored); swap positions and widths explicitly on language change.
+        int railColumn = Ar ? 1 : 0;
+        int workspaceColumn = 1 - railColumn;
+        Grid.SetColumn(rail, railColumn);
+        Grid.SetColumn(workspace, workspaceColumn);
+        root.ColumnDefinitions[railColumn].Width = new GridLength(RailWidth);
+        root.ColumnDefinitions[workspaceColumn].Width = new GridLength(1, GridUnitType.Star);
+        double outside = compact ? 8 : 12;
+        rail.Margin = Ar ? new Thickness(2,12,outside,12) : new Thickness(outside,12,2,12);
+        workspace.Margin = Ar ? new Thickness(outside,12,0,12) : new Thickness(0,12,outside,12);
+        var toolbar = Find<Grid>("Toolbar");
+        toolbar.FlowDirection = Reading;
+        toolbar.BorderBrush = Brush(border);
         UpdateRailMotion();
         brand.Height = root.ActualHeight < 700 ? 70 : 89;
-        brand.Padding = collapsed ? new Thickness(0, 5, 0, 0) : new Thickness(Ar ? 6 : compact ? 12 : 17, 5, Ar ? 17 : 6, 0);
-        rail.Margin = new Thickness(compact ? 8 : 12, 12, 2, 12);
+        brand.Padding = collapsed ? new Thickness(0,5,0,0) : new Thickness(compact?7:10,5,compact?7:10,0);
         rail.CornerRadius = new CornerRadius(collapsed ? 38 : 27);
         nav.Spacing = collapsed ? 6 : 4;
-        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{S.S("workspacePalette")}|{S.S("arabicTypeface")}";
+        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}";
         string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
         if(railSignature!=signature){
         nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
         var name = Stack(1);
-        name.Children.Add(Txt("Ouzen Desktop",compact?17:19,true,"#F8F5FF"));
-        name.Children.Add(Txt(L("Desktop workspace","مساحة سطح المكتب"),compact?12:13,false,"#D3C6DE"));
-        var brandRow = Row(13);
-        brandRow.VerticalAlignment = VerticalAlignment.Center;
-        brandRow.FlowDirection = Reading;
-        brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
-        if (!collapsed) brandRow.Children.Add(name);
+        name.Children.Add(Txt("Ouzen Desktop",compact?17:19,true,"#F5F6F1"));
+        name.Children.Add(Txt(L("Desktop workspace","مساحة سطح المكتب"),compact?12:13,false,"#D4D8CE"));
+        var brandRow = new Grid {ColumnSpacing=8,VerticalAlignment=VerticalAlignment.Center,
+            FlowDirection=Reading,HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch};
+        if (!collapsed)
+        {
+            brandRow.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
+            brandRow.ColumnDefinitions.Add(new() { Width=new(1,GridUnitType.Star) });
+            brandRow.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
+            brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 34, 34));
+            Grid.SetColumn(name,1);
+            brandRow.Children.Add(name);
+        }
+        // The icon-only state makes the expand affordance unmistakable; the
+        // chevron points toward the side into which the user can expand/fold.
+        bool arrowRight = Ar ? !collapsed : collapsed;
+        var foldGlyph=Symbol(arrowRight ? "\uE76C" : "\uE76B", collapsed ? 20 : 14, RailHighlight);
+        foldGlyph.FlowDirection=FlowDirection.LeftToRight;
+        var foldBadge = new Border{Width=collapsed?40:26,Height=collapsed?40:30,
+            CornerRadius=new CornerRadius(collapsed?20:10),Background=Brush("#FFFFFF",23),Child=foldGlyph};
+        if(!collapsed)Grid.SetColumn(foldBadge,2);
+        brandRow.Children.Add(foldBadge);
         var collapse = Act("", () => Run(async () =>
         {
+            if(appearanceDraft!=null && OnAppearancePage)
+            {
+                SetSidebarPreference(appearanceDraft,!collapsed);
+                QueueAppearancePreview();
+                return;
+            }
             var draft=S.Copy();
             SetSidebarPreference(draft, !collapsed);
             await Save(draft);
         }));
-        collapse.Padding = new Thickness(1);
+        collapse.Padding = new Thickness(2);
+        collapse.MinHeight = 44;
         collapse.Background = Brush("#000000", 0);
         collapse.BorderThickness = new Thickness(0);
-        collapse.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        collapse.CornerRadius = new CornerRadius(12);
+        collapse.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        collapse.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         collapse.Content = brandRow;
         Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(collapse,"Ouzen.Nav.Toggle");
         brand.Children.Add(collapse);
         brand.Children.Add(new Border { Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,0),Background=Brush("#FFFFFF",25),IsHitTestVisible=false });
         if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
@@ -117,17 +165,26 @@ internal sealed partial class MainWindow
 
             if (i == 10 && !collapsed)
             {
-                var number = Txt("v1.5.0",13,false,"#D3C6DE");
+                var version=typeof(MainWindow).Assembly.GetName().Version;
+                var number = Txt(version==null?"Ouzen Desktop":"v"+version.ToString(3),13,false,"#D4D8CE");
                 number.Margin = new Thickness(20,0,0,0);
                 foot.Children.Add(number);
             }
             var b = Act("", () => { if(page=="widgets" && vm.Page==page){widgetEditor=false;Draw();} else Go(page); });
-            var inner = Row(compact ? 13 : 18);
-            inner.VerticalAlignment = VerticalAlignment.Center;
-            inner.FlowDirection = Reading;
+            // A star-measured label can actually ellipsize at high text
+            // scale and at the user's explicit narrow expanded width.
+            // A horizontal StackPanel measured every label at infinite width.
+            var inner = new Grid {ColumnSpacing=compact?9:13,VerticalAlignment=VerticalAlignment.Center,
+                FlowDirection=Reading};
+            inner.ColumnDefinitions.Add(new() {Width=GridLength.Auto});
+            if(!collapsed)inner.ColumnDefinitions.Add(new() {Width=new(1,GridUnitType.Star)});
             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
             if (!collapsed)
-                inner.Children.Add(Txt(labels[i], i == 10 ? 14 : compact ? 14 : 15));
+            {
+                var label=Txt(labels[i],i==10?14:compact?14:15);
+                Grid.SetColumn(label,1);
+                inner.Children.Add(label);
+            }
             var entry = new Grid { ColumnSpacing=collapsed?0:10 };
             entry.FlowDirection=Reading;
             entry.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
@@ -147,7 +204,9 @@ internal sealed partial class MainWindow
             b.CornerRadius = new CornerRadius(collapsed?24:21);
             if(i is 2 or 6 or 9)
                 nav.Children.Add(new Border{Height=1,Margin=new Thickness(9,3,9,3),Background=Brush("#FFFFFF",23),IsHitTestVisible=false});
-            Tip(b,labels[i]);railButtons.Add(b);
+            Tip(b,labels[i]);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,"Ouzen.Nav."+page);
+            railButtons.Add(b);
             (i==10?foot:nav).Children.Add(b);
         }
         railSignature=signature;
@@ -157,32 +216,45 @@ internal sealed partial class MainWindow
             b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/10),36,49);
             b.Background = active ? RailSelection(Ar) : Brush("#000000",0);
             b.BorderBrush = active ? Brush(RailHighlight,156) : Brush("#000000",0);
-            b.Foreground = Brush("#F8F4FF");
+            b.Foreground = Brush("#F5F6F1");
             var entry=(Grid)b.Content;
             var marker=(Border)entry.Children[0];
             marker.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             marker.Background=Brush(RailHighlight);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
-            foreach(var child in ((StackPanel)entry.Children[1]).Children)
+            foreach(var child in ((Grid)entry.Children[1]).Children)
             {
                 if(child is TextBlock label)label.Foreground=b.Foreground;
-                if(child is FontIcon icon)icon.Foreground=active?Brush("#F4D5FF"):b.Foreground;
+                if(child is FontIcon icon)icon.Foreground=active?Brush(RailHighlight):b.Foreground;
             }
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
         shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => Run(Refresh)));
+        shortcuts.Children.Add(QuickSearchButton());
         if (width>1000)
             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
+        foreach(var shortcut in shortcuts.Children.OfType<Button>())
+        {
+            shortcut.Background=Brush(elevated);
+            shortcut.BorderBrush=Brush(border);
+            shortcut.BorderThickness=new Thickness(1);
+            shortcut.CornerRadius=new CornerRadius(21);
+            shortcut.MinHeight=36;
+        }
         search.PlaceholderText = library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(search,"Ouzen.Toolbar.Search");
         search.Background = Brush(elevated);
         search.Padding = Ar ? new Thickness(41,2,15,3) : new Thickness(15,2,41,3);
         search.BorderBrush = Brush(border);
         search.Foreground = Brush(fg);
+        Find<Grid>("SearchBox").FlowDirection = FlowDirection.LeftToRight;
         search.FlowDirection = Reading;
         Find<FontIcon>("SearchGlyph").Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Find<FontIcon>("SearchGlyph").HorizontalAlignment = Ar ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        Find<Grid>("SearchBox").Width = Math.Clamp(width - RailWidth - 407, 146, 450);
+        // Search width is determined by the star column, with the native
+        // caption buttons no longer occupying client space.
         if (library)
         {
             foreach (bool isGallery in new[] {false, true})

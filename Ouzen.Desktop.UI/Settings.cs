@@ -1,15 +1,22 @@
-using Microsoft.Win32;
 namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    static void Login(bool enabled)
+    async Task<bool> ChangeLogin(bool enabled, Func<Task> save)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        var store = new WindowsLoginEntryStore();
+        var command = LoginStartup.Command(Pipe.Core);
+        var before = store.Read();
         if (enabled)
-            key.SetValue("OuzenDesktop", $"\"{Pipe.Core}\" --startup", RegistryValueKind.String);
-        else
-            key.DeleteValue("OuzenDesktop", false);
+        {
+            if (!File.Exists(Pipe.Core))
+                throw new FileNotFoundException(L("The Ouzen engine is missing. Repair the installation first.", "ملف محرك أوزن مفقود. أصلح التثبيت أولًا."));
+            if (before != null && !LoginStartup.IsCurrent(before, command) &&
+                !await Confirm(L("Another Ouzen installation is already registered to start with Windows. Replace its startup registration with this installation?", "تم تسجيل نسخة أخرى من أوزن للتشغيل مع ويندوز. هل تريد استبدال تسجيلها بهذه النسخة؟")))
+                return false;
+        }
+        await LoginStartup.ApplyAsync(store, before, LoginStartup.Desired(before, command, enabled), save);
+        return true;
     }
     void Settings()
     {
@@ -18,23 +25,51 @@ internal sealed partial class MainWindow
         if (!ids.Contains(tab))
             tab = "general";
         SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9"]);
-        Obj draft = S.Copy();
+        Obj draft = tab=="appearance" ? appearanceDraft??CopyAppearance(S) : S.Copy();
+        bool startupTouched = false;
         var p = Section(names[Array.IndexOf(ids, tab)]);
         if (tab == "general")
         {
             InlineChoice(p,L("Language","اللغة"),["العربية","English"],Ar?0:1,i=>draft["lang"]=i==0?"ar":"en");
             Line(p);
-            Bool(p, L("Start with Windows", "تشغيل مع ويندوز"), draft, "startup");
-            Bool(p, L("Start in the tray at login", "بدء التشغيل مصغّرًا"), draft, "minimized", true);
-            Bool(p, L("Keep the engine running after closing this window", "متابعة المحرك بعد إغلاق النافذة"), draft, "tray", true);
+            p.Children.Add(Txt(L("Startup & background", "بدء التشغيل والخلفية"), 17, true));
+            try
+            {
+                var entry = new WindowsLoginEntryStore().Read();
+                bool registered = LoginStartup.IsCurrent(entry, LoginStartup.Command(Pipe.Core));
+                Toggle(p, L("Start with Windows", "تشغيل مع ويندوز"), registered, value =>
+                {
+                    if (rendering) return;
+                    startupTouched = true;
+                    draft["startup"] = value;
+                });
+                p.Children.Add(Hint(registered
+                    ? L("This installation is registered at login. Windows can still disable it in Startup Apps.", "هذه النسخة مسجّلة عند تسجيل الدخول. يمكن لويندوز تعطيل تشغيلها من تطبيقات بدء التشغيل.")
+                    : entry != null
+                        ? L("A different Ouzen startup command exists. You can explicitly replace it.", "يوجد أمر بدء تشغيل لنسخة أخرى من أوزن. يمكنك اختيار استبداله.")
+                        : L("Not registered at login. Turn on and save to enable startup.", "غير مسجّلة عند تسجيل الدخول. فعّل الخيار واحفظ لتشغيلها تلقائيًا.")));
+            }
+            catch
+            {
+                p.Children.Add(Hint(L("Cannot read startup registration. Check Windows Startup Apps; no startup change will be made.", "تعذّر قراءة تسجيل بدء التشغيل. راجع تطبيقات بدء التشغيل في ويندوز؛ لن يُغيّر التسجيل.")));
+            }
+            p.Children.Add(Act(L("Open Windows Startup Apps", "فتح تطبيقات بدء التشغيل في ويندوز"), () => Open("ms-settings:startupapps")));
+            Bool(p, L("Start in the tray at login", "بدء التشغيل مصغّرًا بجوار الساعة"), draft, "minimized", true);
+            Bool(p, L("Close window to tray (keep desktop features running)", "إغلاق النافذة إلى جوار الساعة (تبقى ميزات سطح المكتب قيد التشغيل)"), draft, "tray", true);
             Bool(p, L("Confirm exit", "تأكيد الخروج"), draft, "confirmExit", true);
             Line(p);
             p.Children.Add(Pair(Txt(L("Settings folder","مجلد حفظ الإعدادات"),14,true),IconBtn("\uE8B7",L("Open folder","فتح المجلد"),()=>Open(Library.Root))));
             p.Children.Add(Box(Txt(Library.Root,13,false,muted,true),11));
-            p.Children.Add(Hint(L("Closing this window releases WinUI. Double-click the tray icon to reopen it.", "إغلاق النافذة يحرر ذاكرة الواجهة. انقر مرتين على الأيقونة بجوار الساعة لإعادة فتحها.")));
+            p.Children.Add(Hint(L("Closing to the tray releases the interface while the desktop engine keeps running. Double-click the tray icon or choose Open to reopen. Use Exit to stop the engine and restore Windows.", "إغلاق النافذة إلى جوار الساعة يحرّر ذاكرة الواجهة مع استمرار محرك سطح المكتب. انقر مرتين على الأيقونة أو اختر فتح لإعادة النافذة. استخدم خروج لإيقاف المحرك واستعادة ويندوز.")));
+            p.Children.Add(Btn(L("Exit Ouzen completely", "خروج كامل من أوزن"), async () =>
+            {
+                if (!S.B("confirmExit", true) || await Confirm(L("Exit and restore Windows?", "الخروج واستعادة ويندوز؟")))
+                    await ExitAll();
+            }));
         }
         if (tab == "appearance")
         {
+            AppearanceActions(p);
             string[] modes=["dark","light","system"];
             string[] labels=Ar?["داكن","فاتح","حسب النظام"]:["Dark","Light","System"];
             string[] symbols=["\uE708","\uE706","\uE7F4"];
@@ -45,8 +80,10 @@ internal sealed partial class MainWindow
                 int n=i;
                 var b=Act(labels[n],()=>{
                     draft["appearance"]=modes[n];
-                    for(int k=0;k<3;k++)choices[k].Background=Brush(k==n?accent:elevated);
+                    for(int k=0;k<3;k++)choices[k].Background=Brush(k==n?WorkspacePrimaryFill:elevated);
+                    QueueAppearancePreview();
                 },draft.S("appearance","light")==modes[n],symbols[n]);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,"Ouzen.Appearance.Mode."+modes[n]);
                 choices.Add(b);pick.Children.Add(b);
             }
             p.Children.Add(Strip(pick));
@@ -55,31 +92,67 @@ internal sealed partial class MainWindow
             Line(p);
             var colors=Row(13);
             var swatches=new List<Button>();
-            foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19"})
+            foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19","#E9FF53"})
             {
                 var swatch=Act("",()=>{});
                 swatch.Width=46;swatch.Height=44;swatch.Padding=new(0);swatch.Background=Brush(hex);
-                if(draft.S("accent",accent)==hex)swatch.Content=Symbol("\uE73E",16,"#FFFFFF");
+                if(draft.S("accent","#287EFF")==hex)swatch.Content=Symbol("\uE73E",16,OnFill(hex));
                 swatch.Click+=(_,_)=>{
                     draft["accent"]=hex;
+                    appearanceHexInput=hex;
                     foreach(var button in swatches)button.Content="";
-                    swatch.Content=Symbol("\uE73E",16,"#FFFFFF");
+                    swatch.Content=Symbol("\uE73E",16,OnFill(hex));
                     if(p.Tag is TextBox manual)manual.Text=hex;
+                    QueueAppearancePreview();
                 };
-                Tip(swatch,hex);swatches.Add(swatch);colors.Children.Add(swatch);
+                Tip(swatch,hex);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(swatch,"Ouzen.Appearance.Accent."+hex);
+                swatches.Add(swatch);colors.Children.Add(swatch);
             }
             p.Children.Add(Txt(L("Accent color","لون التمييز"),15,true));
             p.Children.Add(Strip(colors));
-            var custom=new TextBox {Text=draft.S("accent",accent),MaxLength=7,Width=134,FlowDirection=FlowDirection.LeftToRight};
-            custom.TextChanged+=(_,_)=>draft["accent"]=custom.Text;
+            var custom=new TextBox {Text=appearanceHexInput??draft.S("accent","#287EFF"),MaxLength=7,Width=134,FlowDirection=FlowDirection.LeftToRight};
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(custom,L("Custom color","لون مخصّص"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(custom,"Ouzen.Appearance.Hex");
+            var hexStatus=Hint(ValidColor(custom.Text)?"":L("Enter a complete hex color (#RRGGBB).","أدخل لونًا سداسيًا كاملاً (#RRGGBB)."));
+            custom.TextChanged+=(_,_)=>{
+                if(rendering)return;
+                appearanceHexInput=custom.Text;
+                if(ValidColor(custom.Text))
+                {
+                    draft["accent"]=custom.Text;
+                    hexStatus.Text="";
+                }
+                else hexStatus.Text=L("Enter a complete hex color (#RRGGBB).","أدخل لونًا سداسيًا كاملاً (#RRGGBB).");
+            };
+            void PreviewHex()
+            {
+                if(!rendering && ValidColor(custom.Text) && AppearanceDirty)
+                    QueueAppearancePreview();
+            }
+            custom.LostFocus+=(_,_)=>PreviewHex();
+            custom.KeyDown+=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Enter){PreviewHex();e.Handled=true;}};
             p.Tag=custom;
             p.Children.Add(Pair(Txt(L("Custom color","لون مخصّص")),custom));
+            p.Children.Add(hexStatus);
             Line(p);
-            RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
-            Toggle(p,L("Compact sidebar","قائمة جانبية مطوية"),draft.B("compact"),
-                compact=>SetSidebarPreference(draft,compact));
-            Bool(p,L("Reduce page motion","تقليل حركة التنقّل"),draft,"reduceMotion");
-            Bool(p, L("Reduce dock motion", "تقليل حركة الشريط"), draft, "reduce");
+            var scaleSlider=RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(scaleSlider,"Ouzen.Appearance.Scale");
+            // Do not destroy the moving thumb/captured pointer while a user
+            // drags. End-of-edit starts the live redraw.
+            scaleSlider.AddHandler(UIElement.PointerReleasedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>QueueAppearancePreview()),true);
+            scaleSlider.PointerCaptureLost+=(_,_)=>QueueAppearancePreview();
+            scaleSlider.AddHandler(UIElement.KeyUpEvent,new Microsoft.UI.Xaml.Input.KeyEventHandler((_,_)=>QueueAppearancePreview()),true);
+            scaleSlider.LostFocus+=(_,_)=>QueueAppearancePreview();
+            var compactToggle=Toggle(p,L("Compact sidebar","قائمة جانبية مطوية"),draft.B("compact"),
+                compact=>{if(rendering)return;SetSidebarPreference(draft,compact);QueueAppearancePreview();});
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(compactToggle,"Ouzen.Appearance.Compact");
+            var motionToggle=Toggle(p,L("Reduce page motion","تقليل حركة التنقّل"),draft.B("reduceMotion"),
+                value=>{if(rendering)return;draft["reduceMotion"]=value;QueueAppearancePreview();});
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(motionToggle,"Ouzen.Appearance.ReduceMotion");
+            var dockMotion=Toggle(p,L("Reduce dock motion (applies after saving)","تقليل حركة الشريط (بعد الاعتماد)"),draft.B("reduce"),
+                value=>{if(rendering)return;draft["reduce"]=value;QueueAppearancePreview();});
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dockMotion,"Ouzen.Appearance.ReduceDockMotion");
         }
         if (tab == "performance")
         {
@@ -140,8 +213,8 @@ internal sealed partial class MainWindow
                 var next = Backup.Parse(await File.ReadAllBytesAsync(file.Path));
                 if (!await Confirm(L("Use only a trusted personal backup. Replace current settings, wallpapers and shortcuts? Clipboard and login startup are disabled on import.", "استخدم نسخة شخصية موثوقة فقط. هل تريد استبدال الإعدادات والخلفيات والاختصارات؟ تُعطّل الحافظة والتشغيل التلقائي عند الاستيراد.")))
                     return;
-                await Save(next);
-                Login(false);
+                await ChangeLogin(false, () => Save(next, false));
+                Draw();
             }));
             p.Children.Add(Btn(L("Erase monitor history", "مسح سجل الأداء"), async () => { if (await Confirm(L("Clear saved samples?", "مسح القراءات؟"))) { db.Exec("DELETE FROM history"); recent.Clear(); S["history"] = false; await Save(); } }));
         }
@@ -156,7 +229,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.5.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+            p.Children.Add(Hint("1.6.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -178,23 +251,25 @@ internal sealed partial class MainWindow
             {
                 if (!await Confirm(L("Remove widgets, docks, profiles and group definitions? Your files and media library are kept.", "إزالة الويدجت والأشرطة والأوضاع وتعريفات المجموعات؟ ستبقى ملفاتك والمكتبة.")))
                     return;
-                await Command("reset");
-                Login(false);
+                await ChangeLogin(false, () => vm.Change("reset"));
+                Draw();
             }));
             p.Children.Add(Btn(L("Exit Ouzen Desktop", "خروج من Ouzen Desktop"), async () => { if (!S.B("confirmExit", true) || await Confirm(L("Exit and restore Windows?", "الخروج واستعادة ويندوز؟"))) await ExitAll(); }));
         }
-        if (tab is "general" or "appearance" or "performance" or "updates")
+        if (tab is "general" or "performance" or "updates")
             p.Children.Add(Btn(L("Save settings", "حفظ الإعدادات"), async () =>
             {
                 if (!ValidColor(draft.S("accent", "#287EFF")))
                     throw new InvalidDataException("#RRGGBB");
-                bool changed = draft.B("startup") != S.B("startup");
                 bool wasEnabled=S.B("githubUpdates",true);
-                await Save(draft);
+                if (startupTouched)
+                {
+                    if (!await ChangeLogin(draft.B("startup"), () => Save(draft, false))) return;
+                    Draw();
+                }
+                else await Save(draft);
                 if (!S.B("githubUpdates",true) && downloadCancellation == null) { Notice.IsOpen=false;shownRelease=""; }
                 else if(!wasEnabled) _=ReleaseNotice(false);
-                if (changed)
-                    Login(S.B("startup"));
             }, true, "\uE74E"));
     }
     async Task Restore()
@@ -253,7 +328,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.5.0");
+        var p = Section("Ouzen Desktop   1.6.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

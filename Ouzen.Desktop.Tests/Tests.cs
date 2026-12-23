@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json.Nodes;
 using System.Text;
 using Ouzen;
+using Microsoft.Win32;
 int checks = 0;
 void Verify(bool result, string name) { if (!result) throw new Exception(name); Console.WriteLine("PASS " + name); ++checks; }
 void Reject(Action action, string name)
@@ -80,6 +81,27 @@ try
     }
     using (var reopened = new Library(temp))
         Verify(reopened.Load("layout")["غرفة"]["x"]!.GetValue<int>() == -1080, "reopen SQLite and signed coordinates");
+    var original = JsonNode.Parse("""
+    {"schema":1,"accent":"#283748","appearance":"light","profile":"work","startup":true,"githubUpdates":false,
+     "organizerStartup":true,"workspaceHotkeys":"arrows","widgets":[{"type":"clipboard","enabled":true}],
+     "docks":[{"replaceBar":true,"items":["C:\\demo.exe"]}],"walls":{"*":{"path":"C:\\wall.png"}}}
+    """)!.AsObject();
+    var snap=WorkspaceSnapshots.Capture(original);
+    Verify(!snap.ContainsKey("startup")&&!snap.ContainsKey("githubUpdates")&&!snap.ContainsKey("workspaceHotkeys")&&!snap.ContainsKey("organizerStartup"),"workspace snapshot excludes operational settings");
+    Verify(snap["widgets"]![0]!["enabled"]!.ToString()=="false" && !snap["docks"]![0]!.AsObject().ContainsKey("replaceBar"),"workspace snapshot does not silently restore clipboard or Windows bar replacement");
+    var current=JsonNode.Parse("""{"schema":1,"startup":false,"githubUpdates":true,"organizerStartup":false,"workspaceHotkeys":"function","compact":true,"profile":"gaming"}""")!.AsObject();
+    var merged=WorkspaceSnapshots.Merge(current,snap);
+    Verify(merged["profile"]!.ToString()=="work" && merged["appearance"]!.ToString()=="light" &&
+        merged["startup"]!.ToString()=="false"&&merged["githubUpdates"]!.ToString()=="true"&&merged["workspaceHotkeys"]!.ToString()=="function"&&merged["organizerStartup"]!.ToString()=="false"&&!merged.ContainsKey("compact"),
+        "workspace restore only applies saved customization and preserves current operational options");
+    Verify(merged["walls"]!["*"]!["path"]!.GetValue<string>() == "C:\\wall.png","workspace snapshot retains external file reference");
+    using(var workspaceDb=new Library(temp)){
+        WorkspaceSnapshots.SaveNew(workspaceDb,"العمل",original);
+        WorkspaceSnapshots.SaveNew(workspaceDb,"Desk",original);
+        Reject(()=>WorkspaceSnapshots.SaveNew(workspaceDb,"desk",current),"snapshot duplicate name");
+    }
+    using(var workspaceDb=new Library(temp))
+        Verify(workspaceDb.Load(WorkspaceSnapshots.Kind).Count==2 && workspaceDb.Load(WorkspaceSnapshots.Kind)["العمل"]["settings"]!["profile"]!.GetValue<string>()=="work","named snapshots persist on reopen without overwrite");
     var recoveryDir = Path.Combine(temp, "corrupt");
     Directory.CreateDirectory(recoveryDir);
     var badBytes = Encoding.UTF8.GetBytes(new string('x', 4096));
@@ -94,6 +116,63 @@ try
     }
     using (var fresh = new Library(recoveryDir))
         Verify(fresh.Recovery == null, "no repeated recovery");
+    // Pure fake store: test login registration without changing any real
+    // Run key or enabling login startup on the build/test computer.
+    string loginCommand = LoginStartup.Command(@"C:\Program Files\Ouzen Desktop\Ouzen.Desktop.Core.exe");
+    Verify(loginCommand == "\"C:\\Program Files\\Ouzen Desktop\\Ouzen.Desktop.Core.exe\" --startup", "quoted startup command");
+    Reject(() => LoginStartup.Command("a\" b.exe"), "startup rejects quoted path");
+    var currentLogin = new LoginEntry(loginCommand, RegistryValueKind.String);
+    var otherLogin = new LoginEntry("\"C:\\Other\\Ouzen.Desktop.Core.exe\" --startup", RegistryValueKind.String);
+    Verify(LoginStartup.IsCurrent(currentLogin, loginCommand.ToUpperInvariant()) &&
+        !LoginStartup.IsCurrent(currentLogin with { Kind = RegistryValueKind.ExpandString }, loginCommand) &&
+        !LoginStartup.IsCurrent(currentLogin with { Command = loginCommand + " --extra" }, loginCommand), "startup owns only exact command");
+    Verify(LoginStartup.Desired(null, loginCommand, true) == currentLogin &&
+        LoginStartup.Desired(currentLogin, loginCommand, false) == null &&
+        LoginStartup.Desired(otherLogin, loginCommand, false) == otherLogin, "enable, disable, preserve different installation");
+    Reject(() => LoginStartup.Desired(null, new string('a', 261), true), "Windows startup command bound");
+    var login = new FakeLoginStore(null);
+    int saved = 0;
+    Task SaveLogin() { ++saved; return Task.CompletedTask; }
+    await LoginStartup.ApplyAsync(login, null, currentLogin, SaveLogin);
+    Verify(login.Entry == currentLogin && login.Writes == 1 && saved == 1, "startup registration and preference commit");
+    await LoginStartup.ApplyAsync(login, currentLogin, currentLogin, SaveLogin);
+    Verify(login.Writes == 1 && saved == 2, "startup same value does not rewrite");
+    await LoginStartup.ApplyAsync(login, currentLogin, null, SaveLogin);
+    Verify(login.Entry == null && login.Writes == 2 && saved == 3, "startup opt-out removes only own entry");
+    async Task RejectLogin(Func<Task> operation, string name)
+    {
+        try { await operation(); }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { Verify(true, name); return; }
+        throw new Exception("Should have rejected " + name);
+    }
+    login = new FakeLoginStore(otherLogin);
+    await RejectLogin(() => LoginStartup.ApplyAsync(login, otherLogin, currentLogin,
+        () => Task.FromException(new IOException("settings save failed"))), "startup registration rolls back on save failure");
+    Verify(login.Entry == otherLogin && login.Writes == 2, "rollback restores previous installation");
+    await RejectLogin(() => LoginStartup.ApplyAsync(login, null, currentLogin, SaveLogin), "startup detects concurrent edit before write");
+    Verify(login.Entry == otherLogin && login.Writes == 2 && saved == 3, "stale transaction does not write");
+    await RejectLogin(() => LoginStartup.ApplyAsync(login, otherLogin, currentLogin, () =>
+    {
+        login.Entry = null; // Simulate an external registry edit during save.
+        throw new IOException("settings save failed");
+    }), "startup save failure with concurrent edit");
+    Verify(login.Entry == null && login.Writes == 3, "rollback does not overwrite concurrent registry edit");
+    login = new FakeLoginStore(null) { IgnoreWrites = true };
+    await RejectLogin(() => LoginStartup.ApplyAsync(login, null, currentLogin, SaveLogin), "startup verifies registration readback");
+    Verify(login.Entry == null && saved == 3, "failed startup registration does not save preferences");
     Console.WriteLine($"{checks} data checks passed");
 }
 finally { Directory.Delete(temp, true); }
+
+sealed class FakeLoginStore(LoginEntry? entry) : ILoginEntryStore
+{
+    public LoginEntry? Entry = entry;
+    public int Writes;
+    public bool IgnoreWrites;
+    public LoginEntry? Read() => Entry;
+    public void Write(LoginEntry? value)
+    {
+        ++Writes;
+        if (!IgnoreWrites) Entry = value;
+    }
+}

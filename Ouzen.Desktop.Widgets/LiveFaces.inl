@@ -1,9 +1,11 @@
 // Live collection. All coordinates below are proportional to the current panel.
+#include "ArabicFaces.inl"
 uint64_t easeUntil = 0;
 std::array<float, 3> prior{}, latest{};
 bool primed = false;
 int unitIndex = 0;
 std::pair<int, int> faceSize() const {
+    if(arabic_faces::kind(type)!=arabic_faces::Kind::none)return arabic_faces::dimensions(type);
     if (reference_faces::wide(type) || type == "flip" || type == "trace" || type == "stream" || type == "player" || type == "solar")
         return {320, 136};
     return {208, 208};
@@ -15,6 +17,13 @@ float reading(int i) const {
     return latest[i] + float(rest * rest * rest) * (prior[i] - latest[i]);
 }
 void sampleLive() {
+    if(auto arabicKind=arabic_faces::kind(type);arabicKind!=arabic_faces::Kind::none){
+        SYSTEMTIME tm{};GetLocalTime(&tm);
+        auto key=to_wstring(tm.wYear)+L":"+two(tm.wMonth)+L":"+two(tm.wDay);
+        if(arabic_faces::clock(arabicKind))key+=L"/"+two(tm.wHour)+two(tm.wMinute)+(flag(item,"seconds")?two(tm.wSecond):L"");
+        if(key==previousText)return;
+        previousText=key;paint();return;
+    }
     using reference_faces::Kind;
     const Kind family = reference_faces::kind(type);
     if (family == Kind::zen || type == "waves" || type == "player" || type == "water")
@@ -52,6 +61,11 @@ void sampleLive() {
     paint();
 }
 void liveClick(int xPos, int yPos) {
+    if(auto kind=arabic_faces::kind(type);kind!=arabic_faces::Kind::none){
+        if(kind==arabic_faces::Kind::month)shift=std::clamp(xPos<w/3?shift+1:xPos>w*2/3?shift-1:0,-1200,1200);
+        else if(arabic_faces::clock(kind))alternate=!alternate;
+        return;
+    }
     using reference_faces::Kind;
     const Kind family = reference_faces::kind(type);
     if (family == Kind::instrument)
@@ -92,6 +106,7 @@ void liveClick(int xPos, int yPos) {
 void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
+    if(arabic_faces::kind(type)!=arabic_faces::Kind::none){drawArabic(c,ink,bg,accent,now);return;}
     auto [baseW, baseH] = faceSize();
     float W = w, H = h, S = std::min(W, H), z = std::min(W / baseW, H / baseH);
     bool dark = widgetDark(true);

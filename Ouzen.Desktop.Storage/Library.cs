@@ -93,6 +93,12 @@ internal sealed class Library : IDisposable
     }
     public void Add(Wall w) => Exec("INSERT INTO media(path,name,kind,res,cover) VALUES($p0,$p1,$p2,$p3,$p4) ON CONFLICT(path) DO UPDATE SET res=$p3, cover=$p4", w.Path, w.Name, w.Type, w.Resolution, w.Cover);
     public void Save(string kind, string name, JsonNode data) => Exec("INSERT OR REPLACE INTO saved VALUES($p0,$p1,$p2)", kind, name, data.ToJsonString());
+    public bool SaveUnique(string kind, string name, JsonNode data)
+    {
+        using var q=Query("INSERT INTO saved(kind,name,content) SELECT $p0,$p1,$p2 WHERE NOT EXISTS (SELECT 1 FROM saved WHERE kind=$p0 AND name=$p1 COLLATE NOCASE)",
+            kind,name,data.ToJsonString());
+        return q.ExecuteNonQuery()==1;
+    }
     public Dictionary<string, JsonObject> Load(string kind)
     {
         using var q = Query("SELECT name,content FROM saved WHERE kind=$p0 ORDER BY name COLLATE NOCASE", kind);

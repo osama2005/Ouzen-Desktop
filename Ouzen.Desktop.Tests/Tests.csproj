@@ -9,6 +9,8 @@
   <Compile Remove="UpdaterFixtures/**/*.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/Packages.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/Backup.cs"/>
+  <Compile Include="../Ouzen.Desktop.UI/LoginStartup.cs"/>
+  <Compile Include="../Ouzen.Desktop.Storage/WorkspaceSnapshots.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/Library.cs"/>
   <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16"/>
  </ItemGroup>

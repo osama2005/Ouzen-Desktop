@@ -31,6 +31,24 @@ for f in ['OuzenDesktop.exe','Ouzen.Desktop.UI.exe','Ouzen.Desktop.Core.exe']:
   assert not (dlls & {"mf.dll","mfplat.dll","mfreadwrite.dll"})
   print("No Media Foundation load-time dependency")
  pe.close()
+
+engine="OrganizerEngine/"
+manifest_path=engine+"ouzen-engine-manifest.json"
+assert manifest_path in files,"Missing organizer component manifest"
+organizer=json.loads(files[manifest_path].read_text("utf-8-sig"))
+assert organizer["source"]=="293686b71287668875d2af5270d228d862067ecf"
+assert organizer["patch"].lower()==hashlib.sha256(Path("ThirdParty/PecoFence/embedded.patch").read_bytes()).hexdigest()
+expected={engine+entry["name"]:entry["sha256"].lower() for entry in organizer["files"]}
+allow={"pecofence.exe","pecofence-cli.exe","pecofence-watchdog.exe","pecofence-shell.exe","WebView2Loader.dll","LICENSE","NOTICE","THIRD-PARTY-LICENSES.txt","LICENSE-WebView2Loader.txt","README.md","UPGRADING.md","SKILL.md","OUZEN-INTEGRATION.md"}
+assert set(expected)=={engine+n for n in allow}
+assert {n for n in files if n.startswith(engine)}==set(expected)|{manifest_path}
+for path,digest in expected.items():
+ assert hashlib.sha256(files[path].read_bytes()).hexdigest()==digest,path
+ if path.endswith((".exe",".dll")):
+  pe=pefile.PE(str(files[path]),fast_load=True)
+  assert pe.FILE_HEADER.Machine==0x8664,path
+  pe.close()
+print("Verified pinned PecoFence source/patch identity, exact x64 component files and complete engine licenses.")
 setup=Path("Ouzen.Desktop.Installer/Setup.nsi").read_text()
 assert setup.count("CreateShortCut ")==4
 assert all('OuzenDesktop.exe' in line for line in setup.splitlines() if 'CreateShortCut ' in line or 'MUI_FINISHPAGE_RUN "' in line)

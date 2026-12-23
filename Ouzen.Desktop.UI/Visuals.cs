@@ -13,10 +13,9 @@ internal sealed partial class MainWindow
     {
         var fill=new LinearGradientBrush { StartPoint=new(rtl?1:0,.5),EndPoint=new(rtl?0:1,.5) };
         string ink=RailHighlight;
-        bool custom=S.S("workspacePalette","garnet")=="theme";
-        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(custom?Tint(ink,Palette.Rail,.82):"#6C267E") });
-        fill.GradientStops.Add(new GradientStop { Offset=.65,Color=Colour(custom?Tint(ink,Palette.Rail,.91):"#38233F") });
-        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(Palette.Rail) });
+        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(Tint(RailBase,ink,.22)) });
+        fill.GradientStops.Add(new GradientStop { Offset=.62,Color=Colour(Tint(RailBase,ink,.11)) });
+        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(RailBase) });
         return fill;
     }
     void DrawWorkspaceIdentity()
@@ -40,7 +39,7 @@ internal sealed partial class MainWindow
         var badge = new Border
         {
             Width = 31, Height = 31, CornerRadius = new CornerRadius(16),
-            Background = Brush(WorkspaceAccent), Child = Symbol(glyph, 16, OnFill(WorkspaceAccent)),
+            Background = Brush(WorkspacePrimaryFill), Child = Symbol(glyph, 16, OnFill(WorkspacePrimaryFill)),
             IsHitTestVisible = false
         };
         strip.Children.Add(badge);
@@ -58,8 +57,8 @@ internal sealed partial class MainWindow
         if(previous.Length==0)hero.Children.Add(Txt(name,22,true,fg,true));
         heading.Children.Add(new Border
         {
-            Child=hero, Padding=root.ActualWidth<1050?new Thickness(13,8,13,9):new Thickness(17,12,17,13),
-            Background=WorkspaceVeil(elevated,surface),BorderBrush=Brush(border),BorderThickness=new(1),CornerRadius=new(23)
+            Child=hero, Padding=root.ActualWidth<1050?new Thickness(13,8,13,9):new Thickness(20,13,20,15),
+            Background=Brush(surface),BorderBrush=Brush(border),BorderThickness=new(1),CornerRadius=new(24)
         });
     }
 

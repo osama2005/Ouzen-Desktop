@@ -8,6 +8,7 @@ constexpr int PageCount = 6, W = 794, H = 520;
 bool groupsRoute = false;
 int page = 0, dpi = 96, revisionNow = 0;
 bool connected = false, busy = false, exitAfter = false, closingUI = false, waiting = false, modern = false;
+bool trayAvailable = false;
 
 std::thread worker;
 J answer;
@@ -81,6 +82,7 @@ void finish() {
         if (!connected)
             record("Engine connected");
         connected = true;
+        trayAvailable = flag(answer, "trayAvailable");
         state = std::move(answer["state"]);
         auto lang = str(state, "lang", ar ? "ar" : "en") == "ar";
         if (ar != lang) {
@@ -386,7 +388,7 @@ void paint(HDC dc) {
     auto ir = rect(17, 24, 34, 34);
     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, fg);
-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.5.0", L"واجهة خفيفة  ·  1.5.0"), regular, muted);
+    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.6.0", L"واجهة خفيفة  ·  1.6.0"), regular, muted);
     drawText(dc, rect(235, 20, 402, 45), label(page), title, fg);
     auto c = connected ? RGB(54, 179, 126) : RGB(240, 180, 76);
     drawText(dc, rect(622, 26, 142, 34),
@@ -715,9 +717,14 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
             return 0;
         case WM_CLOSE:
-            if (!waiting && !busy && connected && !flag(state, "tray", true)) {
-                quit();
-                return 0;
+            if (!waiting && !busy && connected) {
+                if (!flag(state, "tray", true)) {
+                    quit();
+                    return 0;
+                }
+                if (!trayAvailable && !confirm(tr(L"The notification icon may be unavailable. Close the interface anyway? You can reopen Ouzen from the Start menu.",
+                                                  L"قد تكون أيقونة أوزن غير متاحة بجوار الساعة. هل تريد إغلاق الواجهة؟ يمكنك إعادة فتح أوزن من قائمة ابدأ.")))
+                    return 0;
             }
             [[fallthrough]];
         case Stop:
@@ -799,7 +806,7 @@ int launch() {
     modern = fullOnly || !quickOnly;
     if (modern && route < 0)
         page = 0;
-    record("1.5.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+    record("1.6.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW wc{};
     wc.hInstance = instance;

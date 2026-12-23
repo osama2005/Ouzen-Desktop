@@ -1,6 +1,6 @@
 # Run from PowerShell with .NET 10, MinGW-w64 POSIX x64, Python 3 and NSIS on PATH.
 [CmdletBinding()]
-param([switch]$SkipInstaller, [string]$NativeDirectory)
+param([switch]$SkipInstaller, [string]$NativeDirectory, [string]$OrganizerSourceDirectory)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 function Invoke-Checked {
@@ -40,10 +40,11 @@ if (!$packages.Count) {
     throw 'The application resource index is missing'
 }
 $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length) bytes"}
+& "$PSScriptRoot/build/Build-Organizer.ps1" -Destination (Join-Path $App 'OrganizerEngine') -SourceDirectory $OrganizerSourceDirectory
 Copy-Item Notices -Destination $App -Recurse -Force
 Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
 if (-not $SkipInstaller) {
-    $Setup=Join-Path $Build 'OuzenDesktop-1.5.0-x64-Setup.exe'
+    $Setup=Join-Path $Build 'OuzenDesktop-1.6.0-x64-Setup.exe'
     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }

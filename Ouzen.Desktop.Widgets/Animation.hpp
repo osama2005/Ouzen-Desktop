@@ -69,6 +69,7 @@ inline J thumbnail(const J &msg) {
     if (!liveFace(type))
         throw std::runtime_error("Invalid widget design");
     J entry = {{"type", type}, {"night", flag(msg, "night")}, {"face", "live"}, {"radius", 22}, {"title", false}};
+    if(arabic_faces::kind(type)!=arabic_faces::Kind::none)entry["style"]="glass";
     Panel card("widgets", -1, entry);
     auto [width, height] = card.faceSize();
     card.w = width;

@@ -66,6 +66,11 @@ internal sealed partial class MainWindow
                 v["face"]="live";v["title"]=false;
                 bool wide=WideLiveDesign(type);
                 v["width"]=wide?320:208;v["height"]=wide?136:208;
+                if(ArabicDesign(type)){
+                    v["style"]="glass";v["arabicDigits"]=true;
+                    v["clock12"]=false;v["seconds"]=false;
+                    v["refresh"]=ArabicClockDesign(type)?1:30;
+                }
                 if(type=="water"){v["amount"]=0;v["goal"]=2000;}
                 if(type is "focus" or "glassfocus")v["minutes"]=25;
                 if(type=="cells")v["refresh"]=5;
@@ -148,6 +153,10 @@ internal sealed partial class MainWindow
     void Panels()
     {
         bool widgets=Kind=="widgets", dock=Kind=="docks";
+        if(!widgets&&!dock){
+            OrganizerControls();
+            if(vm.Organizer.B("active"))return;
+        }
         var array=S.A(Kind);
         var active=CurrentPanel()??array.OfType<Obj>().FirstOrDefault();
         if(widgets&&(!widgetEditor||active==null))
@@ -201,15 +210,39 @@ internal sealed partial class MainWindow
         else if(dock)DockView(active);
         else GroupView(active);
     }
+    StackPanel WidgetEditSection(StackPanel owner,string title,bool expanded)
+    {
+        var content = Stack(12);
+        var section = new Expander
+        {
+            Header = Txt(title,15,true,null,true),
+            Content = content,
+            IsExpanded = expanded,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        ToolTipService.SetToolTip(section,title);
+        owner.Children.Add(section);
+        return content;
+    }
     void EditPanel(Obj v, bool dock, bool widget)
     {
         var p = Inspect(v.S("name",L("Properties","الخصائص")));
+        var inspectorRoot = p;
         if(!v.B("enabled",true))p.Children.Add(Hint(L("Hidden on desktop","مخفي على سطح المكتب")));
         var o = v.Copy();
         int i = S.A(Kind).IndexOf(v);
         string type = o.S("type");
         ButtonFull(p, L("Apply changes", "تطبيق التغييرات"), () => Mutate(arr => arr[i] = o.Copy()), true, "\uE73E");
+        StackPanel appearance=p, placement=p, content=p, advanced=p;
         if(widget){
+            p.Children.Add(Hint(L("On the desktop, right-click this widget and choose Customize this widget. Changes below affect only the selected widget.", "على سطح المكتب، اضغط بزر الماوس الأيمن على الويدجت واختر تخصيص هذا الويدجت. التعديلات هنا تخصّ الويدجت المحدّد فقط.")));
+            appearance=WidgetEditSection(inspectorRoot,L("Appearance","المظهر"),true);
+            placement=WidgetEditSection(inspectorRoot,L("Size and position","الحجم والموقع"),false);
+            content=WidgetEditSection(inspectorRoot,L("Content and behavior","المحتوى والتفاعل"),false);
+            content.Children.Add(Hint(L("Available options depend on this widget's type.", "تختلف الخيارات المتاحة حسب نوع الويدجت.")));
+            advanced=WidgetEditSection(inspectorRoot,L("Advanced","خيارات متقدمة"),false);
+            p=appearance;
             var themes = new[] {"light", "dark", "system"};
             var currentTheme = o.S("widgetTheme", o.B("night",true) ? "dark" : "light");
             Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن","حسب ويندوز"]:["Light","Dark","Follow Windows"],
@@ -218,31 +251,39 @@ internal sealed partial class MainWindow
                 if(k!=2)o["night"]=k==1;
                 o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
             });
-            Bool(p,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o,"autoGrid");
-            Num(p,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
-            Bool(p,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
-            Bool(p,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
-            p.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
+            Bool(placement,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o,"autoGrid");
+            Num(placement,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
+            Bool(placement,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
+            Bool(appearance,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
+            placement.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
             if(LiveDesign(type)){
-                p.Children.Add(Hint(Gesture(type)));
+                content.Children.Add(Hint(Gesture(type)));
+                if(ArabicDesign(type)){
+                    Bool(content,L("Arabic-Indic numerals","أرقام عربية ١٢٣"),o,"arabicDigits",true);
+                    if(ArabicClockDesign(type)){
+                        Bool(content,L("12-hour time","نظام ١٢ ساعة"),o,"clock12");
+                        Bool(content,L("Show seconds","عرض الثواني"),o,"seconds");
+                    }
+                }
                 if(type=="water"){
-                    Num(p,L("Water in ml","كمية الماء بالملليلتر"),o,"amount",0,0,20000);
-                    Num(p,L("Goal in ml","الهدف بالملليلتر"),o,"goal",2000,250,20000);
+                    Num(content,L("Water in ml","كمية الماء بالملليلتر"),o,"amount",0,0,20000);
+                    Num(content,L("Goal in ml","الهدف بالملليلتر"),o,"goal",2000,250,20000);
                 }
             }else Choice(p,L("Design","التصميم"),o,"face",["studio","dots"],Ar?["ناعم","منقّط"]:["Studio","Dots"],"studio");
             if(type=="steps"){
-                Num(p,L("Steps entered manually","الخطوات المدخلة يدويًا"),o,"count",0,0,999999);
-                Num(p,L("Goal","الهدف"),o,"goal",10000,1,999999);
+                Num(content,L("Steps entered manually","الخطوات المدخلة يدويًا"),o,"count",0,0,999999);
+                Num(content,L("Goal","الهدف"),o,"goal",10000,1,999999);
             }
-            if(type is "dayprogress" or "yearprogress")p.Children.Add(Hint(L("Click the card to switch between day and year.","انقر على البطاقة للتبديل بين اليوم والسنة.")));
-            if(type is "calendar" or "week" or "planner")p.Children.Add(Hint(L("Scroll to browse. Click the center for today.","مرّر للتنقّل وانقر في الوسط للعودة لليوم.")));
-            if(type=="compass")p.Children.Add(Hint(L("Follows your pointer, not magnetic north. Click to freeze.","يتبع السهم مؤشر الماوس. انقر لتثبيته.")));
+            if(type is "dayprogress" or "yearprogress")content.Children.Add(Hint(L("Click the card to switch between day and year.","انقر على البطاقة للتبديل بين اليوم والسنة.")));
+            if(type is "calendar" or "week" or "planner")content.Children.Add(Hint(L("Scroll to browse. Click the center for today.","مرّر للتنقّل وانقر في الوسط للعودة لليوم.")));
+            if(type=="compass")content.Children.Add(Hint(L("Follows your pointer, not magnetic north. Click to freeze.","يتبع السهم مؤشر الماوس. انقر لتثبيته.")));
         }
         RangeControl(p,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
         ColorChoices(p,L("Background","الخلفية"),o,"bg",widget&&!o.B("night",true)?"#FFFFFF":"#20242E");
         if(widget)ColorChoices(p,L("Text","النص"),o,"fg",!o.B("night",true)?"#111217":"#F4F5F7");
         RangeControl(p,L("Corners","الزوايا"),o,"radius",14,0,90," px");
         SetText(p, L("Name", "الاسم"), o, "name");
+        p=placement;
         Choice(p, L("Display", "الشاشة"), o, "screen", DisplayKeys(false), DisplayNames(false));
         var profiles = ProfileList();
         Choice(p, L("Visible in", "يظهر في"), o, "profile", profiles.ids.Prepend("").ToArray(), profiles.labels.Prepend(L("All profiles", "جميع الأوضاع")).ToArray());
@@ -260,6 +301,7 @@ internal sealed partial class MainWindow
         }
         else
         {
+            p=content;
             if (type is "notes" or "todo" or "text" or "agenda" or "meeting")
                 SetText(p, L("Content", "المحتوى"), o, "text", "", true);
             if (type is "pomodoro" or "focus" or "glassfocus")
@@ -288,21 +330,29 @@ internal sealed partial class MainWindow
             if (type is "pomodoro" or "stopwatch")
                 p.Children.Add(Hint(L("Click the timer to start or pause. Right-click to reset.", "انقر للتشغيل أو الإيقاف، وانقر بالزر الأيمن للتصفير.")));
             if (widget && !LiveDesign(type))
-                Bool(p, L("Show title", "عرض العنوان"), o, "title", true);
+                Bool(appearance, L("Show title", "عرض العنوان"), o, "title", true);
             else if(!widget)
                 Bool(p, L("Collapse", "طي المحتويات"), o, "collapsed");
+            p=placement;
             Bool(p, L("Lock position", "تثبيت الموقع"), o, "locked");
-            Bool(p, L("Click through", "تمرير النقرات"), o, "through");
+            Bool(advanced, L("Click through", "تمرير النقرات"), o, "through");
+            if(widget)advanced.Children.Add(Hint(L("Click-through disables desktop gestures and right-click customization. Turn it off here to restore direct editing.", "تمرير النقرات يمنع الإيماءات والتخصيص المباشر بزر الفأرة الأيمن. أوقفه هنا لاستعادة التخصيص المباشر.")));
             Bool(p, L("Snap to grid", "محاذاة للشبكة"), o, "snap", true);
+            if(widget){
+                Bool(p,L("Smart alignment guides","أدلة المحاذاة الذكية"),o,"smartSnap",true);
+                p.Children.Add(Hint(L("Drag near another widget or the screen edge to align; hold Alt to bypass.", "اسحب قرب ويدجت آخر أو حافة الشاشة للمحاذاة؛ اضغط Alt لتجاوز الأدلة.")));
+            }
             Num(p, L("Width", "العرض"), o, "width", 260, 96, 1600);
             Num(p, L("Height", "الارتفاع"), o, "height", 120, 52, 1600);
             Num(p, "X", o, "x", 32, -8192, 32768);
             Num(p, "Y", o, "y", 32, -8192, 32768);
             ButtonFull(p, L("Reset position", "إعادة الموقع"), () => Mutate(arr => { arr[i]!["x"] = 32; arr[i]!["y"] = 40; arr[i]!["screen"] = ""; }));
         }
+        p=appearance;
         Line(p);
         var styles = dock ? DockStyles : Styles;
-        Select(p, L("Style", "النمط"), styles, Array.IndexOf(styles, o.S("style", "modern")), j =>
+        var styleLabels = widget && Ar ? new[] {"بسيط","تقليدي","عصري","شفاف","زجاجي","مدمج","إطار","مصمت"} : styles;
+        Select(p, L("Style", "النمط"), styleLabels, Array.IndexOf(styles, o.S("style", "modern")), j =>
         {
             var style = styles[j];
             o["style"] = style;
@@ -325,12 +375,13 @@ internal sealed partial class MainWindow
             }
             if (dock || style == "compact")
                 o["bg"] = Swatches[j];
-            if (!rendering)
+            if (!widget && !rendering)
                 Run(() => Mutate(arr => arr[i] = o.Copy()));
         });
+        p=advanced;
         if(!widget) SetText(p, L("Text color", "لون النص"), o, "fg", "#F4F5F7");
-        if(!LiveDesign(type))SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
-        if (widget && !LiveDesign(type))
+        if(!LiveDesign(type)||ArabicDesign(type))SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
+        if (widget && (!LiveDesign(type)||ArabicDesign(type)))
         {
             SetText(p, L("Font", "الخط"), o, "font", "Harmattan");
             Num(p, L("Font size", "حجم الخط"), o, "size", 20, 9, 136);
@@ -339,8 +390,8 @@ internal sealed partial class MainWindow
             Num(p, L("Padding", "الهوامش الداخلية"), o, "pad", 12, 0, 50);
         if ((widget || dock) && !LiveDesign(type))
             Num(p, L("Refresh · seconds", "التحديث بالثواني"), o, "refresh", dock ? 4 : 1, 1, 3600);
-        Bool(p, L("Border", "الحدود"), o, "border");
-        Bool(p, L("Shadow", "الظل"), o, "shadow");
-        ButtonFull(p, L("Save", "حفظ"), () => Mutate(arr => arr[i] = o.Copy()), true);
+        Bool(appearance, L("Border", "الحدود"), o, "border");
+        Bool(appearance, L("Shadow", "الظل"), o, "shadow");
+        ButtonFull(inspectorRoot, L("Save", "حفظ"), () => Mutate(arr => arr[i] = o.Copy()), true);
     }
 }
