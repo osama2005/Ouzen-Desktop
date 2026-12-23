@@ -1,0 +1,298 @@
+# Automated Windows probe, to be run only on the ephemeral hosted candidate job.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$App,[Parameter(Mandatory)][string]$Evidence)
+$ErrorActionPreference='Stop'
+if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'osama2005/Ouzen-Desktop' -or $env:GITHUB_REF -cne 'refs/heads/ouzen-150-tutorial-capture-only'){throw 'Rejected non-disposable test target'}
+if(-not [Environment]::UserInteractive){ 'NOT RUN: hosted runner has no interactive Windows input desktop'; return }
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing.Common
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class OuzenSmoke {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string name,string title);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string name,string title);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint process);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action,uint param,out Rect rect,uint flags);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
+  public static void Click(int x,int y) { if(!SetCursorPos(x,y)) throw new Exception("No input desktop"); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
+}
+'@
+$root=[System.Windows.Automation.TreeScope]::Descendants
+$managed=Join-Path $App 'Ouzen.Desktop.UI.exe'
+$corePath=Join-Path $App 'Ouzen.Desktop.Core.exe'
+$launcher=Join-Path $App 'OuzenDesktop.exe'
+function Wait-True([scriptblock]$PollCondition,[string]$FailureMessage,[int]$Seconds=12) {
+    $stop=[DateTime]::UtcNow.AddSeconds($Seconds)
+    do { $v=& $PollCondition; if($v){return $v}; Start-Sleep -Milliseconds 250 } while([DateTime]::UtcNow -lt $stop)
+    throw $FailureMessage
+}
+function ExactProcess([string]$name,[string]$file) {
+    Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object Path -eq $file | Select-Object -First 1
+}
+function OwnedUiWindow([int]$ExcludePid=0) {
+  $p=ExactProcess 'Ouzen.Desktop.UI' $managed
+  if($null -eq $p -or $p.Id -eq $ExcludePid){return $null}
+  try {
+    $p.Refresh()
+    if($p.HasExited){return $null}
+    $h=[IntPtr]$p.MainWindowHandle
+  } catch [System.InvalidOperationException] {
+    if($p.HasExited){return $null}
+    throw
+  }
+  if($h -eq [IntPtr]::Zero -or !(Owns $h $p.Id) -or ![OuzenSmoke]::IsWindowVisible($h)){return $null}
+  [pscustomobject]@{ Process=$p; Id=$p.Id; Handle=$h }
+}
+function Ui([string[]]$Names,[string]$Type='') {
+  $target=OwnedUiWindow
+  if($null -eq $target){return $null}
+  try {
+    $w=[System.Windows.Automation.AutomationElement]::FromHandle($target.Handle)
+  } catch [System.ArgumentException] {
+    if(!(Owns $target.Handle $target.Id) -or ![OuzenSmoke]::IsWindowVisible($target.Handle)){return $null}
+    throw
+  } catch [System.Windows.Automation.ElementNotAvailableException] {
+    return $null
+  }
+  try {
+    foreach($n in $Names) {
+       $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$n)
+       foreach($e in $w.FindAll($root,$condition)){
+         if(!$e.Current.IsEnabled -or $e.Current.ProcessId -ne $target.Id){continue}
+         if($Type -and $e.Current.ControlType.ProgrammaticName -cne "ControlType.$Type"){continue}
+         return $e
+       }
+    }
+  } catch [System.Windows.Automation.ElementNotAvailableException] {
+    return $null
+  }
+  return $null
+}
+function Use-UI([string[]]$Names,[string]$Type='Button',[switch]$Toggle) {
+    $e=Wait-True {Ui $Names $Type} "Missing user-facing control: $($Names -join ' | ')"
+    $s=$null
+    if($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$s)){ $s.ScrollIntoView() }
+    $p=$null
+    if($Toggle){
+      if(!$e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$p)){throw 'Toggle not accessible'}
+      $p.Toggle()
+    } else {
+      if(!$e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p)){throw 'Button not invokable'}
+      $p.Invoke()
+    }
+}
+function Owns([IntPtr]$h,[uint32]$id) { $x=[uint32]0; $null=[OuzenSmoke]::GetWindowThreadProcessId($h,[ref]$x); $h -ne [IntPtr]::Zero -and $x -eq $id }
+function Capture([IntPtr]$h,[uint32]$id,[string]$Name) {
+   if(!(Owns $h $id) -or ![OuzenSmoke]::IsWindowVisible($h)){throw 'Screenshot target is not the known candidate window'}
+   $null=[OuzenSmoke]::SetForegroundWindow($h)
+   if([OuzenSmoke]::GetForegroundWindow() -ne $h){throw 'Refuse desktop screenshot without candidate foreground'}
+   $r=[OuzenSmoke+Rect]::new(); if(![OuzenSmoke]::GetWindowRect($h,[ref]$r)){throw 'Cannot resolve candidate window bounds'}
+   $width=$r.R-$r.L; $height=$r.B-$r.T
+   if($width -lt 160 -or $height -lt 100 -or $width -gt 5000 -or $height -gt 3000){throw 'Invalid capture bounds'}
+   $bmp=[Drawing.Bitmap]::new($width,$height)
+   $g=[Drawing.Graphics]::FromImage($bmp)
+   try { $g.CopyFromScreen($r.L,$r.T,0,0,$bmp.Size); $bmp.Save((Join-Path $Evidence $Name),[Drawing.Imaging.ImageFormat]::Png) }
+   finally { $g.Dispose(); $bmp.Dispose() }
+}
+function WorkArea { $r=[OuzenSmoke+Rect]::new(); if(![OuzenSmoke]::SystemParametersInfo(48,0,[ref]$r,0)){throw 'Primary work area unavailable'}; "$($r.L),$($r.T),$($r.R),$($r.B)" }
+$nl=@('Collapse sidebar','طي القائمة'); $ns=@('Expand sidebar','توسيع القائمة')
+$widgets=@('Widgets','الويدجت'); $dock=@('Dock','شريط التطبيقات')
+$settings=Join-Path $env:LOCALAPPDATA 'OuzenDesktop\settings.json'
+function Read-SidebarPreference {
+  # The prior workflow required a fresh disposable account. Read only these two booleans.
+  if(!(Test-Path -LiteralPath $settings -PathType Leaf)){return $null}
+  $j=Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json -AsHashtable
+  if($null -eq $j){throw 'Candidate settings JSON did not contain an object'}
+  foreach($key in @('compact','expandSidebarOnNarrow')){
+    if($j.ContainsKey($key) -and $j[$key] -isnot [bool]){throw "Sidebar record $key did not store a boolean"}
+  }
+  [pscustomobject]@{
+    CompactPresent=$j.ContainsKey('compact')
+    NarrowExpandPresent=$j.ContainsKey('expandSidebarOnNarrow')
+    Compact=($j['compact'] -ceq $true)
+    NarrowExpand=($j['expandSidebarOnNarrow'] -ceq $true)
+  }
+}
+function ClientWidth([pscustomobject]$view) {
+  $r=[OuzenSmoke+Rect]::new()
+  if(!(Owns $view.Handle $view.Id) -or ![OuzenSmoke]::GetClientRect($view.Handle,[ref]$r)){return $null}
+  $dpi=[OuzenSmoke]::GetDpiForWindow($view.Handle)
+  if($dpi -eq 0 -or $r.R -le $r.L){return $null}
+  [pscustomobject]@{ Dips=($r.R-$r.L)*96.0/$dpi; Pixels=$r.R-$r.L; Dpi=$dpi }
+}
+function Fit-Narrow([pscustomobject]$view) {
+  $width=Wait-True {ClientWidth $view} 'Could not measure exact owned WinUI client width'
+  if($width.Dips -ge 1010){
+    $outer=[OuzenSmoke+Rect]::new()
+    if(!(Owns $view.Handle $view.Id) -or ![OuzenSmoke]::GetWindowRect($view.Handle,[ref]$outer)){
+      throw 'Cannot resolve own WinUI outer bounds for the narrow fixture'
+    }
+    $target=[int]([Math]::Round(940.0*$width.Dpi/96.0)+($outer.R-$outer.L)-$width.Pixels)
+    # Only the confirmed owned candidate, no system-wide resolution/Explorer changes.
+    if(!(Owns $view.Handle $view.Id) -or ![OuzenSmoke]::SetWindowPos($view.Handle,[IntPtr]::Zero,0,0,$target,($outer.B-$outer.T),22)){
+      throw 'Could not resize owned candidate window for narrow fixture'
+    }
+  }
+  Wait-True {
+    $w=ClientWidth $view
+    if($w -and $w.Dips -lt 1010 -and $w.Dips -ge 760){$w}
+  } 'Owned candidate client area did not meet 760–1010 DIP guarded narrow range'
+}
+function Await-State([pscustomobject]$view,[string[]]$ExpectedRailNames,[bool]$ExpectedCompact,[bool]$ExpectedNarrowExpand,[string]$Stage) {
+  # UIA and disk are tested independently and then rechecked together against the same process.
+  # Distinct variables prevent the poll helper's diagnostics from shadowing the UIA labels.
+  try {
+    $null=Wait-True {
+      $e=Ui $ExpectedRailNames 'Button'
+      if($e -and $e.Current.ProcessId -eq $view.Id){$true}
+    } "UIA expected sidebar control missing at $Stage" 14
+    "QA: observed owned PID $($view.Id) expected UIA sidebar state at $Stage"
+    $null=Wait-True {
+      $flag=Read-SidebarPreference
+      if($flag -and $flag.CompactPresent -and $flag.NarrowExpandPresent -and
+         $flag.Compact -ceq $ExpectedCompact -and $flag.NarrowExpand -ceq $ExpectedNarrowExpand){$true}
+    } "Persisted boolean flags missing/mismatched at $Stage" 14
+    $e=Ui $ExpectedRailNames 'Button'
+    if(!$e -or $e.Current.ProcessId -ne $view.Id){throw "Owned UIA sidebar state changed after observing disk preference at $Stage"}
+  } catch {
+    $expected=Ui $ExpectedRailNames 'Button'
+    $visibleExpected=$null -ne $expected -and $expected.Current.ProcessId -eq $view.Id
+    $flag=Read-SidebarPreference
+    "QA diagnostic: $Stage, expected visible control=$visibleExpected, stateFile=$($null -ne $flag), compact present=$($flag.CompactPresent) value=$($flag.Compact), expandSidebarOnNarrow present=$($flag.NarrowExpandPresent) value=$($flag.NarrowExpand)"
+    throw
+  }
+  $w=ClientWidth $view
+  if($null -eq $w -or $w.Dips -ge 1010){throw "Reflowed outside narrow test range at $Stage"}
+  "QA: $Stage at $([Math]::Round($w.Dips)) DIP, disk compact=$ExpectedCompact narrowExpand=$ExpectedNarrowExpand, owned PID $($view.Id)"
+}
+function Reopen-Ui([pscustomobject]$view) {
+  if(!(Owns $view.Handle $view.Id) -or
+     ![OuzenSmoke]::PostMessage($view.Handle,16,[IntPtr]::Zero,[IntPtr]::Zero) -or
+     !$view.Process.WaitForExit(12000)){throw 'Managed UI did not close normally; persistence cannot be verified'}
+  Write-Host "QA: original managed PID $($view.Id) exited after WM_CLOSE"
+  $null=Start-Process -FilePath $launcher -WorkingDirectory $App -ArgumentList '--full','walls' -PassThru
+  $next=Wait-True {OwnedUiWindow $view.Id} 'Launcher did not produce a new visible candidate UI' 20
+  $w=Fit-Narrow $next
+  Write-Host "QA: reopened new PID $($next.Id), HWND $($next.Handle.ToInt64()), $([Math]::Round($w.Dips)) DIP"
+  return $next
+}
+$view=Wait-True { OwnedUiWindow } 'Prior FullSmoke did not leave a visible, candidate-owned native WinUI entry point active'
+$width=Fit-Narrow $view
+"QA: initialized owned WinUI PID $($view.Id), HWND $($view.Handle.ToInt64()), $([Math]::Round($width.Dips)) DIP"
+$e=ExactProcess 'Ouzen.Desktop.Core' $corePath
+if(-not $e){throw 'Missing tied Core process'}
+$before=Read-SidebarPreference
+if($before -and ($before.Compact -or $before.NarrowExpand)){throw 'Expected no explicit preference in the fresh hosted profile'}
+$null=Wait-True {Ui $ns 'Button'} 'An untouched narrow sidebar should automatically collapse'
+Use-UI $ns
+Await-State $view $nl $false $true 'manually expanded the narrow sidebar'
+Use-UI $widgets
+$null=Wait-True {Ui @('Productivity','الإنتاجية') 'Button'} 'Prominent real widget categories missing'
+Use-UI @('Productivity','الإنتاجية')
+$null=Wait-True {Ui @('Time','الوقت والتاريخ') 'Button'} 'Widget filter controls disappeared after selecting'
+'QA: actual widget categories present after category selection'
+$capture=Wait-True {
+  $w=OwnedUiWindow; if($w -and $w.Id -eq $view.Id){$w}
+} 'Cannot resolve the same owned candidate window for widget evidence'
+Capture $capture.Handle $capture.Id '01-widgets.png'
+'QA: captured widget evidence from owned window'
+$view=Reopen-Ui $capture
+Await-State $view $nl $false $true 'explicit narrow expansion persisted in the new window'
+Use-UI $nl
+Await-State $view $ns $true $false 'manually collapsed and removed narrow expansion override'
+$view=Reopen-Ui $view
+Await-State $view $ns $true $false 'manual collapse persisted in a second new window'
+'PASS: Sidebar accessibility, widget category navigation, and both explicit narrow preferences survived actual process reopen'
+$e=ExactProcess 'Ouzen.Desktop.Core' $corePath
+if(!$e){throw 'Missing tied Core after launcher reopen'}
+$stock=[OuzenSmoke]::FindWindow('Shell_TrayWnd',$null)
+if($stock -eq [IntPtr]::Zero -or ![OuzenSmoke]::IsWindowVisible($stock)){ 'NOT RUN: hosted runner has no visible native Explorer taskbar'; return }
+$stockPid=[uint32]0; $null=[OuzenSmoke]::GetWindowThreadProcessId($stock,[ref]$stockPid)
+if((Get-Process -Id $stockPid -ErrorAction Stop).ProcessName -cne 'explorer'){ throw 'Taskbar class owned by unexpected process' }
+$work=WorkArea
+$engineLog=Join-Path $env:LOCALAPPDATA 'OuzenDesktop\engine.log'
+$refusalPattern='Windows taskbar replacement unavailable|تعذر استبدال شريط المهام، تم إبقاء شريط ويندوز.'
+function RefusalCount {
+  if(Test-Path -LiteralPath $engineLog){
+    return @(Select-String -LiteralPath $engineLog -Pattern $refusalPattern).Count
+  }
+  return 0
+}
+$beforeRefusal=RefusalCount
+"QA: confirmed native Explorer taskbar PID $stockPid before opt-in"
+try {
+  Use-UI $dock
+  $off=@('Enable dock with the shortcuts shown','تفعيل الشريط بالاختصارات المعروضة')
+  if(Ui $off){Use-UI $off '' -Toggle}
+  Use-UI @('Use Ouzen instead of the main Windows taskbar','استخدام أوزن بدل شريط مهام ويندوز الرئيسي') '' -Toggle
+  Use-UI @('Apply changes','تطبيق التغييرات','Create dock','إنشاء الشريط')
+  $resolution=Wait-True {
+    if(![OuzenSmoke]::IsWindowVisible($stock)){return 'replaced'}
+    if((RefusalCount) -gt $beforeRefusal){return 'refused'}
+  } 'Replacement neither activated nor visibly refused'
+  if($resolution -eq 'refused'){
+    if((WorkArea) -cne $work){throw 'Refused replacement altered work area'}
+    'PASS: Safe visible refusal; NOT RUN: installed-app Start/restore needs an eligible, interactive stock taskbar'
+    return
+  }
+  $r=[OuzenSmoke+Rect]::new()
+  $null=[OuzenSmoke]::GetWindowRect($stock,[ref]$r)
+  $dockWin=Wait-True {
+    $h=[IntPtr]::Zero
+    do {
+      $h=[OuzenSmoke]::FindWindowEx([IntPtr]::Zero,$h,'OuzenPanel','Ouzen Panel')
+      if((Owns $h $e.Id) -and [OuzenSmoke]::IsWindowVisible($h)) {
+        $b=[OuzenSmoke+Rect]::new()
+        if([OuzenSmoke]::GetWindowRect($h,[ref]$b) -and [Math]::Abs($b.L-$r.L) -le 4 -and [Math]::Abs($b.R-$r.R) -le 4 -and [Math]::Abs($b.B-$r.B) -le 4){return $h}
+      }
+    } while ($h -ne [IntPtr]::Zero)
+  } 'No visible replacement owned by candidate Core at native taskbar bounds'
+  $r=[OuzenSmoke+Rect]::new()
+  if(![OuzenSmoke]::GetWindowRect($dockWin,[ref]$r)){throw 'Replacement geometry unavailable'}
+  [OuzenSmoke]::Click($r.L+16,[int](($r.T+$r.B)/2))
+  $start=Wait-True {
+    $h=[OuzenSmoke]::FindWindow('OuzenStartPanel',$null)
+    if((Owns $h $e.Id) -and [OuzenSmoke]::IsWindowVisible($h)){ return $h }
+    if([OuzenSmoke]::IsWindowVisible($stock)){return 'fallback'}
+  } 'No actual app-owned Start window or visible safe fallback after clicking the replacement'
+  if($start -is [string] -and $start -ceq 'fallback') {
+    if((WorkArea) -cne $work){throw 'App fallback altered work area'}
+    'PASS: Real Start failure restored native Explorer; NOT RUN: successful Start listing on this host'
+    return
+  }
+  $search=[OuzenSmoke]::FindWindowEx($start,[IntPtr]::Zero,'Edit',$null)
+  $list=[OuzenSmoke]::FindWindowEx($start,[IntPtr]::Zero,'ListBox',$null)
+  # LB_GETCOUNT checks that the real AppsFolder data path populated the visible native control.
+  if(!(Owns $search $e.Id) -or !(Owns $list $e.Id) -or [OuzenSmoke]::SendMessage($list,395,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -le 0){throw 'Native Start did not surface installed-app results'}
+  'QA: app-owned native Start displayed at least one real installed-app row'
+  Capture $start $e.Id '02-native-start.png'
+  $restore=Wait-True {
+    $button=[OuzenSmoke]::FindWindowEx($start,[IntPtr]::Zero,'Button','Restore Windows taskbar')
+    if(!$button.ToInt64()){$button=[OuzenSmoke]::FindWindowEx($start,[IntPtr]::Zero,'Button','استعد شريط ويندوز')}
+    if(Owns $button $e.Id){$button}
+  } 'Native Start has no actual Restore control'
+  if(![OuzenSmoke]::PostMessage($restore,245,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Unable to invoke candidate Restore'}
+  $null=Wait-True { (Owns $stock $stockPid) -and [OuzenSmoke]::IsWindowVisible($stock) -and ((WorkArea) -ceq $work) } 'Native Explorer/work area not restored'
+  'PASS: Real native Start + installed-app list + Restore returned same visible Explorer/work area'
+} finally {
+  if((Owns $stock $stockPid) -and ![OuzenSmoke]::IsWindowVisible($stock)){
+    # Clean WM_CLOSE sends the product through its actual bounded restoration path.
+    $w=[IntPtr]::Zero
+    do {
+      $w=[OuzenSmoke]::FindWindowEx([IntPtr]::Zero,$w,'Ouzen.Desktop.Engine','Ouzen Engine')
+      if(Owns $w $e.Id){$null=[OuzenSmoke]::PostMessage($w,16,[IntPtr]::Zero,[IntPtr]::Zero); break}
+    } while($w -ne [IntPtr]::Zero)
+    $null=Wait-True {(Owns $stock $stockPid) -and [OuzenSmoke]::IsWindowVisible($stock)} 'Cleanup: restoration was not proven'
+  }
+}
