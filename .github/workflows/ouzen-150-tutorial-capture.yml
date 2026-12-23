@@ -20,7 +20,7 @@ jobs:
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        fetch-depth: 5
+        fetch-depth: 7
         persist-credentials: false
     - name: Fail closed unless reviewed pins and allowed commits match
       shell: pwsh
@@ -33,7 +33,18 @@ jobs:
            $env:INSTALL_HARNESS_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:ARTIFACT_NAME -cnotmatch '^OuzenDesktop-1\.5\.0-[A-Za-z0-9._-]{1,90}$'){throw 'Incomplete manual review pins'}
         if($env:ARTIFACT_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:ARTIFACT_BYTES -cnotmatch '^[0-9]{5,10}$' -or
            $env:PROVENANCE_SHA -cnotmatch '^[0-9a-f]{64}$'){throw 'Missing exact outer and provenance evidence pins'}
-        $head=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        $createWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $createWorkflow.Count -ne 2){throw 'Expected one new workflow parent'}
+        $createWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $createWorkflow[0])
+        if($LASTEXITCODE -ne 0 -or $createWorkflowPaths.Count -ne 1 -or $createWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-150-tutorial-capture.yml"){throw 'Unexpected R13 workflow path'}
+        $createScript=(git rev-list --parents -n 1 $createWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $createScript.Count -ne 2 -or $createScript[1] -cne '181e6f264cc61d980b180aad423f2de7fef90d20'){throw 'Unexpected R13 Dock fixture commit ancestry'}
+        $createPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $createScript[0])
+        $expectedR13=@("A`t.github/qa/ouzen-150-runtime-dock-create.ps1","A`t.github/qa/ouzen-150-tutorial-capture-owned.ps1")
+        if($LASTEXITCODE -ne 0 -or $createPaths.Count -ne 2 -or @(Compare-Object $expectedR13 $createPaths -CaseSensitive).Count -ne 0){throw 'Unexpected paths outside two reviewed R13 QA files'}
+        $createPrevious=git rev-parse "$($createScript[1]):.github/workflows/ouzen-150-tutorial-capture.yml"
+        if($LASTEXITCODE -ne 0 -or $createPrevious -cne 'ca74583afad4ce6945bef4aef44a946b75f4704a'){throw 'Unreviewed R12 workflow predecessor'}
+        $head=(git rev-list --parents -n 1 $createScript[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
         if($LASTEXITCODE -ne 0 -or $head.Count -ne 2){throw 'Unexpected new workflow commit'}
         $headPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $head[0])
         if($LASTEXITCODE -ne 0 -or $headPaths.Count -ne 1 -or $headPaths[0] -cne "M`t.github/workflows/ouzen-150-tutorial-capture.yml"){throw 'Unexpected new workflow paths'}
@@ -52,7 +63,7 @@ jobs:
         $parentPaths=@(git diff-tree --no-commit-id --name-status -r $oldWorkflow[1])
         $expect=@("A`t.github/qa/ouzen-150-installer-smoke.ps1","A`t.github/qa/ouzen-150-tutorial-capture.ps1","A`t.github/qa/ouzen-150-verified-pe-reader.py","A`t.github/qa/ouzen-150-real-runtime-smoke.ps1")
         if($LASTEXITCODE -ne 0 -or $parentPaths.Count -ne $expect.Count -or @($parentPaths | Where-Object {$_ -cnotin $expect}).Count){throw 'Unexpected harness paths'}
-        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- .github/qa/ouzen-150-tutorial-capture.ps1 .github/qa/ouzen-150-installer-smoke.ps1 .github/qa/ouzen-150-verified-pe-reader.py .github/qa/ouzen-150-real-runtime-smoke.ps1 .github/qa/ouzen-150-runtime-dock-selector.ps1
+        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- .github/qa/ouzen-150-tutorial-capture.ps1 .github/qa/ouzen-150-installer-smoke.ps1 .github/qa/ouzen-150-verified-pe-reader.py .github/qa/ouzen-150-real-runtime-smoke.ps1 .github/qa/ouzen-150-runtime-dock-selector.ps1 .github/qa/ouzen-150-runtime-dock-create.ps1 .github/qa/ouzen-150-tutorial-capture-owned.ps1
         if($LASTEXITCODE -ne 0){throw 'Cannot materialize four allowlisted reviewed QA files as exact LF'}
         $harness='.github/qa/ouzen-150-tutorial-capture.ps1'
         # Compare immutable Git blob bytes and execution file hash (LF must be staged and checked out unchanged).
@@ -66,7 +77,11 @@ jobs:
         if((Get-FileHash -LiteralPath $runtime).Hash.ToLowerInvariant() -cne $env:RUNTIME_HARNESS_SHA){throw 'Unexpected real runtime harness SHA'}
         $runtimeSelector='.github/qa/ouzen-150-runtime-dock-selector.ps1'
         if((Get-FileHash -LiteralPath $runtimeSelector).Hash.ToLowerInvariant() -cne $env:DOCK_SELECTOR_SHA){throw 'Unexpected exact runtime selector correction SHA'}
-        foreach($script in @($harness,$install,$runtime,$runtimeSelector)){
+        $dockCreate='.github/qa/ouzen-150-runtime-dock-create.ps1'
+        if((Get-FileHash -LiteralPath $dockCreate).Hash.ToLowerInvariant() -cne $env:DOCK_CREATE_SHA){throw 'Unexpected exact Dock creation fixture SHA'}
+        $ownedCapture='.github/qa/ouzen-150-tutorial-capture-owned.ps1'
+        if((Get-FileHash -LiteralPath $ownedCapture).Hash.ToLowerInvariant() -cne $env:CAPTURE_OWNED_SHA){throw 'Unexpected app-owned tutorial harness SHA'}
+        foreach($script in @($harness,$install,$runtime,$runtimeSelector,$dockCreate,$ownedCapture)){
           $tokens=$null; $errors=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)
           if($errors.Count -ne 0){throw 'PowerShell parser rejected harness'}
@@ -190,7 +205,7 @@ jobs:
         $null=New-Item -ItemType Directory -Path $out
         ./Ouzen.Desktop.Tests/FullSmoke.ps1 -App $app
         if(-not $?){throw 'Actual portable launcher/WinUI smoke failed'}
-        ./.github/qa/ouzen-150-runtime-dock-selector.ps1 -App $app -Evidence $out |
+        ./.github/qa/ouzen-150-runtime-dock-create.ps1 -App $app -Evidence $out |
           Tee-Object -FilePath (Join-Path $out 'ui-acceptance.txt')
         if(!(Select-String -LiteralPath (Join-Path $out 'ui-acceptance.txt') -Quiet -SimpleMatch 'PASS: Sidebar accessibility, widget category navigation, and both explicit narrow preferences survived actual process reopen')){
           throw 'Required actual WinUI sidebar persistence and Widgets checks did not pass'
@@ -221,7 +236,7 @@ jobs:
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        fetch-depth: 5
+        fetch-depth: 7
         persist-credentials: false
     - name: Fail closed unless reviewed pins and allowed commits match
       shell: pwsh
@@ -234,7 +249,18 @@ jobs:
            $env:INSTALL_HARNESS_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:ARTIFACT_NAME -cnotmatch '^OuzenDesktop-1\.5\.0-[A-Za-z0-9._-]{1,90}$'){throw 'Incomplete manual review pins'}
         if($env:ARTIFACT_SHA -cnotmatch '^[0-9a-f]{64}$' -or $env:ARTIFACT_BYTES -cnotmatch '^[0-9]{5,10}$' -or
            $env:PROVENANCE_SHA -cnotmatch '^[0-9a-f]{64}$'){throw 'Missing exact outer and provenance evidence pins'}
-        $head=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        $createWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $createWorkflow.Count -ne 2){throw 'Expected one new workflow parent'}
+        $createWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $createWorkflow[0])
+        if($LASTEXITCODE -ne 0 -or $createWorkflowPaths.Count -ne 1 -or $createWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-150-tutorial-capture.yml"){throw 'Unexpected R13 workflow path'}
+        $createScript=(git rev-list --parents -n 1 $createWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $createScript.Count -ne 2 -or $createScript[1] -cne '181e6f264cc61d980b180aad423f2de7fef90d20'){throw 'Unexpected R13 Dock fixture commit ancestry'}
+        $createPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $createScript[0])
+        $expectedR13=@("A`t.github/qa/ouzen-150-runtime-dock-create.ps1","A`t.github/qa/ouzen-150-tutorial-capture-owned.ps1")
+        if($LASTEXITCODE -ne 0 -or $createPaths.Count -ne 2 -or @(Compare-Object $expectedR13 $createPaths -CaseSensitive).Count -ne 0){throw 'Unexpected paths outside two reviewed R13 QA files'}
+        $createPrevious=git rev-parse "$($createScript[1]):.github/workflows/ouzen-150-tutorial-capture.yml"
+        if($LASTEXITCODE -ne 0 -or $createPrevious -cne 'ca74583afad4ce6945bef4aef44a946b75f4704a'){throw 'Unreviewed R12 workflow predecessor'}
+        $head=(git rev-list --parents -n 1 $createScript[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
         if($LASTEXITCODE -ne 0 -or $head.Count -ne 2){throw 'Unexpected new workflow commit'}
         $headPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $head[0])
         if($LASTEXITCODE -ne 0 -or $headPaths.Count -ne 1 -or $headPaths[0] -cne "M`t.github/workflows/ouzen-150-tutorial-capture.yml"){throw 'Unexpected new workflow paths'}
@@ -253,7 +279,7 @@ jobs:
         $parentPaths=@(git diff-tree --no-commit-id --name-status -r $oldWorkflow[1])
         $expect=@("A`t.github/qa/ouzen-150-installer-smoke.ps1","A`t.github/qa/ouzen-150-tutorial-capture.ps1","A`t.github/qa/ouzen-150-verified-pe-reader.py","A`t.github/qa/ouzen-150-real-runtime-smoke.ps1")
         if($LASTEXITCODE -ne 0 -or $parentPaths.Count -ne $expect.Count -or @($parentPaths | Where-Object {$_ -cnotin $expect}).Count){throw 'Unexpected harness paths'}
-        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- .github/qa/ouzen-150-tutorial-capture.ps1 .github/qa/ouzen-150-installer-smoke.ps1 .github/qa/ouzen-150-verified-pe-reader.py .github/qa/ouzen-150-real-runtime-smoke.ps1 .github/qa/ouzen-150-runtime-dock-selector.ps1
+        git -c core.autocrlf=false -c core.eol=lf checkout-index --force -- .github/qa/ouzen-150-tutorial-capture.ps1 .github/qa/ouzen-150-installer-smoke.ps1 .github/qa/ouzen-150-verified-pe-reader.py .github/qa/ouzen-150-real-runtime-smoke.ps1 .github/qa/ouzen-150-runtime-dock-selector.ps1 .github/qa/ouzen-150-runtime-dock-create.ps1 .github/qa/ouzen-150-tutorial-capture-owned.ps1
         if($LASTEXITCODE -ne 0){throw 'Cannot materialize four allowlisted reviewed QA files as exact LF'}
         $harness='.github/qa/ouzen-150-tutorial-capture.ps1'
         # Compare immutable Git blob bytes and execution file hash (LF must be staged and checked out unchanged).
@@ -267,7 +293,11 @@ jobs:
         if((Get-FileHash -LiteralPath $runtime).Hash.ToLowerInvariant() -cne $env:RUNTIME_HARNESS_SHA){throw 'Unexpected real runtime harness SHA'}
         $runtimeSelector='.github/qa/ouzen-150-runtime-dock-selector.ps1'
         if((Get-FileHash -LiteralPath $runtimeSelector).Hash.ToLowerInvariant() -cne $env:DOCK_SELECTOR_SHA){throw 'Unexpected exact runtime selector correction SHA'}
-        foreach($script in @($harness,$install,$runtime,$runtimeSelector)){
+        $dockCreate='.github/qa/ouzen-150-runtime-dock-create.ps1'
+        if((Get-FileHash -LiteralPath $dockCreate).Hash.ToLowerInvariant() -cne $env:DOCK_CREATE_SHA){throw 'Unexpected exact Dock creation fixture SHA'}
+        $ownedCapture='.github/qa/ouzen-150-tutorial-capture-owned.ps1'
+        if((Get-FileHash -LiteralPath $ownedCapture).Hash.ToLowerInvariant() -cne $env:CAPTURE_OWNED_SHA){throw 'Unexpected app-owned tutorial harness SHA'}
+        foreach($script in @($harness,$install,$runtime,$runtimeSelector,$dockCreate,$ownedCapture)){
           $tokens=$null; $errors=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)
           if($errors.Count -ne 0){throw 'PowerShell parser rejected harness'}
@@ -385,7 +415,7 @@ jobs:
       shell: pwsh
       run: |
         $ErrorActionPreference='Stop'
-        ./.github/qa/ouzen-150-tutorial-capture.ps1 -App (Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-app') -Evidence (Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-evidence') -PortableDigest $env:PORTABLE_SHA -SourceRun $env:SOURCE_RUN -SourceArtifact $env:SOURCE_ARTIFACT -SourceHead $env:SOURCE_HEAD
+        ./.github/qa/ouzen-150-tutorial-capture-owned.ps1 -App (Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-app') -Evidence (Join-Path $env:RUNNER_TEMP 'ouzen-150-tutorial-evidence') -PortableDigest $env:PORTABLE_SHA -SourceRun $env:SOURCE_RUN -SourceArtifact $env:SOURCE_ARTIFACT -SourceHead $env:SOURCE_HEAD
     - name: Keep only app-owned PNGs and nonprivate capture manifest for review
       if: success()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -418,3 +448,5 @@ env:
   PARSER_SHA: 883ae86539384464daaf2a854f99dd3a695c21a4f9df3f3883c32cdb13b27ebf
   RUNTIME_HARNESS_SHA: 190fb6460fc146e04184da35d762e8b661e27b8d9bdf7032110f261142a42120
   DOCK_SELECTOR_SHA: 2677afbe87600a89cb76b9b2997595fad234baa5e478b22527f12fd9b7883492
+  DOCK_CREATE_SHA: cc698e3ef65560aff48772ba81da0503cff4a9e39ab7003d3d85f1e09a465b9f
+  CAPTURE_OWNED_SHA: 8a8605958e1a5b60178e7bfc0405b1c1df9009ef4f7d2b7d3de6b2f345653103
