@@ -123,9 +123,9 @@ A separate Windows Server 2025 run of the same package created the replacement D
 
 ![Ouzen Start lists apps installed in the test environment](docs/screens/v1.5.0/native-start-EN.png)
 
-### Actual application screenshots and Arabic walkthroughs
+### Actual application screenshots
 
-These are historical real English-language stills from the tested preceding 1.5.0 app, not new 1.6.0 captures. The three silent videos use those screenshots with Arabic explanatory captions; they are not live recordings.
+These are historical real English-language stills from the tested preceding 1.5.0 app, not new 1.6.0 captures.
 
 ![Home with collapsed sidebar](docs/screens/v1.5.0/home-EN.png)
 
@@ -133,7 +133,6 @@ These are historical real English-language stills from the tested preceding 1.5.
 
 ![Widget gallery and visible categories](docs/screens/v1.5.0/widgets-EN.png)
 
-[Sidebar](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.5.0/OuzenDesktop-1.5.0-Screenshot-Guide-Sidebar-AR.mp4) · [Appearance](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.5.0/OuzenDesktop-1.5.0-Screenshot-Guide-Appearance-AR.mp4) · [Widget gallery](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.5.0/OuzenDesktop-1.5.0-Screenshot-Guide-Widgets-Gallery-AR.mp4)
 
 ## Build on Windows
 
