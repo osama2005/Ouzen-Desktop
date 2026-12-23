@@ -30,7 +30,19 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $revision=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $sdkRevision=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $sdkRevision.Count -ne 2 -or $sdkRevision[1] -cne '0d1239dc5aaa952a4563b25a154290791640d165'){
+            throw 'Expected only the pinned SDK selection repair atop the approved LF worktree revision'
+          }
+          $sdkRevisionPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $sdkRevision[0])
+          if($LASTEXITCODE -ne 0 -or $sdkRevisionPaths.Count -ne 1 -or $sdkRevisionPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'SDK repair may modify exactly the verification workflow'
+          }
+          $priorYaml=git rev-parse "$($sdkRevision[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $priorYaml -cne 'e3b2b267ea6114b6612756c187089ead2e968c6c'){
+            throw 'Previous LF repair YAML did not match approved blob'
+          }
+          $revision=(git rev-list --parents -n 1 $sdkRevision[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $revision.Count -ne 2 -or $revision[1] -cne '9502f6cc82b776113dd1d0876715b5d9c67f0f27'){
             throw 'Expected only a verification repair atop the known previous HEAD'
           }
@@ -59,9 +71,16 @@ jobs:
             throw 'First commit must add only the two reviewed inert patches'
           }
           # Use a new LF worktree rather than re-materializing an already checked out Windows tree.
-          $candidate=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          if(Test-Path -LiteralPath $candidate){throw 'Refuse reuse of a worktree path'}
-          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $revision[0]
+          $capsule=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $capsule){throw 'Refuse reuse of a sandbox capsule path'}
+          $null=New-Item -ItemType Directory -Path $capsule
+          $sdkPin=Join-Path $capsule 'global.json'
+          Set-Content -LiteralPath $sdkPin -NoNewline -Encoding utf8NoBOM -Value '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}'
+          if((Get-FileHash -LiteralPath $sdkPin -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e'){
+            throw 'Runner-only SDK manifest differs from pinned exact bytes'
+          }
+          $candidate=Join-Path $capsule 'source'
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $sdkRevision[0]
           if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
           Set-Location -LiteralPath $candidate
           $env:GIT_CONFIG_COUNT='2'
@@ -70,7 +89,7 @@ jobs:
           $env:GIT_CONFIG_KEY_1='core.eol'
           $env:GIT_CONFIG_VALUE_1='lf'
           $gotHead=git rev-parse HEAD
-          if($LASTEXITCODE -ne 0 -or $gotHead -cne $revision[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $sdkRevision[0]){throw 'Detached worktree does not point at exact verified HEAD'}
           $unexpected=@(git status --porcelain=v1 --untracked-files=all)
           if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
           if($unexpected.Count){
@@ -157,11 +176,14 @@ jobs:
         env:
           MSYS2_BASE: ${{ steps.mingw.outputs.msys2-location }}
         run: |
-          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $expected=Join-Path (Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") 'source'
           if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
           Set-Location -LiteralPath $expected
           $head=git rev-parse HEAD
           if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
+          $sdkFile=Join-Path (Split-Path -Parent $expected) 'global.json'
+          if((Get-FileHash -LiteralPath $sdkFile -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e' -or
+              (Test-Path -LiteralPath (Join-Path $expected 'global.json'))){throw 'A working copy cannot override the exact SDK capsule'}
           $gccDir = Join-Path $env:MSYS2_BASE 'mingw64\bin'
           $gxx = Join-Path $gccDir 'g++.exe'
           if (!(Test-Path -LiteralPath $gxx)) { throw 'Expected MSYS2 x64 MinGW compiler' }
@@ -184,21 +206,31 @@ jobs:
       - name: Run secure updater fixtures using simulated HTTP responses
         shell: pwsh
         run: |
-          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $expected=Join-Path (Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") 'source'
           if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
           Set-Location -LiteralPath $expected
           $head=git rev-parse HEAD
           if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
+          $sdkFile=Join-Path (Split-Path -Parent $expected) 'global.json'
+          if((Get-FileHash -LiteralPath $sdkFile -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e' -or
+              (Test-Path -LiteralPath (Join-Path $expected 'global.json'))){throw 'A working copy cannot override the exact SDK capsule'}
+          $selectedSdk=dotnet --version
+          if($LASTEXITCODE -ne 0 -or $selectedSdk -cne $env:DOTNET_SDK){throw "Unexpected resolved .NET SDK $selectedSdk"}
           dotnet run --project Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Updater fixtures failed' }
       - name: Build exact portable and NSIS installer without installing the product
         shell: pwsh
         run: |
-          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $expected=Join-Path (Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") 'source'
           if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
           Set-Location -LiteralPath $expected
           $head=git rev-parse HEAD
           if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
+          $sdkFile=Join-Path (Split-Path -Parent $expected) 'global.json'
+          if((Get-FileHash -LiteralPath $sdkFile -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e' -or
+              (Test-Path -LiteralPath (Join-Path $expected 'global.json'))){throw 'A working copy cannot override the exact SDK capsule'}
+          $selectedSdk=dotnet --version
+          if($LASTEXITCODE -ne 0 -or $selectedSdk -cne $env:DOTNET_SDK){throw "Unexpected resolved .NET SDK $selectedSdk"}
           choco install nsis.portable --version=3.11.0 --source=https://community.chocolatey.org/api/v2/ --no-progress --yes
           if($LASTEXITCODE -ne 0){throw 'Pinned portable NSIS dependency did not install'}
           $nsis=(Get-Command makensis -ErrorAction Stop).Source
@@ -242,11 +274,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $expected=Join-Path (Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT") 'source'
           if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
           Set-Location -LiteralPath $expected
           $head=git rev-parse HEAD
           if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
+          $sdkFile=Join-Path (Split-Path -Parent $expected) 'global.json'
+          if((Get-FileHash -LiteralPath $sdkFile -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e' -or
+              (Test-Path -LiteralPath (Join-Path $expected 'global.json'))){throw 'A working copy cannot override the exact SDK capsule'}
           if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected fresh disposable account'}
           $app=(Resolve-Path 'artifacts/app').Path
           $out=Join-Path $env:RUNNER_TEMP 'ouzen-150-evidence'
