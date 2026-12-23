@@ -1,0 +1,409 @@
+# UNEXECUTED REVIEW TEMPLATE: do not stage or run until the root has approved
+# nine successful actual exact-byte lanes and actual screenshot receipt. REVIEW_* values deliberately fail before any repository write.
+name: Ouzen Desktop 1.7.0 exact verified release
+'on':
+  push:
+    branches: [ouzen-170-final-release-staging]
+    paths: ['.github/workflows/ouzen-desktop-v170-release.yml']
+permissions: {}
+concurrency:
+  group: ouzen-desktop-exact-v170-delivery
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-170-final-release-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: 'osama2005/Ouzen-Desktop'
+      BASE: '2aee9e5e0c000d219bb86e6eb135b9eb2b5af921'
+      BASE_TREE: '7060c0044350ccc19f7a81d06f52fd14f241feb1'
+      EXE_BYTES: '74475786'
+      R3_SOURCE_BYTES: '6738189'
+      CAPTURE_ARTIFACT_ID: '17697790620'
+      PREVIOUS: 'v1.6.0'
+      VERSION: 'v1.7.0'
+      R3_RUN: '51410184741'
+      R3_HEAD: 'a5b0a8638d3b9a62de3ec28fe93c72d4f9b25a75'
+      R3_BUILD_JOB: '158852024531'
+      R3_QA_ID: '17697591039'
+      R3_QA_BYTES: '81284'
+      R3_QA_SHA: '6778053dba810b659ddffc9f4d7a35d4e8f3133a93f588ddd5beb1b18bb8d25b'
+      R3_PACKAGE_ID: '17695653305'
+      R3_PACKAGE_NAME: 'OuzenDesktop-1.7.0-verified-build-not-release'
+      R3_PACKAGE_SHA: 'd02395d65248f1d50543244b6409465b1bbaf3313b4a1498e8e9ef419e0d0515'
+      R3_PACKAGE_BYTES: '190430386'
+      R3_SOURCE_SHA: 'e27dc61986fd5ab2f7c7c42399a081fc4b85f830677c8b705e7e045a83f40f40'
+      EXE_SHA: '9546bff03abe7c5b2e45b928363943d1674aec0d95c5708eeadc9b741038bcdb'
+      PORTABLE_SHA: '2a8abd6f87868dd3cba4643a13881ac505b22cfb597c6180bbab3fd7910ec62c'
+      PORTABLE_BYTES: '109214989'
+      PRODUCT_TREE: 'a8b9bb93eb58d86750b8f9dc7270405bf590d82c'
+      PATCH_FILE: 'ouzen-170-product.patch'
+      PATCH_SHA: '05358ec9a880170792be44d4116fe354107f18ad48496d36e270f93ba9103e57'
+      PATCH_BYTES: '154844'
+      PRODUCT_PATH_COUNT: '28'
+      DOCS_FILE: 'ouzen-170-reviewed-docs.zip'
+      DOCS_SHA: 'a1af9e0ec461f773156e0f0189f126433c4cc3dd4643be7c2c38872064c95a6c'
+      DOCS_BYTES: '492440'
+      RECEIPT_FILE: 'ouzen-v170-delivery-receipt.json'
+      RECEIPT_SHA: 'eacb5d8c93a0dc165fc95fbb9c1244aedad0bf9165ffe6376c9a29c0315f34c6'
+      SOURCE_REF: 'ouzen-v170-verified-release-source'
+      PRODUCT_COMMIT: 'a5f1dbfd6394efaa8f025cdfb0a2aaac447e2e21'
+      DOCS_COMMIT: '572b774dd3653f3e233b6a65acb8bc9af7e95aee'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact reviewed staging and completed exact-byte build/runtime evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          for n in PRODUCT_COMMIT DOCS_COMMIT; do [[ "${!n}" =~ ^[0-9a-f]{40}$ ]]; done
+          for n in DOCS_SHA RECEIPT_SHA; do [[ "${!n}" =~ ^[0-9a-f]{64}$ ]]; done
+          for n in DOCS_BYTES CAPTURE_ARTIFACT_ID; do [[ "${!n}" =~ ^[1-9][0-9]*$ ]]; done
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse "$BASE^{tree}")" == "$BASE_TREE" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $DOCS_COMMIT" ]]
+          [[ "$(git rev-list --parents -n1 "$DOCS_COMMIT")" == "$DOCS_COMMIT $PRODUCT_COMMIT" ]]
+          [[ "$(git rev-list --parents -n1 "$PRODUCT_COMMIT")" == "$PRODUCT_COMMIT $BASE" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'A\t.github/workflows/ouzen-desktop-v170-release.yml' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$DOCS_COMMIT")" == $'A\t'"$DOCS_FILE" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$PRODUCT_COMMIT")" == $'A\t'"$PATCH_FILE" ]]
+          [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.7.0") | .id')" ]]
+          stage="$RUNNER_TEMP/ouzen-170-release-stage"
+          mkdir -m 700 "$stage"
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous.json"
+          mkdir "$stage/package" "$stage/docs" "$stage/captures"
+          git show "$PRODUCT_COMMIT:$PATCH_FILE" > "$stage/source.patch"
+          git show "$DOCS_COMMIT:$DOCS_FILE" > "$stage/docs.zip"
+          [[ "$(stat -c %s "$stage/source.patch")" == "$PATCH_BYTES" && "$(stat -c %s "$stage/docs.zip")" == "$DOCS_BYTES" ]]
+          (cd "$stage"; printf '%s  %s\n' "$PATCH_SHA" source.patch "$DOCS_SHA" docs.zip | sha256sum --strict --check -)
+          gh api "repos/$REPO/actions/runs/$R3_RUN" | jq -e --arg head "$R3_HEAD" '.head_sha==$head and .status=="completed"' >/dev/null
+          gh api "repos/$REPO/actions/jobs/$R3_BUILD_JOB" | jq -e --argjson run "$R3_RUN" --arg head "$R3_HEAD" '
+            .run_id==$run and .head_sha==$head and .name=="build" and .status=="completed" and .conclusion=="success" and
+            ([.steps[]|select(.name=="Confirm exact two-commit stage and materialize isolated LF product source" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Validate toolchain and run all pure C++ and managed fixtures" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Build exact uninstrumented product, pinned Rust organizer, and installer" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Independently verify actual PE metadata and package exact immutable bytes" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Retain verified uninstrumented candidate assets (not a release)" and .conclusion=="success")]|length)==1 and
+            ([.steps[]|select(.name=="Retain separate exact regression scripts, never publish" and .conclusion=="success")]|length)==1
+          ' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$R3_PACKAGE_ID" | jq -e --argjson id "$R3_PACKAGE_ID" --argjson run "$R3_RUN" --arg head "$R3_HEAD" --arg name "$R3_PACKAGE_NAME" --arg digest "sha256:$R3_PACKAGE_SHA" --argjson bytes "$R3_PACKAGE_BYTES" '
+            .id==$id and .name==$name and .expired==false and .digest==$digest and .size_in_bytes==$bytes and .workflow_run.id==$run and .workflow_run.head_sha==$head
+          ' >/dev/null
+          gh api --allow-escape-sequences "repos/$REPO/actions/artifacts/$R3_PACKAGE_ID/zip" > "$stage/windows.zip"
+          [[ "$(stat -c %s "$stage/windows.zip")" == "$R3_PACKAGE_BYTES" ]]
+          (cd "$stage"; printf '%s  %s\n' "$R3_PACKAGE_SHA" windows.zip | sha256sum --strict --check -)
+          gh api "repos/$REPO/actions/artifacts/$R3_QA_ID" | jq -e --argjson id "$R3_QA_ID" --argjson run "$R3_RUN" --arg head "$R3_HEAD" --arg digest "sha256:$R3_QA_SHA" --argjson bytes "$R3_QA_BYTES" '
+            .id==$id and .name=="OuzenDesktop-1.7.0-regression-scripts-not-release" and .expired==false and .digest==$digest and .size_in_bytes==$bytes and .workflow_run.id==$run and .workflow_run.head_sha==$head
+          ' >/dev/null
+          gh api --allow-escape-sequences "repos/$REPO/actions/artifacts/$R3_QA_ID/zip" > "$stage/qa.zip"
+          [[ "$(stat -c %s "$stage/qa.zip")" == "$R3_QA_BYTES" ]]
+          (cd "$stage"; printf '%s  %s\n' "$R3_QA_SHA" qa.zip | sha256sum --strict --check -)
+      - name: Verify exact artifact members and reviewed capture receipts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-170-release-stage"
+          python3 - "$stage" <<'PY'
+          import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,zipfile
+          root=pathlib.Path(sys.argv[1]); env=os.environ
+          def digest(data):return hashlib.sha256(data).hexdigest()
+          def file_digest(path):
+              with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          def members(z):
+              names=z.namelist()
+              assert len(names)==len(set(names))
+              for info in z.infolist():
+                  p=pathlib.PurePosixPath(info.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in info.filename and p.parts
+                  assert (info.external_attr>>16)&0o170000 in (0,0o040000,0o100000),info.filename
+              return {i.filename for i in z.infolist() if not i.is_dir()}
+          def extract_member(z,name,output,sha):
+              assert z.getinfo(name).file_size>0
+              with z.open(name) as src,output.open('xb') as dst:shutil.copyfileobj(src,dst)
+              assert file_digest(output)==sha,name
+          exe='OuzenDesktop-1.7.0-x64-Setup.exe'
+          portable='OuzenDesktop-1.7.0-x64-Portable.zip'
+          source='OuzenDesktop-1.7.0-Source.zip'
+          product={exe:env['EXE_SHA'],portable:env['PORTABLE_SHA'],source:env['R3_SOURCE_SHA']}
+          with zipfile.ZipFile(root/'windows.zip') as z:
+              assert members(z)==set(product)|{'SHA256SUMS.txt','run-provenance.txt'}
+              sums=dict(tuple(reversed(line.split('  ',1))) for line in z.read('SHA256SUMS.txt').decode('ascii').splitlines())
+              assert sums==product
+              provenance=z.read('run-provenance.txt').decode('ascii').splitlines()
+              for line in (
+                 'base='+env['BASE'],'productTree='+env['PRODUCT_TREE'],'productPatch='+env['PATCH_SHA'],
+                 'baseTree='+env['BASE_TREE'],'verificationCommit='+env['R3_HEAD']):
+                  assert line in provenance,line
+              assert z.getinfo(portable).file_size==int(env['PORTABLE_BYTES'])
+              assert z.getinfo(exe).file_size==int(env['EXE_BYTES'])
+              assert z.getinfo(source).file_size==int(env['R3_SOURCE_BYTES'])
+              for name,sha in product.items():
+                  dest=root/'r3-source.zip' if name==source else root/'package'/name
+                  extract_member(z,name,dest,sha)
+          def gh_json(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+env['REPO']+'/'+path]))
+          def pin_sha(s): return isinstance(s,str) and re.fullmatch('[0-9a-f]{64}',s)
+          def pin_id(s): return type(s) is int and s>0
+          def completed_job(lane):
+              for k in ('run_id','job_id'): assert pin_id(lane[k]),k
+              assert re.fullmatch('[0-9a-f]{40}',lane['head_sha'])
+              for k in ('job_name','gate_step','exercise_step'):
+                  assert isinstance(lane[k],str) and lane[k] and 'REVIEW' not in lane[k],k
+              run=gh_json('actions/runs/'+str(lane['run_id']))
+              assert run['head_sha']==lane['head_sha'] and run['status']=='completed'
+              j=gh_json('actions/jobs/'+str(lane['job_id']))
+              assert j['run_id']==lane['run_id'] and j['head_sha']==lane['head_sha'] and j['name']==lane['job_name']
+              assert j['status']=='completed' and j['conclusion']=='success'
+              for step in (lane['gate_step'],lane['exercise_step']):
+                  assert len([s for s in j['steps'] if s['name']==step and s['conclusion']=='success'])==1,step
+              assert lane['product_artifact_id']==int(env['R3_PACKAGE_ID']) and lane['portable_sha256']==env['PORTABLE_SHA']
+              if lane['run_id']==int(env['R3_RUN']):
+                  assert lane['head_sha']==env['R3_HEAD']
+                  exact_jobs={'workspace':158863643726,'installer-upgrade':158863643751,'lifecycle':158863643764,
+                              'files-en':158863643770,'files-capture':158863643808,'files-ar':158863643832,
+                              'chrome-en':158863643853,'organizer':158863643902,'chrome-ar':158863643915}
+                  assert lane['job_id']==exact_jobs[lane['lane']]
+                  assert lane['job_name']==f"production-runtime ({lane['lane']})"
+                  assert lane['gate_step']=='Verify exact package and test file hashes before any product execution'
+                  assert lane['exercise_step']=='Exercise actual same-byte uninstrumented production lane'
+              else:
+                  # Supplement must be individually reviewed and pinned by this
+                  # receipt hash: official logs must actually report this product
+                  # portable digest and its named immutable artifact ID.
+                  data=subprocess.check_output(['gh','api','--allow-escape-sequences',
+                       'repos/'+env['REPO']+'/actions/jobs/'+str(lane['job_id'])+'/logs']).decode('utf-8',errors='strict')
+                  # Check only reviewed exact evidence lines, not script echoes.
+                  for field,needle in [('digest_line',env['PORTABLE_SHA']),('artifact_line',env['R3_PACKAGE_ID'])]:
+                      value=lane[field]
+                      assert isinstance(value,str) and needle in value and '\n' not in value and not value.startswith('REVIEW')
+                      matches=[line for line in data.splitlines() if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z '+re.escape(value),line)]
+                      assert len(matches)==1,(lane['lane'],field)
+              return j
+          readmes={'README.md','README.ar.md','README.en.md'}
+          expected_lanes={'files-en','files-ar','files-capture','lifecycle','chrome-en','chrome-ar','organizer','workspace','installer-upgrade'}
+          # Exact four images generated by the R3 FileManagerWindowsCheck harness.
+          expected_images={f'Files-{layout}-{lang}.png' for layout in ('single','dual') for lang in ('EN','AR')}
+          screen_path=re.compile(r'docs/screens/v1\.7\.0/(Files-(?:single|dual)-(?:EN|AR)\.png)')
+          with zipfile.ZipFile(root/'docs.zip') as docs:
+              receipt=docs.read(env['RECEIPT_FILE'])
+              assert digest(receipt)==env['RECEIPT_SHA']
+              rec=json.loads(receipt)
+              assert rec['schema']==1 and rec['repository']==env['REPO'] and rec['version']=='1.7.0' and rec['base']==env['BASE']
+              assert rec['product_tree_sha']==env['PRODUCT_TREE'] and rec['product_patch_sha256']==env['PATCH_SHA']
+              assert rec['product_artifact_id']==int(env['R3_PACKAGE_ID']) and rec['portable_sha256']==env['PORTABLE_SHA']
+              lanes={r['lane']:r for r in rec['runtime_lanes']}
+              assert len(rec['runtime_lanes'])==len(lanes)==9 and lanes.keys()==expected_lanes
+              assert len({r['job_id'] for r in lanes.values()})==9
+              for lane in lanes.values():completed_job(lane)
+              c=rec['capture']
+              lane=lanes['files-capture']
+              assert all(c[k]==lane[k] for k in ('run_id','job_id','head_sha'))
+              for k in ('artifact_id','artifact_size'):assert pin_id(c[k]),k
+              assert c['artifact_id']==int(env['CAPTURE_ARTIFACT_ID']) and pin_sha(c['artifact_sha256'])
+              artifact=gh_json('actions/artifacts/'+str(c['artifact_id']))
+              assert artifact['id']==c['artifact_id'] and artifact['name']==c['artifact_name'] and not artifact['expired']
+              assert artifact['digest']=='sha256:'+c['artifact_sha256'] and artifact['size_in_bytes']==c['artifact_size']
+              assert artifact['workflow_run']['id']==c['run_id'] and artifact['workflow_run']['head_sha']==c['head_sha']
+              if c['run_id']==int(env['R3_RUN']):
+                  assert c['artifact_name']=='OuzenDesktop-1.7.0-production-files-capture-evidence'
+              path=root/'captures'/f"{c['artifact_id']}.zip"
+              with path.open('xb') as f:
+                  subprocess.check_call(['gh','api','--allow-escape-sequences',f"repos/{env['REPO']}/actions/artifacts/{c['artifact_id']}/zip"],stdout=f)
+              assert path.stat().st_size==c['artifact_size'] and file_digest(path)==c['artifact_sha256']
+              overlay={i['repo_path']:i for i in rec['overlay']}
+              assert len(overlay)==len(rec['overlay']) and readmes<=overlay.keys()
+              screens=overlay.keys()-readmes
+              assert len(screens)==4 and all(screen_path.fullmatch(p) for p in screens)
+              assert {screen_path.fullmatch(p).group(1) for p in screens}==expected_images
+              assert members(docs)=={env['RECEIPT_FILE']}|{'overlay/'+p for p in overlay}
+              referenced=set()
+              with zipfile.ZipFile(path) as captured:
+                  available=members(captured)
+                  for name,item in overlay.items():
+                      assert pin_sha(item['sha256']) and type(item['size']) is int and 0<item['size']<=10_000_000
+                      raw=docs.read('overlay/'+name)
+                      assert len(raw)==item['size'] and digest(raw)==item['sha256']
+                      if name in readmes:
+                          t=raw.decode('utf-8')
+                          assert '\x00' not in t and 'OUZEN17_CAPTURE_' not in t and 'REVIEW_' not in t
+                          assert not re.search(r'docs/videos/|\.mp4(?:\)|[\"\'])',t,re.I),'Obsolete video link'
+                          referenced.update(re.findall(r'docs/screens/v1\.7\.0/Files-(?:single|dual)-(?:EN|AR)\.png',t))
+                      else:
+                          member=item['source_member']
+                          assert item['source_artifact_id']==c['artifact_id'] and member==screen_path.fullmatch(name).group(1)
+                          assert member in available and captured.read(member)==raw
+                          assert raw[:8]==b'\x89PNG\r\n\x1a\n' and raw[12:16]==b'IHDR'
+                          width,height=struct.unpack('>II',raw[16:24])
+                          assert 0<width<=8192 and 0<height<=8192 and (width,height)==(item['width'],item['height'])
+                          assert item['locale']==('ar' if member.endswith('-AR.png') else 'en')
+                      dest=root/'docs'/name
+                      dest.parent.mkdir(parents=True,exist_ok=True)
+                      dest.write_bytes(raw)
+              assert referenced==screens
+          print('Verified all nine successful actual exact-byte runtime lanes, exact built EXE/portable/source and four actual file-manager screenshot artifact members.')
+          PY
+      - name: Recreate only approved source tree and archive exact final source
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-170-release-stage"
+          git config core.autocrlf false
+          git switch --detach "$BASE"
+          [[ -z "$(git status --porcelain)" ]]
+          git apply --check --index -- "$stage/source.patch"
+          git apply --index -- "$stage/source.patch"
+          [[ "$(git write-tree)" == "$PRODUCT_TREE" ]]
+          # The R3 build explicitly disabled autocrlf and generated canonical LF.
+          # Compare every source ZIP member to the reviewed actual Git blob exactly.
+          python3 - "$stage" <<'PY'
+          import hashlib,os,pathlib,subprocess,sys,zipfile
+          stage=pathlib.Path(sys.argv[1]); env=os.environ
+          def changed():
+              return set(subprocess.check_output(['git','diff','--cached','--name-only','-z']).decode().split('\0'))-{''}
+          def tree_files(tree):
+              out={}
+              for row in subprocess.check_output(['git','ls-tree','-r','-z',tree]).decode().split('\0'):
+                  if not row:continue
+                  meta,name=row.split('\t',1);mode,typ,sha=meta.split()
+                  assert mode in ('100644','100755') and typ=='blob' and name not in out,name
+                  out[name]=(mode,sha)
+              return out
+          def check_archive(archive,tree):
+              wanted=tree_files(tree)
+              def archive_names(z):
+                  names=[i.filename for i in z.infolist() if not i.is_dir()]
+                  assert len(names)==len(set(names)) and set(names)==wanted.keys()
+                  return names
+              with zipfile.ZipFile(archive) as z:
+                  names=archive_names(z)
+                  for name in names:
+                      p=pathlib.PurePosixPath(name)
+                      assert not p.is_absolute() and '..' not in p.parts and chr(92) not in name
+                      raw=z.read(name)
+                      blob=subprocess.check_output(['git','cat-file','blob',wanted[name][1]])
+                      sha=hashlib.sha1(b'blob '+str(len(blob)).encode()+bytes((0,))+blob).hexdigest()
+                      assert sha==wanted[name][1],name
+                      assert raw==blob,name
+              print(f'R3 canonical source archive: {len(wanted)} exact verified Git blobs, no line-ending substitutions.')
+          paths=changed()
+          assert len(paths)==int(env['PRODUCT_PATH_COUNT'])
+          statuses=subprocess.check_output(['git','diff','--cached','--no-renames','--name-status','-z']).decode().split('\0')
+          assert statuses.pop()=='' and len(statuses)==len(paths)*2 and all(s in ('A','M') for s in statuses[::2])
+          assert all(not p.startswith(('.github/','docs/screens/')) and p not in ('README.md','README.ar.md','README.en.md') for p in paths)
+          check_archive(stage/'r3-source.zip',env['PRODUCT_TREE'])
+          docs={p.relative_to(stage/'docs').as_posix():p for p in (stage/'docs').rglob('*') if p.is_file()}
+          assert paths.isdisjoint(docs)
+          for n,p in docs.items():
+              target=pathlib.Path(n)
+              if n.startswith('docs/screens/v1.7.0/'):assert not target.exists()
+              target.parent.mkdir(parents=True,exist_ok=True)
+              target.write_bytes(p.read_bytes())
+          subprocess.check_call(['git','add','--',*sorted(docs)])
+          assert changed()==paths|docs.keys()
+          assert not subprocess.check_output(['git','diff','--name-only']).strip()
+          (stage/'docs-count').write_text(str(len(docs)))
+          (stage/'expected-paths').write_text('\n'.join(sorted(paths|docs.keys()))+'\n')
+          PY
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Ouzen Desktop 1.7.0: verified source and Arabic guide'
+          target="$(git rev-parse HEAD)"
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$target $BASE" ]]
+          diff -u "$stage/expected-paths" <(git diff-tree --no-commit-id --no-renames --name-only -r HEAD | sort)
+          git -c core.autocrlf=false archive --format=zip -o "$stage/package/OuzenDesktop-1.7.0-Source.zip" HEAD
+          unzip -tq "$stage/package/OuzenDesktop-1.7.0-Source.zip"
+          python3 - "$stage/package/OuzenDesktop-1.7.0-Source.zip" <<'PY'
+          import hashlib,subprocess,sys,zipfile
+          expected={}
+          for row in subprocess.check_output(['git','ls-tree','-r','-z','HEAD']).decode().split('\0'):
+              if not row:continue
+              metadata,name=row.split('\t',1); mode,typ,sha=metadata.split()
+              assert mode in ('100644','100755') and typ=='blob'
+              expected[name]=sha
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=[i.filename for i in z.infolist() if not i.is_dir()]
+              assert len(names)==len(set(names)) and set(names)==expected.keys()
+              for name in names:
+                  raw=z.read(name)
+                  assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==expected[name],name
+          PY
+          (
+            cd "$stage/package"
+            sha256sum OuzenDesktop-1.7.0-Source.zip OuzenDesktop-1.7.0-x64-Portable.zip OuzenDesktop-1.7.0-x64-Setup.exe > SHA256SUMS.txt
+            sha256sum --strict --check SHA256SUMS.txt
+          )
+          printf '%s\n' "$target" > "$stage/target"
+      - name: Verify staged assets then publish stable release without force or overwrite
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-170-release-stage"
+          target="$(cat "$stage/target")"
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$(git rev-list --parents -n1 HEAD)" == "$target $BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.7.0") | .id')" ]]
+          (cd "$stage/package"; sha256sum --strict --check SHA256SUMS.txt)
+          [[ "$(find "$stage/package" -maxdepth 1 -type f | wc -l)" == 4 ]]
+          # Unique source ref, non-force push. Recheck actual remote before draft.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/$SOURCE_REF"
+          [[ "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF" | cut -f1)" == "$target" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          gh release create "$VERSION" --repo "$REPO" --target "$target" --draft --title 'Ouzen Desktop 1.7.0 · Windows x64' --notes 'الإصدار النهائي لأوزن سطح المكتب، يضيف مدير الملفات مع دعم العرض بقائمة واحدة أو قائمتين. يتضمن مُثبّت ويندوز والنسخة المحمولة والسورس ودليل الاستخدام العربي مع لقطات حقيقية. راجع [دليل الاستخدام العربي](https://github.com/osama2005/Ouzen-Desktop/blob/main/README.ar.md) لحدود الاختبارات وخيارات إدارة الملفات.'
+          gh release upload "$VERSION" --repo "$REPO" "$stage/package/OuzenDesktop-1.7.0-x64-Setup.exe" "$stage/package/OuzenDesktop-1.7.0-x64-Portable.zip" "$stage/package/OuzenDesktop-1.7.0-Source.zip" "$stage/package/SHA256SUMS.txt"
+          draft_id="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.7.0" and .draft==true) | .id')"
+          [[ "$draft_id" =~ ^[1-9][0-9]*$ ]]
+          cat > "$stage/check-assets.py" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]);target=sys.argv[2];draft=sys.argv[3]=='draft'
+          j=json.loads((root/'release.json').read_text())
+          assert j['draft'] is draft and not j['prerelease'] and j['tag_name']=='v1.7.0' and j['target_commitish']==target
+          expected={}
+          for p in (root/'package').iterdir():
+              assert p.is_file()
+              with p.open('rb') as f:expected[p.name]=(p.stat().st_size,'sha256:'+hashlib.file_digest(f,'sha256').hexdigest())
+          actual={a['name']:(a['size'],a.get('digest')) for a in j['assets'] if a.get('state')=='uploaded'}
+          assert len(j['assets'])==len(expected)==4 and actual==expected
+          PY
+          verified=0
+          for attempt in 1 2 3 4 5 6; do
+            gh api "repos/$REPO/releases/$draft_id" > "$stage/release.json"
+            if python3 "$stage/check-assets.py" "$stage" "$target" draft; then verified=1;break;fi
+            sleep 5
+          done
+          [[ "$verified" == 1 ]]
+          # Never overwrite existing stable release, foreign draft, main history,
+          # or a target tag. If a race or partial failure occurs, stop for review.
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.7.0") | .id')" == "$draft_id" ]]
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/main"
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$target" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          gh release edit "$VERSION" --repo "$REPO" --draft=false --prerelease=false --latest
+          [[ "$(gh api "repos/$REPO/git/ref/tags/$VERSION" --jq .object.sha)" == "$target" ]]
+          gh api "repos/$REPO/releases/latest" > "$stage/release.json"
+          python3 "$stage/check-assets.py" "$stage" "$target" published
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous-final.json"
+          cmp "$stage/previous.json" "$stage/previous-final.json"
+          jq '{html_url,assets:[.assets[]|{name,size,digest}]}' "$stage/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
