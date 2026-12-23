@@ -86,10 +86,14 @@ jobs:
           for n in QUICK_JOB_NAME QUICK_STEP QUICK_GATE_STEP WIDGETS_JOB_NAME WIDGETS_STEP WIDGETS_GATE_STEP ORGANIZER_JOB_NAME ORGANIZER_STEP ORGANIZER_GATE_STEP; do [[ -n "${!n}" && "${!n}" != REVIEW_* ]]; done
           [[ "$QUICK_JOB" != "$WIDGETS_JOB" && "$QUICK_JOB" != "$ORGANIZER_JOB" && "$WIDGETS_JOB" != "$ORGANIZER_JOB" ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $DOCS_COMMIT" ]]
+          prior=8456911d9c036b7d54c7699f0491a38481df68f6
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $prior" ]]
+          [[ "$(git rev-list --parents -n1 "$prior")" == "$prior $DOCS_COMMIT" ]]
+          [[ "$(git rev-parse "$prior:.github/workflows/ouzen-desktop-v160-release.yml")" == f82b77cd576c75d3031577af16be0710eaa73b48 ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$prior")" == $'A\t.github/workflows/ouzen-desktop-v160-release.yml' ]]
           [[ "$(git rev-list --parents -n1 "$DOCS_COMMIT")" == "$DOCS_COMMIT $PRODUCT_COMMIT" ]]
           [[ "$(git rev-list --parents -n1 "$PRODUCT_COMMIT")" == "$PRODUCT_COMMIT $BASE" ]]
-          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'A\t.github/workflows/ouzen-desktop-v160-release.yml' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'M\t.github/workflows/ouzen-desktop-v160-release.yml' ]]
           [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$DOCS_COMMIT")" == $'A\t'"$DOCS_FILE" ]]
           [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$PRODUCT_COMMIT")" == $'A\t'"$PATCH_FILE" ]]
           [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
@@ -137,7 +141,7 @@ jobs:
             ([.steps[]|select(.name=="Compile only QA-instrumented managed UI, preserve exact production native engine/organizer" and .conclusion=="success")]|length)==1 and
             ([.steps[]|select(.conclusion=="failure")|.name])==["Verify actual rendered chrome and appearance preview hooks (QA-instrumented only)"]
           ' >/dev/null
-          gh api "repos/$REPO/actions/jobs/$R4_INSTRUMENTED_JOB/logs" > "$stage/r4-instrumented.log"
+          gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$R4_INSTRUMENTED_JOB/logs" > "$stage/r4-instrumented.log"
           python3 - "$stage/r4-instrumented.log" <<'PY'
           import pathlib,re,sys
           text=pathlib.Path(sys.argv[1]).read_text(encoding='utf-8',errors='strict')
@@ -160,7 +164,7 @@ jobs:
           gh api "repos/$REPO/actions/artifacts/$R4_PACKAGE_ID" | jq -e --argjson id "$R4_PACKAGE_ID" --argjson run "$R4_RUN" --arg head "$R4_HEAD" --arg name "$R4_PACKAGE_NAME" --arg digest "sha256:$R4_PACKAGE_SHA" --argjson bytes "$R4_PACKAGE_BYTES" '
             .id==$id and .name==$name and .expired==false and .digest==$digest and .size_in_bytes==$bytes and .workflow_run.id==$run and .workflow_run.head_sha==$head
           ' >/dev/null
-          gh api "repos/$REPO/actions/artifacts/$R4_PACKAGE_ID/zip" > "$stage/windows.zip"
+          gh api --allow-escape-sequences "repos/$REPO/actions/artifacts/$R4_PACKAGE_ID/zip" > "$stage/windows.zip"
           [[ "$(stat -c %s "$stage/windows.zip")" == "$R4_PACKAGE_BYTES" ]]
           (cd "$stage"; printf '%s  %s\n' "$R4_PACKAGE_SHA" windows.zip | sha256sum --strict --check -)
       - name: Verify exact artifact members and reviewed capture receipts
@@ -246,7 +250,7 @@ jobs:
                   # official Actions artifact endpoint follows standard redirects.
                   path=root/'captures'/f"{c['artifact_id']}.zip"
                   with path.open('xb') as f:
-                      subprocess.check_call(['gh','api',f"repos/{env['REPO']}/actions/artifacts/{c['artifact_id']}/zip"],stdout=f)
+                      subprocess.check_call(['gh','api','--allow-escape-sequences',f"repos/{env['REPO']}/actions/artifacts/{c['artifact_id']}/zip"],stdout=f)
                   assert path.stat().st_size==c['artifact_size'] and file_digest(path)==c['artifact_sha256']
                   with zipfile.ZipFile(path) as z:
                       entries=members(z)
