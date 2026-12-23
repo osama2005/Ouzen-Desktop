@@ -17,23 +17,63 @@ internal sealed partial class MainWindow
         string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced"];
         if (!ids.Contains(tab))
             tab = "general";
-        heading.Children.Add(Strip(ids.Select((id, i) => Act(names[i], () => { tab = id; Draw(); }, tab == id)).ToArray()));
+        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9"]);
         Obj draft = S.Copy();
         var p = Section(names[Array.IndexOf(ids, tab)]);
         if (tab == "general")
         {
-            Choice(p, L("Language", "اللغة"), draft, "lang", ["ar", "en"], ["العربية", "English"]);
+            InlineChoice(p,L("Language","اللغة"),["العربية","English"],Ar?0:1,i=>draft["lang"]=i==0?"ar":"en");
+            Line(p);
             Bool(p, L("Start with Windows", "تشغيل مع ويندوز"), draft, "startup");
             Bool(p, L("Start in the tray at login", "بدء التشغيل مصغّرًا"), draft, "minimized", true);
             Bool(p, L("Keep the engine running after closing this window", "متابعة المحرك بعد إغلاق النافذة"), draft, "tray", true);
             Bool(p, L("Confirm exit", "تأكيد الخروج"), draft, "confirmExit", true);
+            Line(p);
+            p.Children.Add(Pair(Txt(L("Settings folder","مجلد حفظ الإعدادات"),14,true),IconBtn("\uE8B7",L("Open folder","فتح المجلد"),()=>Open(Library.Root))));
+            p.Children.Add(Box(Txt(Library.Root,13,false,muted,true),11));
             p.Children.Add(Hint(L("Closing this window releases WinUI. Double-click the tray icon to reopen it.", "إغلاق النافذة يحرر ذاكرة الواجهة. انقر مرتين على الأيقونة بجوار الساعة لإعادة فتحها.")));
         }
         if (tab == "appearance")
         {
-            Choice(p, L("Appearance", "المظهر"), draft, "appearance", ["dark", "light", "system"], Ar ? ["داكن", "فاتح", "حسب النظام"] : ["Dark", "Light", "System"]);
-            SetText(p, L("Accent #RRGGBB", "لون التمييز #RRGGBB"), draft, "accent", accent);
-            Num(p, L("Text scale %", "حجم النص %"), draft, "scale", 100, 85, 135);
+            string[] modes=["dark","light","system"];
+            string[] labels=Ar?["داكن","فاتح","حسب النظام"]:["Dark","Light","System"];
+            string[] symbols=["\uE708","\uE706","\uE7F4"];
+            var pick=Row(10);
+            var choices=new List<Button>();
+            for(int i=0;i<3;i++)
+            {
+                int n=i;
+                var b=Act(labels[n],()=>{
+                    draft["appearance"]=modes[n];
+                    for(int k=0;k<3;k++)choices[k].Background=Brush(k==n?accent:elevated);
+                },draft.S("appearance","dark")==modes[n],symbols[n]);
+                choices.Add(b);pick.Children.Add(b);
+            }
+            p.Children.Add(Strip(pick));
+            Line(p);
+            var colors=Row(13);
+            var swatches=new List<Button>();
+            foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19"})
+            {
+                var swatch=Act("",()=>{});
+                swatch.Width=46;swatch.Height=44;swatch.Padding=new(0);swatch.Background=Brush(hex);
+                if(draft.S("accent",accent)==hex)swatch.Content=Symbol("\uE73E",16,"#FFFFFF");
+                swatch.Click+=(_,_)=>{
+                    draft["accent"]=hex;
+                    foreach(var button in swatches)button.Content="";
+                    swatch.Content=Symbol("\uE73E",16,"#FFFFFF");
+                    if(p.Tag is TextBox manual)manual.Text=hex;
+                };
+                Tip(swatch,hex);swatches.Add(swatch);colors.Children.Add(swatch);
+            }
+            p.Children.Add(Txt(L("Accent color","لون التمييز"),15,true));
+            p.Children.Add(Strip(colors));
+            var custom=new TextBox {Text=draft.S("accent",accent),MaxLength=7,Width=134,FlowDirection=FlowDirection.LeftToRight};
+            custom.TextChanged+=(_,_)=>draft["accent"]=custom.Text;
+            p.Tag=custom;
+            p.Children.Add(Pair(Txt(L("Custom color","لون مخصّص")),custom));
+            Line(p);
+            RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
             Bool(p, L("Compact sidebar", "قائمة جانبية مطوية"), draft, "compact");
             Bool(p, L("Reduce dock motion", "تقليل حركة الشريط"), draft, "reduce");
         }
@@ -108,7 +148,8 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Check now", "تحقق الآن"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.0.2  ·  " + L("Lightweight startup, keyboard navigation and compiled WinUI resources.", "تشغيل خفيف واختصارات للتنقل وتحسين تهيئة الواجهة الكاملة.")));
+            p.Children.Add(Hint("1.1.0  ·  " + L("New dashboard, visual widget editor and desktop previews.", "لوحة رئيسية ومحرّر مرئي للويدجت ومعاينات لسطح المكتب.")));
+            p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
         {
@@ -152,6 +193,15 @@ internal sealed partial class MainWindow
     }
     void Personalize()
     {
+        string[] ids=["desktop","cursor","windows"];
+        string[] names=Ar?["الأيقونات","المؤشر","مظهر ويندوز"]:["Icons","Cursor","Windows"];
+        if(!ids.Contains(tab))tab=ids[0];
+        SideMenu(ids,names,["\uECA5","\uE962","\uE790"]);
+        if(tab=="desktop")
+        {
+        var example=new Obj();
+        foreach(string path in LocalShortcuts())example.A("items").Add(path);
+        items.Children.Add(DockPreview(example,153));
         var p = Section(L("Desktop icons", "أيقونات سطح المكتب"));
         Toggle(p, L("Hide desktop icons", "إخفاء أيقونات سطح المكتب"), S.B("hideIcons"), v => Run(async () => { S["hideIcons"] = v; await Save(); }));
         int[] sizes = [0, 32, 48, 72, 96, 128];
@@ -176,9 +226,15 @@ internal sealed partial class MainWindow
             Warn(L("Shortcut saved.", "تم حفظ الاختصار."), true);
         }
         shortcuts.Children.Add(Strip(Btn(L("Change .lnk icon", "تغيير أيقونة ‎.lnk"), () => Shortcut(false)), Btn(L("Restore original", "استعادة الأصل"), () => Shortcut(true))));
+        return;
+        }
+        if(tab=="cursor")
+        {
         var c = Section(L("Mouse pointer", "مؤشر الفأرة"), L("Replace the primary arrow for this session. Ouzen reloads your Windows scheme on exit.", "تغيير السهم الرئيسي خلال الجلسة. يستعيد البرنامج مخطط ويندوز عند الخروج."));
         c.Children.Add(Hint(S.S("cursor")));
         c.Children.Add(Strip(Btn(L("Apply CUR / ANI", "تطبيق CUR / ANI"), async () => { var file = (await Pick(false, ".cur", ".ani")).FirstOrDefault(); if (file == null) return; S["cursor"] = file.Path; await Save(); }), Btn(L("Reset cursor", "استعادة المؤشر"), async () => { S["cursor"] = ""; await Save(); })));
+        return;
+        }
         var w = Section(L("Windows personalization", "تخصيص ويندوز"), L("Use Windows settings for taskbar, system colors, transparency and pointer schemes. Changes you make there stay in Windows.", "تُفتح إعدادات ويندوز لشريط المهام والألوان والشفافية ومخططات المؤشر. التعديلات التي تجريها فيها تبقى في ويندوز."));
         foreach (var (en, ar, uri) in new[] { ("Taskbar", "شريط المهام", "taskbar"), ("Colors and transparency", "الألوان والشفافية", "colors"), ("Themes", "ثيمات ويندوز", "themes"), ("Mouse", "الفأرة", "mousetouchpad") })
             w.Children.Add(Act(L(en, ar), () => Open("ms-settings:" + uri), false, "\uE8A7"));
@@ -186,7 +242,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.0.2");
+        var p = Section("Ouzen Desktop   1.1.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

@@ -1,6 +1,6 @@
 # Run only on a fresh disposable Windows CI worker. No existing user profile is modified.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Portable)
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Portable, [string]$PreviousInstaller)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'This integration check requires a clean GitHub-hosted runner.'}
 $installation = "$env:LOCALAPPDATA\Programs\OuzenDesktop"
@@ -82,10 +82,14 @@ if ($shortcut.TargetPath -ne "$installation\$exe") {throw 'Incorrect desktop sho
 $env:OUZEN_CHECK_UI='1'
 function Check-Library($language) {
     $file="$state\Library-$language.png"
-    Wait-For { (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 76
+    Wait-For { (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 260
     if ((Get-Item $file).Length -lt 170000) {throw "Empty capture $language"}
-    Copy-Item $file "$PSScriptRoot\Screens\" -Force
-    Write-Host "PASS $language 9 images, card selection, video filter, search, gallery and library"
+    foreach ($screen in @('Home','Library','Details','Widgets','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance')) {
+        $img="$state\$screen-$language.png"
+        if (!(Test-Path $img) -or (Get-Item $img).Length -lt 10000) {throw "Missing $screen $language"}
+        Copy-Item $img "$PSScriptRoot\Screens\" -Force
+    }
+    Write-Host "PASS $language 14 views, 9 images, filters, search, gallery, details, widget creation, duplication, groups, undo and redo"
 }
 $launcher=Start-Process $shortcut.TargetPath -PassThru
 if (!$launcher.WaitForExit(30000)) {throw 'Default shortcut did not open the full editor'}
@@ -118,7 +122,7 @@ $q=Get-Quick "$installation\$exe"
 if ((Get-Process Ouzen.Desktop.Core).Id -ne $first.Id) {throw 'Duplicate engine'}
 Write-Host 'PASS reconnect to existing engine'
 & "$PSScriptRoot\Measure.ps1" -Seconds 6 -Scenario quick -Output "$env:RUNNER_TEMP\quick.csv" | Format-Table
-Invoke-Control $q 2
+Invoke-Control $q 1
 Invoke-Control $q 30
 if (!$q.WaitForExit(30000)) {throw 'WinUI handoff failed'}
 Check-Library 'AR'
@@ -146,3 +150,30 @@ $q=Get-Quick "$portableApp\$exe"
 Close-UI $q
 Close-Engine
 Write-Host 'PASS extracted portable program started, connected and exited'
+
+# Exercise the real upgrade path only against the previously verified Ouzen release.
+if ($PreviousInstaller) {
+    $oldHash='d61ea95ecbc37aeab67bc880522e8a02507ac9b335601e451b9f889fa42fe4e2'
+    if ((Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne $oldHash) {throw 'Unexpected 1.0.2 installer hash'}
+    $old=Start-Process $PreviousInstaller -ArgumentList '/S' -PassThru
+    if (!$old.WaitForExit(120000) -or $old.ExitCode -ne 0) {throw 'Old installer did not finish'}
+    $previous=Get-Quick "$installation\$exe"
+    Close-UI $previous
+    Close-Engine
+    $settingsFile="$state\settings.json"
+    $before=(Get-FileHash $settingsFile).Hash
+    $upgrade=Start-Process $Installer -ArgumentList '/S' -PassThru
+    if (!$upgrade.WaitForExit(120000) -or $upgrade.ExitCode -ne 0) {throw 'Upgrade failed'}
+    if ((Get-FileHash $settingsFile).Hash -ne $before) {throw 'Installer modified preferences'}
+    if ((Get-FileHash "$installation\$exe").Hash -ne (Get-FileHash "$portableApp\$exe").Hash) {throw 'Launcher was not upgraded'}
+    $priorStarts=@(Select-String -Path "$state\ui.log" -Pattern 'Library ready,').Count
+    Start-Process $link
+    Wait-For { (Get-Process Ouzen.Desktop.UI -ErrorAction SilentlyContinue) -and (@(Select-String -Path "$state\ui.log" -Pattern 'Library ready,').Count -gt $priorStarts) } 'Desktop link did not open the editor after upgrade' 160
+    $after=Get-Process Ouzen.Desktop.UI
+    Wait-For { $after.Refresh(); $after.MainWindowTitle -eq 'Ouzen Desktop' -and $after.Responding } 'Upgraded window not responding'
+    $retained=Get-Content $settingsFile -Raw | ConvertFrom-Json
+    if ($retained.lang -ne 'ar' -or $retained.limit -ne 15) {throw 'Upgraded app lost preferences'}
+    Close-UI $after
+    Close-Engine
+    Write-Host 'PASS in-place update from 1.0.2 and desktop link, Arabic and low power preference retained'
+}

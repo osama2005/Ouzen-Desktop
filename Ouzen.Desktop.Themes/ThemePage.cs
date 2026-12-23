@@ -11,8 +11,18 @@ internal sealed partial class MainWindow
     static Obj Palette(int i)
     {
         var x = Palettes[i];
-        return new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
+        var value = new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
+        var art = i switch
+        {
+            0=>Artwork("Blue"),1=>Artwork("Black"),2=>Artwork("Fluent"),3=>Artwork("White"),4=>CoverPath("Rainy Window"),
+            5=>Artwork("Midnight"),6=>Artwork("Ocean"),7=>Path.Combine(Library.Assets,"Wallpapers","Forest River.jpg"),
+            8=>Path.Combine(Library.Assets,"Wallpapers","Ocean Sunset.jpg"),9=>Artwork("Anime"),10=>Artwork("Gaming"),
+            11=>CoverPath("Night City"),12=>CoverPath("Space Nebula"),13=>Artwork("Nordic"),_=>CoverPath("Blue Current")
+        };
+        if(File.Exists(art))value["file"]=art;
+        return value;
     }
+    int themeFilter;
     Obj? chosenTheme;
     async Task ImportTheme()
     {
@@ -32,6 +42,7 @@ internal sealed partial class MainWindow
             name = name[..90] + Access.Id()[..6];
         result["name"] = name;
         db.Save("themes", name, result);
+        themeFilter=0;
         chosenTheme = result;
         Draw();
     }
@@ -46,6 +57,8 @@ internal sealed partial class MainWindow
         var styles = Styles.Concat(DockStyles).Distinct().ToArray();
         Choice(p, L("Panel style", "نمط اللوحات"), t, "style", styles);
         var walls = vm.Walls;
+        if(File.Exists(t.S("file"))&&!walls.Any(w=>w.Path==t.S("file")))
+            walls.Insert(0,new Wall(t.S("file"),template.S("name"),Wall.Kind(t.S("file")),"",t.S("file"),false,0,""));
         int i = walls.FindIndex(w => w.Path == t.S("file"));
         var choice = Select(p, L("Include wallpaper", "تضمين الخلفية"), walls.Select(w => w.Name).Prepend(L("None", "بدون")).ToArray(), i + 1);
         int[] limits = [15, 24, 30, 60];
@@ -62,6 +75,7 @@ internal sealed partial class MainWindow
         if (choice.SelectedIndex > 0)
             t["file"] = walls[choice.SelectedIndex - 1].Path;
         db.Save("themes", value, t);
+        themeFilter=0;
         chosenTheme = t;
         Draw();
     }
@@ -71,15 +85,18 @@ internal sealed partial class MainWindow
         chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? Palette(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
         var t = chosenTheme;
         heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(Palette(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = Palette(0); await ApplyTheme(chosenTheme, true, true, true, true, false, false); })));
+        string[] filters=Ar?["الكل","مدمجة","محفوظة","داكنة","فاتحة"]:["All","Built-in","Saved","Dark","Light"];
+        heading.Children.Add(FilterBar(filters,themeFilter,i=>{themeFilter=i;Draw();}));
         var p = Inspect(t.S("name"));
         bool hasFile = t.S("file") != "";
         if (hasFile)
         {
             var wall = vm.Walls.FirstOrDefault(x => x.Path == t.S("file"));
-            if (wall != null)
-                p.Children.Add(Round(Picture(wall.Cover, 120)));
+            var path=wall?.Cover??t.S("file");
+            if(File.Exists(path)&&Wall.Kind(path)!="video")
+                p.Children.Add(Round(Picture(path, (PanelWidth-38)*.54)));
         }
-        var preview = new Border { Background = Brush(t.S("bg")), Padding = new Thickness(20), Child = Txt("Ouzen   09:41", 19, true, t.S("fg")), CornerRadius = new(10), BorderThickness = new(3), BorderBrush = Brush(t.S("accent")) };
+        var preview = new Border { Background = Brush(t.S("bg")), Padding = new Thickness(10), Child = Txt("Ouzen   "+DateTime.Now.ToString("HH:mm"), 16, true, t.S("fg")), CornerRadius = new(10), BorderThickness = new(2), BorderBrush = Brush(t.S("accent")) };
         p.Children.Add(preview);
         var ui = Toggle(p, L("Interface", "الواجهة"), true);
         var widgets = Toggle(p, L("Widgets", "الويدجت"), true);
@@ -100,24 +117,27 @@ internal sealed partial class MainWindow
         if (saved.ContainsKey(t.S("name")))
             ButtonFull(p, L("Remove local theme", "إزالة الثيم المحلي"), async () => { if (await Confirm(L("Remove theme?", "إزالة الثيم؟"))) { db.Exec("DELETE FROM saved WHERE kind='themes' AND name=$p0", t.S("name")); chosenTheme = null; Draw(); } });
         var cards = new List<UIElement>();
-        foreach (var item in Enumerable.Range(0, 15).Select(Palette).Concat(saved.Values).Where(x => x.S("name").Contains(vm.Query, StringComparison.CurrentCultureIgnoreCase)))
+        int[] indices=[0,1,2,5,8,9,10,3,6,7,4,11,12,13,14];
+        var catalogue=indices.Select(Palette).Concat(saved.Values);
+        foreach(var item in catalogue)
         {
-            var name = item.S("name");
-            var form = Stack(12);
-            var miniature = new Grid { Height = 78, CornerRadius = new(7), Background = Brush(item.S("bg")) };
-            miniature.Children.Add(new Border { Background = Brush(item.S("accent")), Height = 8, Width = 72, VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new(6), Margin = new(10) });
-            var clock = Txt("09:41", 19, true, item.S("fg"));
-            clock.HorizontalAlignment = HorizontalAlignment.Center;
-            miniature.Children.Add(clock);
-            form.Children.Add(miniature);
-            form.Children.Add(Txt(name + (S.S("theme") == name ? "   ✓" : ""), 14, true));
-            var card = Box(form, 11);
-            if (name == t.S("name"))
-                card.BorderBrush = Brush(accent);
-            card.Tapped += (_, _) => { chosenTheme = item; Draw(); };
-            cards.Add(card);
+            var name=item.S("name");
+            bool custom=saved.ContainsKey(name);
+            if(!name.Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)||
+                themeFilter==1&&custom||themeFilter==2&&!custom||themeFilter==3&&item.S("appearance")!="dark"||themeFilter==4&&item.S("appearance")!="light")continue;
+            var tile=new Grid {Height=Math.Clamp(WidthAvailable*.22,133,198),Background=Brush(item.S("bg")),CornerRadius=new(9)};
+            var path=item.S("file");
+            if(Wall.Kind(path)=="video")path=vm.Walls.FirstOrDefault(w=>w.Path==path)?.Cover??"";
+            if(File.Exists(path))tile.Children.Add(Picture(path,tile.Height));
+            else tile.Children.Add(Symbol("\uE790",36,item.S("accent")));
+            bool selected=name==t.S("name");
+            if(selected)tile.Children.Add(CheckMark());
+            var row=Pair(Txt(name,15,true,"#FFFFFF"),new Border{Background=Brush(item.S("accent")),Width=14,Height=14,CornerRadius=new(8)});
+            tile.Children.Add(new Border {Child=row,Background=Brush("#09101D",207),Padding=new Thickness(12,9,12,10),VerticalAlignment=VerticalAlignment.Bottom});
+            cards.Add(Tile(name,tile,()=>{chosenTheme=item;Draw();},selected,0));
         }
-        items.Children.Add(Across(cards, Math.Clamp((int)(WidthAvailable / 185), 1, 4)));
+        if(cards.Count==0)items.Children.Add(Hint(L("No matching themes.","لا توجد ثيمات مطابقة.")));
+        else items.Children.Add(Across(cards,WidthAvailable>=591?3:2,13));
     }
     async Task ApplyTheme(Obj t, bool ui, bool widget, bool dock, bool groups, bool performance, bool wall)
     {

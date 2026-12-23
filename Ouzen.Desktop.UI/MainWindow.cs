@@ -32,12 +32,14 @@ internal sealed partial class MainWindow : Window
     readonly DispatcherTimer delay = new() { Interval = TimeSpan.FromMilliseconds(230) };
     readonly DispatcherTimer polling = new();
     readonly nint hwnd;
+    FlowDirection Reading => Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+    bool widgetEditor;
     bool ready, busy, rendering, closed, refreshing, light, collapsed, modal, willExit;
     bool minimized, requestedMetrics, expandNarrow;
     readonly Stack<string> backStack = new();
     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     int bucket = -1;
-    string accent = "#287EFF", surface = "#252932", border = "#373C46", muted = "#A9AFBA", fg = "#F4F5F7", elevated = "#2D313B";
+    string accent = "#287EFF", surface = "#171F2E", border = "#2A3549", muted = "#ADBBD0", fg = "#F4F5F7", elevated = "#202A3B";
     string tab = ""; double zoom = 1;
     double WidthAvailable => CanvasWidth;
     T Find<T>(string name) where T : class => shell.FindName(name) as T ?? throw new InvalidOperationException("Control not found: " + name);
@@ -121,7 +123,7 @@ internal sealed partial class MainWindow : Window
             SetTitleBar(Find<Grid>("DragArea"));
         }
         catch (Exception e) { Program.Log("Title drag area " + e.Message); }
-        vm.Redraw += () => { delay.Stop(); search.Text = ""; tab = ""; selectedId = ""; undo.Clear(); redo.Clear(); scroll.ChangeView(null, 0, null, true); Draw(); };
+        vm.Redraw += () => { delay.Stop(); search.Text = ""; tab = ""; widgetEditor=false; wallDetail=false; selectedId = ""; undo.Clear(); redo.Clear(); scroll.ChangeView(null, 0, null, true); Draw(); };
         search.TextChanged += (_, _) => { if (ready && !rendering) { delay.Stop(); delay.Start(); } };
         delay.Tick += (_, _) =>
         {
@@ -129,7 +131,9 @@ internal sealed partial class MainWindow : Window
             if (search.Text.Trim() == vm.Query)
                 return;
             vm.Query = search.Text.Trim();
+            wallDetail=false;
             offset = 0;
+            if(vm.Page=="widgets")widgetEditor=false;
             if (vm.Page is not ("walls" or "widgets" or "themes" or "groups" or "dock"))
                 vm.Page = "walls";
             Draw();
@@ -138,7 +142,7 @@ internal sealed partial class MainWindow : Window
         root.SizeChanged += (_, e) =>
         {
             var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
-            if (ready && bucket != newBucket && (vm.Page == "walls" || collapsed != (S.B("compact") || (e.NewSize.Width < 1120 && !expandNarrow))))
+            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != (S.B("compact") || (e.NewSize.Width < 1040 && !expandNarrow))))
             {
                 bucket = newBucket;
                 layoutDelay.Stop();
@@ -171,8 +175,8 @@ internal sealed partial class MainWindow : Window
         };
         RegisterShortcuts();
         root.Loaded += Start;
-        root.Background = Brush("#191C24");
-        rail.Background = Brush("#222630");
+        root.Background = Brush("#0D131F");
+        rail.Background = Brush("#141C2A");
         inspector.Visibility = Visibility.Collapsed;
         items.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40, Margin = new Thickness(20) });
     }
@@ -220,7 +224,9 @@ internal sealed partial class MainWindow : Window
     {
         if (!ready || busy || closed || modal)
             return;
+        if(page=="walls"&&vm.Page=="walls"&&wallDetail){wallDetail=false;JumpTop();return;}
         if (page == "walls" && vm.Page != "walls") gallery = false;
+        if (page=="widgets" && vm.Page=="widgets" && widgetEditor) { widgetEditor=false;JumpTop();return; }
         if (remember && page != vm.Page)
         {
             if (backStack.Count >= 64)
@@ -303,27 +309,32 @@ internal sealed partial class MainWindow : Window
         {
             polling.Stop();
             liveCards.Clear();
-            plot = null;
+            liveDraw.Clear();
             banner.IsOpen = false;
             foreach (var p in new[] { nav, foot, heading, items, details, quick })
                 p.Children.Clear();
             brand.Children.Clear();
-            if (root.ActualWidth >= 1120) expandNarrow=false;
-            collapsed = S.B("compact") || (root.ActualWidth < 1120 && !expandNarrow);
+            if (root.ActualWidth >= 1040) expandNarrow=false;
+            collapsed = S.B("compact") || (root.ActualWidth < 1040 && !expandNarrow);
             light = S.S("appearance") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
-            surface = light ? "#FFFFFF" : "#252932";
-            border = light ? "#D5D9E2" : "#373C46";
-            muted = light ? "#545C6B" : "#A9AFBA";
+            surface = light ? "#FFFFFF" : "#171F2E";
+            border = light ? "#D5D9E2" : "#2A3549";
+            muted = light ? "#545C6B" : "#ADBBD0";
             fg = light ? "#181B21" : "#F4F5F7";
-            elevated = light ? "#E7EDF8" : "#2D313B";
+            elevated = light ? "#E7EDF8" : "#202A3B";
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
-            root.FlowDirection = Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            root.FlowDirection = FlowDirection.LeftToRight;
+            // Mirror the scrolling viewport and its content together. Mirroring just
+            // the child can let WinUI measure an RTL image grid at its natural width.
+            scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
+            ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
+            heading.FlowDirection = FlowDirection.LeftToRight;
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = Brush(light ? "#F3F5F9" : "#191C24");
-            rail.Background = Brush(light ? "#E9EDF4" : "#222630");
+            root.Background = Brush(light ? "#F3F5F9" : "#0D131F");
+            rail.Background = Brush(light ? "#E9EDF4" : "#141C2A");
             try
             {
                 if (AppWindowTitleBar.IsCustomizationSupported())

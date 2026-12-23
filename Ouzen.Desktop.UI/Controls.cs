@@ -19,6 +19,7 @@ internal sealed partial class MainWindow
     TextBlock Txt(string s, double size = 14, bool bold = false, string? colour = null, bool wrap = false) => new()
     {
         Text = s,
+        FlowDirection = Ar && s.Any(c => c >= 0x0600 && c <= 0x06FF) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
         FontSize = size * zoom,
         Foreground = Brush(colour ?? fg),
         FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
@@ -210,7 +211,7 @@ internal sealed partial class MainWindow
         modal = true;
         try
         {
-            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = root.FlowDirection, RequestedTheme = root.RequestedTheme };
+            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
             return await d.ShowAsync() == ContentDialogResult.Primary;
         }
         finally { modal = false; }

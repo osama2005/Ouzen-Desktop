@@ -5,11 +5,18 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    double RailWidth => collapsed ? 72 : Math.Clamp(Math.Round(root.ActualWidth * .178), 224, 272);
+    double RailWidth => collapsed ? 72 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
-        (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - 36);
+        (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
     bool gallery;
+    void GoBack()
+    {
+        if (busy || modal || closed || !ready) return;
+        if (widgetEditor && vm.Page=="widgets") {widgetEditor=false;JumpTop();}
+        else if (wallDetail && vm.Page=="walls") {wallDetail=false;JumpTop();}
+        else if (backStack.Count>0) Go(backStack.Pop(),false);
+    }
     void RegisterShortcuts()
     {
         void Bind(VirtualKey key, VirtualKeyModifiers modifiers, Action invoke)
@@ -25,7 +32,7 @@ internal sealed partial class MainWindow
         }
         void Cycle(int step)
         {
-            var pages = new[] { "home","walls","widgets","dock","groups","themes","settings" };
+            var pages = Program.Pages[..10];
             int current = Array.IndexOf(pages,vm.Page);
             Go(pages[(Math.Max(0,current)+step+pages.Length)%pages.Length]);
         }
@@ -33,7 +40,7 @@ internal sealed partial class MainWindow
         Bind(VirtualKey.F, ctrl, () => { search.Focus(FocusState.Keyboard); search.SelectAll(); });
         Bind(VirtualKey.Tab, ctrl, () => Cycle(1));
         Bind(VirtualKey.Tab, ctrl | VirtualKeyModifiers.Shift, () => Cycle(-1));
-        Bind(VirtualKey.Left, VirtualKeyModifiers.Menu, () => { if (backStack.Count>0) Go(backStack.Pop(),false); });
+        Bind(VirtualKey.Left, VirtualKeyModifiers.Menu, GoBack);
         Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => Run(Refresh));
         Bind(VirtualKey.O, ctrl, () => Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path))));
     }
@@ -43,28 +50,33 @@ internal sealed partial class MainWindow
         double width = root.ActualWidth;
         bool compact = width < 1350;
         var shelf = Find<Grid>("Shelf");
-        shelf.Height = library ? compact ? 52 : 61 : 47;
+        shelf.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        shelf.Height = compact ? 44 : 50;
+        var shortcuts = Find<StackPanel>("Shortcuts");
+        shortcuts.Children.Clear();
+        Find<ScrollViewer>("Subrail").Visibility = Visibility.Collapsed;
+        Find<StackPanel>("Subnav").Children.Clear();
         shelf.BorderBrush = Brush(border);
         shelf.Padding = new Thickness(compact ? 18 : 37, 0, 12, 0);
         quick.Spacing = library ? 24 : 6;
         var area = Find<Grid>("ContentArea");
-        area.Margin = new Thickness(compact ? 17 : 27, library ? 13 : 16, 9, 0);
-        heading.Margin = library ? new Thickness(0, compact ? 9 : 20, 0, compact ? 16 : 32) : new Thickness(0, 0, 0, 14);
+        area.Margin = new Thickness(compact ? 17 : 28, library ? 10 : 9, compact ? 17 : 28, 14);
+        heading.Margin = library ? new Thickness(0, compact ? 5 : 12, 0, compact ? 13 : 22) : new Thickness(0, 0, 0, 14);
         inspector.Width = PanelWidth;
         inspector.Padding = compact ? new Thickness(14,15,14,18) : new Thickness(20,22,18,20);
-        inspector.Background = Brush(light ? "#FFFFFF" : "#22252E");
+        inspector.Background = Brush(light ? "#FFFFFF" : "#151E2D");
         details.Spacing = compact ? 8 : 11;
         root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
-        brand.Height = compact ? 84 : 99;
+        brand.Height = root.ActualHeight < 700 ? 70 : 89;
         brand.Padding = new Thickness(collapsed ? 12 : compact ? 12 : 20, 5, 6, 0);
         var name = Stack(2);
         name.Children.Add(Txt("Ouzen Desktop", compact ? 17 : 19, true));
-        name.Children.Add(Txt(L("Desktop Customization","تخصيص سطح المكتب"), compact ? 12 : 14, false, muted));
+        name.Children.Add(Txt("Your Desktop, Your Rules.", compact ? 12 : 14, false, muted));
         var brandRow = Row(13);
         brandRow.VerticalAlignment = VerticalAlignment.Center;
         brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
         if (!collapsed) brandRow.Children.Add(name);
-        var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && width < 1120; S["compact"] = !collapsed; await Save(); }));
+        var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && width < 1040; S["compact"] = !collapsed; await Save(); }));
         collapse.Padding = new Thickness(1);
         collapse.Background = Brush("#000000", 0);
         collapse.BorderThickness = new Thickness(0);
@@ -76,29 +88,29 @@ internal sealed partial class MainWindow
         string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
         string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946"];
-        foreach (int i in new[] {0,1,2,3,4,5,9,10})
+        for(int i=0;i<labels.Length;++i)
         {
             string page = Program.Pages[i];
-            bool selected = vm.Page == page || (i == 9 && vm.Page is "monitor" or "profiles" or "personal");
+            bool selected = vm.Page == page;
             if (i == 10 && !collapsed)
             {
-                var number = Txt("v1.0.2",13,false,muted);
+                var number = Txt("v1.1.0",13,false,muted);
                 number.Margin = new Thickness(20,0,0,0);
                 foot.Children.Add(number);
             }
-            var b = Act("", () => Go(page));
-            var inner = Row(compact ? 15 : 22);
+            var b = Act("", () => { if(page=="widgets" && vm.Page==page){widgetEditor=false;Draw();} else Go(page); });
+            var inner = Row(compact ? 13 : 18);
             inner.VerticalAlignment = VerticalAlignment.Center;
             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
             if (!collapsed)
                 inner.Children.Add(Txt(labels[i], i == 10 ? 15 : compact ? 15 : 16));
             b.Content = inner;
-            b.Height = i == 10 ? 36 : compact ? 41 : 46;
+            b.Height = i==10 ? 35 : Math.Clamp(Math.Floor((root.ActualHeight-208)/10),36,49);
             b.Padding = new Thickness(collapsed ? 4 : compact ? 12 : 17, 0, 4, 0);
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            b.Background = selected ? Brush(light ? "#CFE1FF" : "#2D4568") : Brush("#000000",0);
-            b.BorderBrush = selected ? Brush(light ? "#A4C6F5" : "#385377") : Brush("#000000",0);
+            b.Background = selected ? Brush(light ? "#CFE1FF" : "#204E9D") : Brush("#000000",0);
+            b.BorderBrush = selected ? Brush(light ? "#A4C6F5" : "#3978CA") : Brush("#000000",0);
             b.BorderThickness = new Thickness(1);
             Tip(b, labels[i]);
             var panel = new Grid();
@@ -108,14 +120,19 @@ internal sealed partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
             (i == 10 ? foot : nav).Children.Add(panel);
         }
+        shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
+        shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
+        shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => Run(Refresh)));
+        if (width>1000)
+            shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
         search.PlaceholderText = library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
-        search.Background = Brush(light ? "#FFFFFF" : "#2B2E37");
+        search.Background = Brush(light ? "#FFFFFF" : "#192332");
         search.BorderBrush = Brush(border);
         search.Foreground = Brush(fg);
-        search.FlowDirection = root.FlowDirection;
+        search.FlowDirection = Reading;
         Find<FontIcon>("SearchGlyph").Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Find<FontIcon>("SearchGlyph").HorizontalAlignment = Ar ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        Find<Grid>("SearchBox").Width = Math.Clamp(width - RailWidth - 230, 160, 485);
+        Find<Grid>("SearchBox").Width = Math.Clamp(width - RailWidth - 407, 146, 450);
         if (library)
         {
             foreach (bool isGallery in new[] {false, true})
@@ -123,6 +140,7 @@ internal sealed partial class MainWindow
                 bool isActive = gallery == isGallery;
                 string caption = isGallery ? L("Gallery","المعرض") : L("Library","المكتبة");
                 var b = Act("", () => {
+                    if(wallDetail){wallDetail=false;if(gallery==isGallery){JumpTop();return;}}
                     if (gallery == isGallery) return;
                     gallery = isGallery;
                     vm.Filter="all";
@@ -148,19 +166,27 @@ internal sealed partial class MainWindow
             }
             return;
         }
-        if (backStack.Count > 0)
-            quick.Children.Add(IconBtn(Ar ? "\uE76C" : "\uE72B", L("Back", "رجوع"), () => { if (!busy && !modal && backStack.Count > 0) Go(backStack.Pop(), false); }));
-        quick.Children.Add(IconBtn("\uE72C", L("Refresh", "تحديث"), () => Run(Refresh)));
-        quick.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769", L("Pause / play live wallpapers", "إيقاف أو تشغيل الخلفيات المتحركة"), () => Run(async () => { S["pause"] = !S.B("pause"); await Save(); })));
-        if (vm.Page is "settings" or "personal" or "profiles" or "monitor")
+        var title = Stack(4);
+        title.HorizontalAlignment=HorizontalAlignment.Left;
+        string subtitle=vm.Page switch
         {
-            foreach(int j in new[]{9,6,7,8})
-            {
-                string target = Program.Pages[j];
-                quick.Children.Add(IconBtn(icons[j],labels[j],()=>Go(target),width>1080));
-            }
-        }
-        else quick.Children.Add(IconBtn("\uE713", labels[9], () => Go("settings")));
-        heading.Children.Add(Txt(labels[Math.Max(0, Array.IndexOf(Program.Pages, vm.Page))], 23, true));
+            "home"=>L("Customize your desktop and make it yours.", "تحكّم بسطح مكتبك وخصّصه بطريقتك."),
+            "widgets" when widgetEditor=>L("Drag to move. Resize with the corner handle.", "اسحب الويدجت لتحريكه أو اسحب الزاوية لتغيير حجمه."),
+            "widgets"=>L("Add useful tools to your desktop.", "أضف أدوات تفاعلية إلى سطح مكتبك."),
+            "dock"=>L("Customize your application dock.", "رتّب تطبيقاتك واضبط شكل الشريط وموقعه."),
+            "groups"=>L("Organize your files with virtual groups.", "نظّم اختصاراتك في مجموعات دون نقل الملفات."),
+            "themes"=>L("Choose a look for your entire desktop.", "اختر مظهرًا متناسقًا لسطح مكتبك."),
+            "profiles"=>L("Switch desktop modes manually or automatically.", "بدّل إعدادات سطح المكتب حسب نشاطك."),
+            "personal"=>L("Customize Windows appearance and desktop icons.", "خصّص مظهر ويندوز وأيقونات سطح المكتب."),
+            "monitor"=>L("Live system performance and activity.", "تابع أداء جهازك وموارده لحظة بلحظة."),
+            "settings"=>L("Configure Ouzen Desktop.", "خصّص تجربة استخدام البرنامج."),
+            _=>"Your Desktop, Your Rules."
+        };
+        string pageTitle=vm.Page=="home"?L("Welcome to Ouzen Desktop","مرحبًا بك في Ouzen Desktop"):
+            vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):labels[Math.Max(0, Array.IndexOf(Program.Pages, vm.Page))];
+        title.Children.Add(Txt(pageTitle,compact?23:28,true));
+        if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted));
+        foreach(var label in title.Children.OfType<TextBlock>()) label.HorizontalAlignment = HorizontalAlignment.Left;
+        heading.Children.Add(title);
     }
 }

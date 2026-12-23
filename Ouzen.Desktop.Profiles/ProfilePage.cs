@@ -28,10 +28,36 @@ internal sealed partial class MainWindow
     }
     void Profiles()
     {
-        var p = Section(L("Active · ", "النشط · ") + ProfileName(vm.Active), L("Manual selection suspends rules. A higher number wins. The first matching rule wins a tie.", "الاختيار اليدوي يوقف القواعد. الرقم الأكبر له الأولوية، وعند التعادل تُطبّق أول قاعدة مطابقة."));
-        QuickProfile(p);
-        p.Children.Add(Hint(L("Gaming releases live backgrounds and hides desktop panels. Battery saver slows sampling and stops video. Work adds a calendar. Minimal shows a clock. Assign widgets and docks to a profile in their properties.", "وضع الألعاب يحرّر الخلفيات الحية ويخفي اللوحات. التوفير يوقف الفيديو ويقلل التحديث. العمل يضيف تقويمًا، والبسيط يعرض ساعة. خصّص الويدجت والأشرطة لكل وضع من خصائصها.")));
         var profiles = ProfileList();
+        async Task Choose(string id)
+        {
+            var state=S.Copy();state["profile"]=id;state["automatic"]=false;await Save(state);
+        }
+        var tiles=new List<UIElement>();
+        string[] icons=["\uE7F4","\uE7FC","\uE821","\uE708","\uE734","\uE81E","\uE850"];
+        string[] notes=Ar?["الوضع الرئيسي","أداء أفضل للألعاب","تركيز وتنظيم","ألوان ليلية","مظهر أنمي","سطح مكتب بسيط","استهلاك أقل"]:
+            ["Default mode","Focus on games","Productivity","Night colors","Anime setup","Simple desktop","Save energy"];
+        for(int i=0;i<profiles.ids.Length;i++)
+        {
+            string id=profiles.ids[i],name=profiles.labels[i];
+            var col=Stack(10);
+            var icon=new Grid{Height=43};
+            icon.Children.Add(Symbol(i<7?icons[i]:"\uE77B",29,vm.Active==id?accent:fg));
+            if(vm.Active==id)icon.Children.Add(CheckMark());
+            col.Children.Add(icon);
+            col.Children.Add(CenterLabel(name,16,true));
+            col.Children.Add(CenterLabel(i<7?notes[i]:L("Custom profile","وضع مخصّص"),13,false,muted));
+            tiles.Add(Tile(name,col,()=>Run(()=>Choose(id)),vm.Active==id,17));
+        }
+        var add=Stack(12);
+        add.VerticalAlignment=VerticalAlignment.Center;
+        add.Children.Add(Symbol("\uE710",26,accent));
+        add.Children.Add(CenterLabel(L("Create profile","إنشاء وضع"),15,true));
+        tiles.Add(Tile(L("New profile","وضع جديد"),add,()=>Run(CreateProfile)));
+        items.Children.Add(Across(tiles,WidthAvailable>735?4:2,15));
+        var status=Section(L("Automatic switching","التبديل التلقائي"));
+        Toggle(status,L("Enable automatic switching","تفعيل التبديل التلقائي"),S.B("automatic",true),v=>Run(async()=>{S["automatic"]=v;await Save();}));
+        status.Children.Add(Hint(L("Choosing a profile pauses automatic rules. Larger priorities win. The first matching rule breaks a tie.","اختيار وضع يدوي يوقف القواعد. الرقم الأكبر له الأولوية، وعند التعادل تُطبّق أول قاعدة مطابقة.")));
         var q = Section(L("Automatic rules", "القواعد التلقائية"));
         string[] ids = ["game", "fullscreen", "app", "time", "battery", "ac", "low", "lock", "wake"];
         string[] names = Ar ? ["لعبة Direct3D", "ملء الشاشة", "برنامج قيد التشغيل", "وقت محدد", "على البطارية", "الشاحن موصول", "بطارية منخفضة", "قفل الجهاز", "أول دقيقة بعد الاستئناف"] : ["Direct3D game", "Full screen", "Running app", "Time range", "On battery", "Plugged in", "Low battery", "Locked", "First minute after resume"];
@@ -81,16 +107,33 @@ internal sealed partial class MainWindow
             S["automatic"] = true;
             await Save();
         }
+        string[] suggested=["game","battery","time"];
+        foreach(var trigger in suggested)
+        {
+            var rule=S.A("rules").OfType<Obj>().FirstOrDefault(r=>r.S("trigger")==trigger);
+            if(rule!=null)continue;
+            var label=trigger=="game"?L("Gaming mode during games","وضع الألعاب عند تشغيل لعبة"):
+                trigger=="battery"?L("Battery saver when unplugged","توفير الطاقة عند فصل الشاحن"):L("Night mode · 22:00 – 07:00","الوضع الليلي من 22:00 حتى 07:00");
+            Toggle(q,label,false,v=>Run(async()=>{
+                if(!v)return;
+                var option=new Obj {{"trigger",trigger},{"profile",trigger=="game"?"gaming":trigger=="battery"?"battery":"night"},
+                    {"enabled",true},{"priority",trigger=="game"?90:trigger=="battery"?60:30}};
+                if(trigger=="time"){option["start"]=1320;option["end"]=420;}
+                S.A("rules").Add(option);S["automatic"]=true;await Save();
+            }));
+        }
         q.Children.Add(Btn(L("Add rule", "إضافة قاعدة"), () => Edit(null), true, "\uE710"));
         foreach (var r in S.A("rules").OfType<Obj>().OrderByDescending(x => x.I("priority")))
         {
             var controls = Row();
+            var enabled=new ToggleSwitch { IsOn=r.B("enabled",true),MinWidth=0,Width=48,OnContent="",OffContent="" };
+            enabled.Toggled+=(_,_)=>Run(async()=>{r["enabled"]=enabled.IsOn;await Save();});
+            controls.Children.Add(enabled);
             controls.Children.Add(Btn(L("Edit", "تحرير"), () => Edit(r)));
             controls.Children.Add(IconBtn("\uE74D", L("Remove", "حذف"), () => Run(async () => { S.A("rules").Remove(r); await Save(); })));
             q.Children.Add(Pair(Txt($"{r.I("priority")}   ·   {names[Math.Max(0, Array.IndexOf(ids, r.S("trigger")))]}   →   {ProfileName(r.S("profile"))}", 14, false, r.B("enabled", true) ? fg : muted), controls));
         }
-        var c = Section(L("Custom profiles", "أوضاع مخصصة"));
-        c.Children.Add(Btn(L("New profile", "وضع جديد"), async () =>
+        async Task CreateProfile()
         {
             var form = Stack();
             var n = Field(form, L("Name", "الاسم"));
@@ -108,7 +151,9 @@ internal sealed partial class MainWindow
                 S.A("custom").Add(v);
                 await Save();
             }
-        }, false, "\uE710"));
+        }
+        if(S.A("custom").Count==0)return;
+        var c=Section(L("Custom profiles","أوضاع مخصصة"));
         foreach (var profile in S.A("custom").OfType<Obj>())
             c.Children.Add(Pair(Txt(profile.S("name") + " · " + ProfileName(profile.S("base"))), Btn(L("Remove", "إزالة"), async () =>
             {

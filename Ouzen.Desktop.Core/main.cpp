@@ -3,6 +3,7 @@
 #include "../Ouzen.Desktop.Organizer/Shell.hpp"
 #include "../Ouzen.Desktop.Organizer/Shortcut.hpp"
 #include "../Ouzen.Desktop.Widgets/Surface.hpp"
+#include "TrayStyle.hpp"
 
 namespace ouzen {
 NOTIFYICONDATAW tray{sizeof(tray)};
@@ -17,7 +18,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.0.2");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.1.0");
     Shell_NotifyIconW(NIM_ADD, &tray);
 }
 inline bool measuring() {
@@ -223,12 +224,14 @@ void menu() {
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     add(10, L"Settings", L"الإعدادات");
     add(11, L"Exit and restore", L"خروج واستعادة");
+    trayStyle::prepare(m,profiles,host,str(state,"appearance")=="light");
     POINT p{};
     GetCursorPos(&p);
     SetForegroundWindow(host);
     int id =
         TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_RETURNCMD | (ar ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, host, nullptr);
     DestroyMenu(m);
+    trayStyle::entries.clear();
     PostMessageW(host, WM_NULL, 0, 0);
     modal = false;
     if (id == 1 || id == 2 || id == 10)
@@ -308,6 +311,12 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         switch (msg) {
+        case WM_DRAWITEM:
+            if (trayStyle::paint(reinterpret_cast<DRAWITEMSTRUCT*>(lp))) return TRUE;
+            break;
+        case WM_MEASUREITEM:
+            if (trayStyle::measure(reinterpret_cast<MEASUREITEMSTRUCT*>(lp))) return TRUE;
+            break;
         case TrayMsg:
             if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU)
                 menu();

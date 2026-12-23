@@ -46,7 +46,7 @@ Copy-Item Ouzen.Desktop.Tests/Screens/*.png -Destination "$App\Ouzen.Desktop.Tes
 Copy-Item README*.md -Destination $App -Force
 Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
 if (-not $SkipInstaller) {
-    $Setup=Join-Path $Build 'OuzenDesktop-1.0.2-x64-Setup.exe'
+    $Setup=Join-Path $Build 'OuzenDesktop-1.1.0-x64-Setup.exe'
     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }

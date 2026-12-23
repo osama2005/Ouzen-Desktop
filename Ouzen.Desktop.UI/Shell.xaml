@@ -6,12 +6,12 @@
         <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#287EFF"/>
         <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF"/>
     </UserControl.Resources>
-    <Grid x:Name="Root" Background="#191C24">
+    <Grid x:Name="Root" Background="#0D131F">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="272"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Grid x:Name="Rail" Background="#222630" BorderThickness="0,0,1,0" BorderBrush="#182030">
+        <Grid x:Name="Rail" Background="#141C2A" BorderThickness="0,0,1,0" BorderBrush="#182030">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -19,7 +19,7 @@
             </Grid.RowDefinitions>
             <Grid x:Name="Brand" Height="99" Padding="16,12,10,8"/>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-                <StackPanel x:Name="Navigation" Padding="8,0" Spacing="5"/>
+                <StackPanel x:Name="Navigation" Padding="8,0" Spacing="4"/>
             </ScrollViewer>
             <StackPanel Grid.Row="2" x:Name="Foot" Padding="8,10,8,20" Spacing="2"/>
         </Grid>
@@ -41,6 +41,7 @@
                     <TextBox x:Name="Search" FontSize="15" Padding="15,7,41,6" CornerRadius="8" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
                     <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="17" Margin="15,0" HorizontalAlignment="Right" IsHitTestVisible="False"/>
                 </Grid>
+                <StackPanel x:Name="Shortcuts" Grid.Column="2" Spacing="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"/>
             </Grid>
             <Grid Grid.Row="1" x:Name="Shelf" Height="61" BorderThickness="0,0,0,1" BorderBrush="#343843" Padding="32,0,16,0">
                 <StackPanel x:Name="Quick" Orientation="Horizontal" Spacing="19" VerticalAlignment="Stretch"/>
@@ -48,10 +49,14 @@
             <InfoBar x:Name="Banner" Grid.Row="2" Margin="16,2,16,6" IsClosable="True"/>
             <Grid Grid.Row="3" x:Name="ContentArea" Margin="27,13,9,0">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid x:Name="Body">
+                <ScrollViewer x:Name="Subrail" Grid.Column="0" Margin="0,0,16,12" CornerRadius="12" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                    <StackPanel x:Name="Subnav" Padding="8,12" Spacing="5"/>
+                </ScrollViewer>
+                <Grid x:Name="Body" Grid.Column="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -61,7 +66,7 @@
                         <StackPanel x:Name="Items" Spacing="12" Margin="0,0,0,16"/>
                     </ScrollViewer>
                 </Grid>
-                <Border x:Name="Inspector" Grid.Column="1" Width="344" Margin="13,0,0,0" Padding="20,22,18,20" BorderThickness="1" CornerRadius="11">
+                <Border x:Name="Inspector" Grid.Column="2" Width="344" Margin="13,0,0,0" Padding="20,22,18,20" BorderThickness="1" CornerRadius="11">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="Details" Spacing="10"/>
                     </ScrollViewer>

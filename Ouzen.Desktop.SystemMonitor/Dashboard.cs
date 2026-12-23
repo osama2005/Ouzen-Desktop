@@ -7,7 +7,8 @@ internal sealed partial class MainWindow
 {
     readonly Dictionary<string, TextBlock> liveCards = new();
     readonly Queue<Obj> recent = new();
-    Canvas? plot; string lastWarning = "";
+    readonly List<Action<Obj>> liveDraw = new();
+    string lastWarning = "";
     static string Rate(Obj s, string key)
     {
         if (!double.TryParse(s.S(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double n))
@@ -55,6 +56,10 @@ internal sealed partial class MainWindow
                 Draw();
                 return;
             }
+            var firstDrive = m.A("drives").OfType<Obj>().FirstOrDefault();
+            if(double.TryParse(firstDrive.S("size"),NumberStyles.Float,CultureInfo.InvariantCulture,out double total) && total>0 &&
+               double.TryParse(firstDrive.S("free"),NumberStyles.Float,CultureInfo.InvariantCulture,out double free))
+                m["disk"]=(int)Math.Round(100*(total-free)/total);
             recent.Enqueue(m);
             if (recent.Count > 90)
                 recent.Dequeue();
@@ -66,7 +71,7 @@ internal sealed partial class MainWindow
                 if (liveCards.TryGetValue(key, out var t))
                     t.Text = val;
             }
-            foreach (var key in new[] { "cpu", "gpu", "ram", "battery" })
+            foreach (var key in new[] { "cpu", "gpu", "ram", "battery", "disk" })
                 Set(key, V(key, "%"));
             Set("network", "↓ " + Rate(m, "down") + "   ↑ " + Rate(m, "up"));
             Set("profile", ProfileName(vm.Active));
@@ -79,44 +84,14 @@ internal sealed partial class MainWindow
             Set("drives", string.Join("\n", m.A("drives").OfType<Obj>().Select(d => d.S("drive") + "   " + d.S("free") + " / " + d.S("size") + " GB " + L("free", "متاحة"))));
             string Gig(string k) => long.TryParse(m.S(k), out var n) ? $"{n / 1073741824d:N2} GB" : "—";
             Set("adapter", V("adapter") + "   ·   ↓ " + Gig("rx") + "  ↑ " + Gig("tx"));
-            if (plot != null)
-                Graph();
+            Set("frequency", V("mhz"," MHz"));
+            Set("ramShort", V("used")+" / "+V("total"," GB"));
+            Set("gpuShort", V("gpuName"));
+            Set("diskShort", firstDrive==null?"—":firstDrive.S("drive")+" · "+firstDrive.S("size")+" GB");
+            foreach(var update in liveDraw.ToArray()) update(m);
         }
         catch (Exception e) { if (!closed) Warn(e.Message); }
         finally { refreshing = false; }
-    }
-    void Graph()
-    {
-        if (plot == null)
-            return;
-        var g = plot;
-        g.Children.Clear();
-        var width = g.ActualWidth;
-        if (width < 10)
-            return;
-        for (int i = 0; i <= 4; i++)
-            g.Children.Add(new Line { X1 = 0, X2 = width, Y1 = 36 * i, Y2 = 36 * i, Stroke = Brush(border), StrokeThickness = 1 });
-        var data = S.B("history") ? db.History() : recent.Select(x => (time: 0L, cpu: x["cpu"]?.GetValue<int>(), ram: x["ram"]?.GetValue<int>(), gpu: x["gpu"]?.GetValue<int>())).ToList();
-        for (int k = 0; k < 3; k++)
-        {
-            Polyline? line = null;
-            for (int i = 0; i < data.Count; i++)
-            {
-                var d = data[i];
-                int? val = k == 0 ? d.cpu : k == 1 ? d.ram : d.gpu;
-                if (val == null)
-                {
-                    line = null;
-                    continue;
-                }
-                if (line == null)
-                {
-                    line = new Polyline { Stroke = Brush(new[] { accent, "#36B37E", "#F0B44C" }[k]), StrokeThickness = 2 };
-                    g.Children.Add(line);
-                }
-                line.Points.Add(new Point(i * width / Math.Max(1, data.Count - 1), 144 - val.Value * 1.44));
-            }
-        }
     }
     TextBlock Live(string key, int size = 20, bool wrap = false)
     {
@@ -124,34 +99,115 @@ internal sealed partial class MainWindow
         liveCards[key] = t;
         return t;
     }
-    void Cards()
+    string MetricColor(string key) => key switch { "cpu"=>accent, "gpu"=>"#23C8A2","disk"=>"#F6AD36", _=>"#9461FF"};
+    FrameworkElement Gauge(string key)
     {
-        var children = new List<UIElement>();
-        foreach (var (key, name) in new[] { ("cpu", "CPU"), ("gpu", "GPU"), ("ram", "RAM"), ("battery", L("Battery", "البطارية")) })
+        var field=new Grid {Width=98,Height=91,FlowDirection=FlowDirection.LeftToRight};
+        var bg=new Polyline { Points=new PointCollection(), Stroke=Brush(light?"#E5EAF3":"#303D54"),StrokeThickness=7 };
+        var line=new Polyline { Points=new PointCollection(), Stroke=Brush(MetricColor(key)),StrokeThickness=7 };
+        Point At(double value)
         {
-            var p = Stack(6);
-            p.Children.Add(Txt(name, 13, false, muted));
-            p.Children.Add(Live(key, 22));
-            children.Add(Box(p));
+            double angle=(142+value*2.56)*Math.PI/180;
+            return new Point(49+39*Math.Cos(angle),48+39*Math.Sin(angle));
         }
-        items.Children.Add(Across(children, WidthAvailable > 570 ? 4 : 2));
+        for(int i=0;i<=100;i++) bg.Points.Add(At(i));
+        field.Children.Add(bg);
+        field.Children.Add(line);
+        var caption=Stack(1);
+        caption.VerticalAlignment=VerticalAlignment.Center;
+        caption.Margin=new Thickness(0,11,0,0);
+        var percent=Live(key,18);
+        percent.HorizontalAlignment=HorizontalAlignment.Center;
+        caption.Children.Add(percent);
+        caption.Children.Add(CenterLabel(key.ToUpperInvariant(),11,false,muted));
+        field.Children.Add(caption);
+        liveDraw.Add(m=>{
+            int n=Math.Clamp(m.I(key,-1),-1,100);
+            line.Points.Clear();
+            for(int i=0;i<=n;i++)line.Points.Add(At(i));
+        });
+        return new Viewbox{Child=field,Stretch=Stretch.Uniform,Height=92};
+    }
+    FrameworkElement HistoryChart(string key,string title)
+    {
+        var pane=Stack(10);
+        var read=Txt("—",17,true,MetricColor(key));
+        pane.Children.Add(Pair(Txt(title,16,true),read));
+        var graph=new Canvas{Height=Math.Clamp(root.ActualHeight*.20,122,215),FlowDirection=FlowDirection.LeftToRight};
+        var container=new Grid {Padding=new Thickness(0,4,0,4)};
+        container.Children.Add(graph);
+        pane.Children.Add(container);
+        void Render()
+        {
+            if(graph.ActualWidth<40)return;
+            double width=graph.ActualWidth-48, height=graph.Height-24;
+            graph.Children.Clear();
+            for(int i=0;i<=4;i++)
+            {
+                double y=12+i*height/4;
+                var axis=Txt((100-i*25)+"%",10,false,muted);
+                Canvas.SetTop(axis,y-7);
+                graph.Children.Add(axis);
+                graph.Children.Add(new Line {X1=39,X2=width+42,Y1=y,Y2=y,Stroke=Brush(border),StrokeThickness=1});
+            }
+            var values=S.B("history")?db.History().Select(v=>key=="cpu"?v.cpu:v.ram).ToList():
+                recent.Select(m=>m[key]==null?(int?)null:m.I(key)).ToList();
+            Polyline? line=null;
+            double x=0,yPoint=0;
+            for(int i=0;i<values.Count;i++)
+            {
+                if(values[i] is not int number || number<0){line=null;continue;}
+                if(line==null)
+                {
+                    line=new Polyline{Points=new PointCollection(),Stroke=Brush(MetricColor(key)),StrokeThickness=2.5};
+                    graph.Children.Add(line);
+                }
+                x=42+width*i/Math.Max(14,values.Count-1);
+                yPoint=12+height*(1-Math.Clamp(number,0,100)/100d);
+                line.Points.Add(new Point(x,yPoint));
+            }
+            if(line!=null)
+            {
+                var dot=new Ellipse{Width=7,Height=7,Fill=Brush(MetricColor(key))};
+                Canvas.SetLeft(dot,x-3.5);Canvas.SetTop(dot,yPoint-3.5);graph.Children.Add(dot);
+            }
+        }
+        graph.SizeChanged+=(_,_)=>Render();
+        liveDraw.Add(m=>{read.Text=m.I(key,-1)>=0?m.S(key)+"%":"—";Render();});
+        return Box(pane,19);
     }
     void Monitor()
     {
-        Cards();
-        var p = Section(L("Recent samples · 0–100%", "القراءات الأخيرة · 0–100%"));
-        var legend = Row(22);
-        legend.Children.Add(Txt("CPU", 13, true, accent));
-        legend.Children.Add(Txt("RAM", 13, true, "#36B37E"));
-        legend.Children.Add(Txt("GPU", 13, true, "#F0B44C"));
-        p.Children.Add(legend);
-        plot = new Canvas { Height = 146, FlowDirection = FlowDirection.LeftToRight };
-        plot.SizeChanged += (_, _) => Graph();
-        p.Children.Add(plot);
-        Toggle(p, L("Save samples locally for seven days while the UI is open", "حفظ القراءات محليًا لسبعة أيام أثناء فتح الواجهة"), S.B("history"), v => Run(async () => { S["history"] = v; await Save(); }));
+        var cards=new List<UIElement>();
+        foreach(var (key,name,icon,info) in new[]{
+            ("cpu",L("Processor","المعالج"),"\uE950","frequency"),("ram",L("Memory","الذاكرة"),"\uE964","ramShort"),
+            ("gpu",L("Graphics","بطاقة الرسوميات"),"\uE7F4","gpuShort"),("disk",L("Storage","القرص"),"\uEDA2","diskShort")})
+        {
+            var p=Stack(10);
+            p.Children.Add(Pair(Txt(name,15,true),Symbol(icon,23,MetricColor(key))));
+            p.Children.Add(Live(key,26));
+            var infoLabel=Live(info,13);infoLabel.Foreground=Brush(muted);
+            p.Children.Add(infoLabel);
+            cards.Add(Box(p,18));
+        }
+        items.Children.Add(Across(cards,WidthAvailable>730?4:2,14));
+        items.Children.Add(Across(new[]{HistoryChart("cpu",L("CPU usage","استخدام المعالج")),HistoryChart("ram",L("Memory usage","استخدام الذاكرة"))},WidthAvailable>675?2:1,14));
+        var more=new List<UIElement>();
+        foreach(var (id,title,icon,c) in new[]{("network",L("Network","الشبكة"),"\uE968",accent),("power",L("Battery","البطارية"),"\uE850","#36B37E"),("io",L("Disk I/O","نشاط القرص"),"\uE958","#F2AC40")})
+        {
+            var card=Stack(10);
+            card.Children.Add(Pair(Txt(title,15,true),Symbol(icon,22,c)));
+            card.Children.Add(Live(id,14,true));
+            more.Add(Box(card));
+        }
+        items.Children.Add(Across(more,WidthAvailable>640?3:1,14));
+        var pHistory=Stack(0);
+        Toggle(pHistory,L("Save readings locally for seven days while the window is open","حفظ القراءات محليًا لسبعة أيام أثناء فتح النافذة"),S.B("history"),v=>Run(async()=>{S["history"]=v;await Save();}));
+        items.Children.Add(Box(pHistory,12));
         var section = Section(L("Hardware and activity", "العتاد والنشاط"), L("A dash means Windows did not return a value. GPU shows the busiest graphics engine. CPU frequency is nominal.", "الشرطة تعني أن ويندوز لم يوفّر قراءة. يعرض GPU أنشط محرك رسومي وتردد المعالج اسمي."));
         foreach (var (id, en, ar) in new[] { ("processor", "CPU", "المعالج"), ("graphics", "Graphics adapter", "بطاقة الرسوميات"), ("memory", "Memory", "الذاكرة"), ("power", "Power", "الطاقة"), ("network", "Network speed", "سرعة الشبكة"), ("adapter", "Interface totals", "إجمالي الواجهات"), ("drives", "Storage", "الأقراص"), ("io", "Disk I/O", "قراءة وكتابة"), ("engine", "Ouzen memory · Core / UI", "ذاكرة المحرك والواجهة") })
         {
+            if(id is "power" or "network" or "io")continue;
             section.Children.Add(Txt(L(en, ar), 13, false, muted));
             section.Children.Add(Live(id, 14, true));
             Line(section);
@@ -160,45 +216,70 @@ internal sealed partial class MainWindow
     }
     void Dashboard()
     {
-        var p = Inspect(L("Current profile", "الوضع الحالي"));
-        p.Children.Add(Live("profile"));
-        QuickProfile(p);
-        Line(p);
-        p.Children.Add(Txt(L("Network", "الشبكة"), 14, true));
-        p.Children.Add(Live("network", 13, true));
-        p.Children.Add(Txt(L("Theme", "الثيم"), 14, true));
-        p.Children.Add(Hint(S.S("theme", "Ouzen Blue")));
-        ButtonFull(p, L("Pause / resume effects", "إيقاف أو استئناف المؤثرات"), async () => { var pause = !S.B("pause"); S["pause"] = pause; S["pauseWidgets"] = pause; await Save(); });
-        ButtonFull(p, L("Hide / restore icons", "إخفاء أو استعادة الأيقونات"), async () => { S["hideIcons"] = !S.B("hideIcons"); await Save(); });
-        ButtonFull(p, L("Gaming mode", "وضع الألعاب"), async () => { S["profile"] = vm.Active == "gaming" ? "desktop" : "gaming"; S["automatic"] = false; await Save(); });
-        var display = vm.Displays.OfType<Obj>().FirstOrDefault(d => d.B("primary"));
-        var walls = S.O("walls");
-        var w = walls.O(display.S("id"));
-        if (w.Count == 0)
-            w = walls.O("*");
-        string file = w.S("source", w.S("path", display.S("current")));
-        var catalogue = vm.Walls;
-        var wall = catalogue.FirstOrDefault(x => x.Path == file);
-        var preview = new Grid { Height = 252, Background = Brush(surface), CornerRadius = new(11) };
-        if (file.Length != 0)
-            preview.Children.Add(Picture(wall?.Type == "video" ? wall.Cover : file, 252));
-        var info = Stack(5);
-        info.VerticalAlignment = VerticalAlignment.Bottom;
-        info.Margin = new(14);
-        info.HorizontalAlignment = HorizontalAlignment.Left;
-        info.Children.Add(Txt(wall?.Name ?? Path.GetFileNameWithoutExtension(file), 16, true, "#FFFFFF"));
-        info.Children.Add(Txt($"{S.A("widgets").Count} " + L("widgets", "ويدجت") + "  ·  " + S.A("docks").Count + " Dock  ·  " + S.A("groups").Count + " " + L("groups", "مجموعات"), 13, false, "#DFE8FB"));
-        var band = new Border { Background = Brush("#111723", 205), Child = info, VerticalAlignment = VerticalAlignment.Bottom };
-        preview.Children.Add(band);
-        DesktopPanels(preview, display);
-        items.Children.Add(preview);
-        items.Children.Add(Across(new[] { Act(L("Wallpaper", "الخلفية"), () => Go("walls"), true, "\uEB9F"), Act(L("Widgets", "الويدجت"), () => Go("widgets"), false, "\uE710"), Act(L("Dock", "الشريط"), () => Go("dock"), false, "\uE7F4"), Act(L("Themes", "الثيمات"), () => Go("themes"), false, "\uE790") }, WidthAvailable > 550 ? 4 : 2));
-        Cards();
-        var recent = catalogue.Where(w => w.Used > 0).Take(3).ToList();
-        if (recent.Count > 0)
+        double height=Math.Clamp(root.ActualHeight*.424,240,445);
+        var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"));
+        var preview=new Grid{Height=height,Background=Brush(surface),CornerRadius=new(13),FlowDirection=FlowDirection.LeftToRight};
+        var img=Picture(DesktopImage(display),height);
+        preview.Children.Add(img);
+        preview.Children.Add(new Border {Background=Brush("#061023",47)});
+        var clock=Stack(3);
+        clock.HorizontalAlignment=HorizontalAlignment.Center;
+        clock.VerticalAlignment=VerticalAlignment.Center;
+        var time=CenterLabel(DateTime.Now.ToString("HH:mm"),Math.Clamp(height*.14,35,58),false,"#FFFFFF");
+        var date=CenterLabel(DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US")),16,false,"#F4F6FE");
+        clock.Children.Add(time);
+        clock.Children.Add(date);
+        if(!S.A("widgets").OfType<Obj>().Any(w=>w.B("enabled",true) && w.S("type")=="clock"))preview.Children.Add(clock);
+        liveDraw.Add(_=>{time.Text=DateTime.Now.ToString("HH:mm"); date.Text=DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US"));});
+        DesktopPanels(preview,display);
+        var change=IconBtn("\uEB9F",L("Change wallpaper","تغيير الخلفية"),()=>Go("walls"));
+        change.HorizontalAlignment=HorizontalAlignment.Left;change.VerticalAlignment=VerticalAlignment.Bottom;
+        change.Margin=new Thickness(12);change.Foreground=Brush("#FFFFFF");
+        change.Background=Brush("#091424",158);
+        preview.Children.Add(change);
+        var right=Stack(12);
+        right.FlowDirection=Reading;
+        var overview=Stack(10);
+        overview.Children.Add(Pair(Txt(L("System overview","نظرة على النظام"),16,true),IconBtn("\uE9D9",L("Monitor","المراقبة"),()=>Go("monitor"))));
+        overview.Children.Add(Across(new[]{Gauge("cpu"),Gauge("ram"),Gauge("gpu")},3,4));
+        overview.Children.Add(CenterLabel(L("Network speed","سرعة الشبكة"),12,false,muted));
+        var network=Live("network",13,true);
+        network.HorizontalAlignment=HorizontalAlignment.Center;
+        overview.Children.Add(network);
+        right.Children.Add(Box(overview,15));
+        var profile=Stack(7);
+        profile.Children.Add(Pair(Txt(L("Current profile","الوضع الحالي"),14,true),Live("profile",14)));
+        QuickProfile(profile);
+        right.Children.Add(Box(profile,15));
+        var left=Stack(14);
+        left.Children.Add(preview);
+        var recentWalls=vm.Walls.Where(w=>File.Exists(w.Cover)).Take(4).ToList();
+        if(recentWalls.Count>0)
         {
-            items.Children.Add(Txt(L("Recently used", "استُخدمت مؤخرًا"), 16, true));
-            items.Children.Add(Across(recent.Select(w => Card(w, 135)), 3));
+            left.Children.Add(Pair(Txt(recentWalls.Any(x=>x.Used>0)?L("Recent wallpapers","الخلفيات الأخيرة"):L("Wallpapers","الخلفيات"),17,true),
+                Act(L("View all","عرض الكل"),()=>Go("walls"))));
+            left.Children.Add(Across(recentWalls.Select(w=>Tile(w.Name,Round(Picture(w.Cover,Math.Clamp(height*.24,70,108))),()=>{
+                vm.Filter="all"; vm.Selected=w; Go("walls");
+            },false,1)),4,10));
         }
+        if(WidthAvailable>=780)items.Children.Add(SplitViewColumns(left,right,.65));
+        else {items.Children.Add(left);items.Children.Add(right);}
+        items.Children.Add(Txt(L("Quick actions","إجراءات سريعة"),17,true));
+        var tools=new List<UIElement>();
+        void Add(string icon,string name,Action clicked,bool current=false)
+        {
+            var col=Stack(8);
+            col.Children.Add(Symbol(icon,22,current?accent:fg));
+            col.Children.Add(CenterLabel(name,13,true));
+            tools.Add(Tile(name,col,clicked,current,13));
+        }
+        Add("\uEB9F",L("Change wallpaper","تغيير الخلفية"),()=>Go("walls"));
+        Add("\uECA5",L("Add widget","إضافة ويدجت"),()=>Go("widgets"));
+        Add("\uE7F4",L("Edit dock","تعديل الشريط"),()=>Go("dock"));
+        Add("\uE790",L("Apply theme","تطبيق ثيم"),()=>Go("themes"));
+        Add("\uE890",S.B("hideIcons")?L("Show icons","إظهار الأيقونات"):L("Hide icons","إخفاء الأيقونات"),()=>Run(async()=>{S["hideIcons"]=!S.B("hideIcons");await Save();}),S.B("hideIcons"));
+        Add("\uE7FC",L("Gaming mode","وضع الألعاب"),()=>Run(async()=>{S["profile"]=vm.Active=="gaming"?"desktop":"gaming";S["automatic"]=false;await Save();}),vm.Active=="gaming");
+        items.Children.Add(Across(tools,WidthAvailable>880?6:3));
+        items.Children.Add(Pair(Hint(L("Theme","الثيم")+"  ·  "+S.S("theme","Ouzen Blue")),Btn(S.B("pause")?L("Resume effects","استئناف المؤثرات"):L("Pause effects","إيقاف المؤثرات"),async()=>{var pause=!S.B("pause");S["pause"]=pause;S["pauseWidgets"]=pause;await Save();})));
     }
 }

@@ -2,15 +2,23 @@
 
 [العربية](README.md) · [Releases](https://github.com/osama2005/Ouzen-Desktop/releases)
 
-A Windows x64 desktop customization app by أسامة محمد الحاج. The desktop shortcut opens the WinUI wallpaper library. Choose Ouzen Desktop - Quick from Start for the lightweight native controls. The launcher also falls back to Quick if WinUI cannot start. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
+A Windows x64 desktop customization app by أسامة محمد الحاج. The desktop shortcut opens Home in WinUI 3. The left sidebar gives direct access to all sections. Arabic controls use right-to-left text. Select the logo to collapse the sidebar. Choose Ouzen Desktop - Quick from Start for the lightweight native controls. The launcher also falls back to Quick if WinUI cannot start. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
 
 ## Install
 
 On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the portable archive in full and open `OuzenDesktop.exe`. Exit the previous installation before updating. The installer is unsigned. Check the published sums after downloading. The desktop application, the full editor and the engine must stay together.
 
+![Home with desktop preview and quick actions](Ouzen.Desktop.Tests/Screens/Home-EN.png)
+
+## Desktop controls
+
+In Widgets, select a card to add it. Drag a widget in the editor or resize it from the lower-right corner. Position changes save on release. Use Apply changes to save property edits. Review the sample dock before enabling it, or create a dock and pin your own shortcuts. Desktop Organization creates virtual groups and leaves the source files in place.
+
+## Wallpapers
+
 ![The Windows wallpaper library](Ouzen.Desktop.Tests/Screens/Library-EN.png)
 
-Select a card to inspect it, click the larger image to preview, then choose a display and apply. The blue check marks your selection. A green screen identifies the active wallpaper. Drop a file or folder onto the window, or use the arrow beside Add Wallpaper. The local Gallery lets you restore removed built-ins. The sort menu also contains favorites, list view and the slideshow editor.
+Select a card to see its settings. Press it again for a separate details view. Click the large preview to view the file, then choose a display and apply. The blue check marks your selection. A green screen identifies the active wallpaper. Drop a file or folder onto the window, or use the arrow beside Add Wallpaper. The local Gallery lets you restore removed built-ins. The sort menu also contains favorites, list view and the slideshow editor.
 
 ## Build on Windows
 

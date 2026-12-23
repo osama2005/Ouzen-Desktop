@@ -5,6 +5,7 @@ namespace Ouzen;
 internal sealed partial class MainWindow
 {
     static readonly string[] Extensions = [".jpeg", ".jpg", ".bmp", ".webp", ".png", ".gif", ".mp4", ".webm", ".mkv"];
+    bool wallDetail;
     int offset;
     string wallKey = "*";
     Obj wallOptions = new();
@@ -107,6 +108,7 @@ internal sealed partial class MainWindow
             vm.Query = "";
             search.Text = "";
             gallery = false;
+            wallDetail = false;
             vm.Filter = "all";
             offset = 0;
             vm.Page = "walls";
@@ -221,6 +223,25 @@ internal sealed partial class MainWindow
     void WallPage()
     {
         var list = vm.Filtered(gallery ? GalleryItems() : null).ToList();
+        if (wallDetail && vm.Selected is Wall selectedWall && list.Any(x=>x.Path==selectedWall.Path))
+        {
+            selectedWall=list.First(x=>x.Path==selectedWall.Path);
+            var head=Row(13);
+            head.Children.Add(IconBtn("\uE72B",L("Back to library","العودة إلى المكتبة"),()=>{wallDetail=false;JumpTop();}));
+            head.Children.Add(Txt(L("Wallpaper details","تفاصيل الخلفية"),22,true));
+            heading.Children.Add(head);
+            Inspector(selectedWall);
+            double h=Math.Clamp(WidthAvailable*.56,185,Math.Max(245,root.ActualHeight-375));
+            items.Children.Add(Tile(L("Preview","معاينة"),Round(Picture(selectedWall.Cover,h)),()=>Run(()=>Preview(selectedWall)),false,0));
+            var info=Stack(4);
+            info.Children.Add(Txt(selectedWall.Name,20,true));
+            info.Children.Add(Hint(TypeName(selectedWall.Type)+" · "+selectedWall.Resolution));
+            items.Children.Add(Pair(info,FlyoutButton("\uE712",L("Options","خيارات"),WallMenu(selectedWall))));
+            if(selectedWall.Type=="video")RangeControl(items,L("Volume","مستوى الصوت"),wallOptions,"volume",30,0,100,"%");
+            items.Children.Add(Across(list.Where(w=>w.Path!=selectedWall.Path).Take(4).Select(w=>Tile(w.Name,Round(Picture(w.Cover,83)),()=>{vm.Selected=w;Draw();},false,0)),4));
+            return;
+        }
+        wallDetail=false;
         double width = (root.ActualWidth - RailWidth - (list.Count > 0 ? PanelWidth + 13 : 0) - 36) / zoom;
         bool full = width >= 790;
         bool compact = width < 617;
@@ -343,7 +364,7 @@ internal sealed partial class MainWindow
         var select = Act("", () => {
             if (vm.Page == "home") { vm.Selected = w; gallery=false; vm.Filter="all"; vm.Navigate("walls"); }
             else if (!selected) { vm.Selected=w; Draw(); }
-            else Run(() => Preview(w));
+            else {wallDetail=true;JumpTop();}
         });
         select.HorizontalAlignment = HorizontalAlignment.Stretch;
         select.VerticalAlignment = VerticalAlignment.Stretch;
@@ -377,6 +398,7 @@ internal sealed partial class MainWindow
             mi.Click += (_, _) => Run(act);
             menu.Items.Add(mi);
         }
+        ActionItem(L("Wallpaper details","تفاصيل الخلفية"),()=>{vm.Selected=w;wallDetail=true;JumpTop();return Task.CompletedTask;});
         ActionItem(L("Preview","معاينة"), () => Preview(w));
         if (gallery && !vm.Walls.Any(item => item.Path == w.Path))
         {
@@ -479,13 +501,19 @@ internal sealed partial class MainWindow
         preview.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         preview.HorizontalAlignment = HorizontalAlignment.Stretch;
         Tip(preview,L("Preview","معاينة") + " · " + w.Name);
-        p.Children.Add(preview);
+        if(!wallDetail)p.Children.Add(preview);
         var caption = Stack(4);
         caption.Children.Add(Txt(w.Name, 17, true));
         string descriptor = TypeName(w.Type) + (w.Resolution != "" ? "  ·  " + "\u2066" + w.Resolution + "\u2069" : "");
         if (w.Category.Length > 0) descriptor += "  ·  " + w.Category;
         caption.Children.Add(Txt(descriptor, 14, false, muted));
-        p.Children.Add(caption);
+        if(!wallDetail)
+            p.Children.Add(Pair(caption,IconBtn("\uE8A7",L("Wallpaper details","تفاصيل الخلفية"),()=>{wallDetail=true;JumpTop();})));
+        else
+        {
+            p.Children.Add(Txt(L("Wallpaper properties","خصائص الخلفية"),17,true));
+            Select(p,L("Display","الشاشة"),DisplayNames(true),Array.IndexOf(keys,wallKey),i=>{wallKey=keys[i];Draw();});
+        }
         string applyText = L("Set as Wallpaper","تعيين كخلفية");
         var apply = Btn(applyText, async () =>
         {
@@ -513,7 +541,7 @@ internal sealed partial class MainWindow
         p.Children.Add(SplitAction(apply, chooser, true));
         if (wallKey != "*") p.Children.Add(Hint(DisplayNames(true)[Array.IndexOf(keys,wallKey)]));
         Line(p);
-        p.Children.Add(Txt(L("Wallpaper Properties","خصائص الخلفية"), 15, true));
+        if(!wallDetail)p.Children.Add(Txt(L("Wallpaper Properties","خصائص الخلفية"), 15, true));
         var modes = new List<string> { "fill", "fit", "stretch", "center" };
         if (w.Type == "image")
             modes.Add("tile");
@@ -547,7 +575,7 @@ internal sealed partial class MainWindow
                 Choice(p, L("React to", "التفاعل مع"), o, "reaction", ["none", "mouse", "audio"], Ar ? ["بدون", "حركة المؤشر", "مستوى صوت الجهاز"] : ["None", "Mouse position", "Audio output level"]);
             if (w.Type == "video")
             {
-                Num(p, L("Volume %", "مستوى الصوت %"), o, "volume", 30, 0, 100);
+                if(!wallDetail)RangeControl(p,L("Volume","مستوى الصوت"),o,"volume",30,0,100,"%");
             }
             Num(p, L("Speed %", "سرعة التشغيل %"), o, "speed", 100, 25, 200);
             int[] fps = [15, 24, 30, 60];

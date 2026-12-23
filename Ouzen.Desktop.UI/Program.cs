@@ -100,7 +100,7 @@ internal static class Program
             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
-            Log("1.0.2 x64 managed entry");
+            Log("1.1.0 x64 managed entry");
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
             using var single = new Mutex(true, @"Local\Ouzen.Desktop.UI.1", out bool fresh);
@@ -115,7 +115,7 @@ internal static class Program
             Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY_PID", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
             Marshal.ThrowExceptionForHR(WindowsAppRuntime_EnsureIsLoaded());
             Log("App runtime loaded");
-            RunXaml(route < 0 ? "walls" : Pages[route]);
+            RunXaml(route < 0 ? "home" : Pages[route]);
             GC.KeepAlive(single);
             return exitCode;
         }

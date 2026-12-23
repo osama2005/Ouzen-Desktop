@@ -23,7 +23,7 @@ internal static class Access
 }
 internal sealed partial class DeskModel : ObservableObject
 {
-    [ObservableProperty] public partial string Page { get; set; } = "walls";
+    [ObservableProperty] public partial string Page { get; set; } = "home";
     [ObservableProperty] public partial string Query { get; set; } = "";
     [ObservableProperty] public partial string Active { get; set; } = "desktop";
     [ObservableProperty]

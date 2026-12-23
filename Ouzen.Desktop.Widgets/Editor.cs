@@ -80,6 +80,8 @@ internal sealed partial class MainWindow
                 return;
             v["name"] = title;
         }
+        if(Kind=="widgets"){widgetEditor=true;scroll.ChangeView(null,0,null,true);}
+        if(Kind=="docks") tab="general";
         selectedId = v.S("id");
         await Mutate(a => a.Add(v));
     }
@@ -109,88 +111,72 @@ internal sealed partial class MainWindow
     }
     void Panels()
     {
-        bool widgets = Kind == "widgets", dock = Kind == "docks";
-        var array = S.A(Kind);
-        var active = CurrentPanel() ?? array.OfType<Obj>().FirstOrDefault();
-        if (active != null)
-            selectedId = active.S("id");
-        var a = Btn(L("Undo", "تراجع"), () => Step(undo, redo), false, "\uE7A7");
-        a.IsEnabled = undo.Count > 0;
-        var b = Btn(L("Redo", "إعادة"), () => Step(redo, undo), false, "\uE7A6");
-        b.IsEnabled = redo.Count > 0;
-        var bar = new List<UIElement> { a, b };
-        if (!widgets)
-            bar.Insert(0, Btn(dock ? L("Add dock", "إضافة شريط") : L("New group", "مجموعة جديدة"), () => CreatePanel(dock ? "dock" : "group", dock ? L("Dock", "شريط التطبيقات") : L("Group", "مجموعة")), true, "\uE710"));
-        heading.Children.Add(Strip(bar.ToArray()));
-        if (active != null)
-            EditPanel(active, dock, widgets);
-        var current = Section(L("On your desktop", "على سطح المكتب"), widgets ? L("Drag an unlocked widget, resize at its lower right, or right-click for options.", "اسحب الويدجت، غيّر حجمه من أسفل اليمين أو انقر بزر الفأرة الأيمن للخيارات.") : L("Drop files here or on the desktop panel. Shortcuts never move the original files.", "اسحب الملفات إلى هنا أو إلى المجموعة. تبقى الملفات في مكانها."));
-        if (array.Count == 0)
-            current.Children.Add(Hint(L("No items yet.", "لا توجد عناصر بعد.")));
-        foreach (var obj in array.OfType<Obj>())
+        bool widgets=Kind=="widgets", dock=Kind=="docks";
+        var array=S.A(Kind);
+        var active=CurrentPanel()??array.OfType<Obj>().FirstOrDefault();
+        if(widgets&&(!widgetEditor||active==null))
         {
-            var v = obj;
-            string id = v.S("id");
-            var name = Act(v.S("name"), () => { selectedId = id; Draw(); }, id == selectedId);
-            name.HorizontalAlignment = HorizontalAlignment.Stretch;
-            name.HorizontalContentAlignment = HorizontalAlignment.Left;
-            var switches = Row();
-            var show = new ToggleSwitch { IsOn = v.B("enabled", true), OnContent = "", OffContent = "", MinWidth = 0, Width = 48 };
-            show.Toggled += (_, _) => Run(() => Mutate(arr => arr[array.IndexOf(v)]!["enabled"] = show.IsOn));
-            switches.Children.Add(show);
-            switches.Children.Add(IconBtn("\uE8C8", L("Duplicate", "نسخ"), () => Run(async () => { var copy = v.Copy(); selectedId = Access.Id(); copy["id"] = selectedId; copy["x"] = v.I("x") + 28; copy["y"] = v.I("y") + 28; copy["edge"] = v.I("edge", 10) + 64; await Mutate(arr => arr.Add(copy)); })));
-            switches.Children.Add(IconBtn("\uE74D", L("Remove", "إزالة"), () => Run(async () => { if (await Confirm(L("Remove this desktop item? Original files are preserved.", "إزالة هذا العنصر؟ ستبقى ملفاتك الأصلية محفوظة."))) await Mutate(arr => arr.RemoveAt(array.IndexOf(v))); })));
-            current.Children.Add(Pair(name, switches));
+            widgetEditor=false;
+            WidgetLibrary();
+            return;
         }
-        if (widgets)
-        {
-            var lib = Section(L("Widget library", "مكتبة الويدجت"));
-            string[] categories = Ar ? ["الكل", "الوقت", "النظام", "الوسائط", "الإنتاجية", "الأدوات", "التخصيص"] : ["All", "Time", "System", "Media", "Productivity", "Tools", "Personal"];
-            int Category(string t) => t switch
-            {
-                "clock" or "analog" or "date" or "world" or "calendar" => 1,
-                "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
-                "media" or "volume" or "music" => 3,
-                "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
-                "text" or "photo" => 6,
-                _ => 5
-            };
-            int.TryParse(tab, out int which);
-            Select(lib, "", categories, which, i => { tab = i.ToString(); Draw(); });
-            var cards = new List<UIElement>();
-            foreach (var (id, en, ar, glyph) in Widgets)
-            {
-                if ((which != 0 && Category(id) != which) || !(en + " " + ar).Contains(vm.Query, StringComparison.CurrentCultureIgnoreCase))
-                    continue;
-                var caption = L(en, ar);
-                var btn = Btn(caption, () => CreatePanel(id, caption), false, glyph);
-                btn.HorizontalAlignment = HorizontalAlignment.Stretch;
-                btn.HorizontalContentAlignment = HorizontalAlignment.Left;
-                if (id is "temperature" or "fps")
-                {
-                    btn.IsEnabled = false;
-                    Tip(btn, L("No supported source", "لا يوجد مصدر مدعوم"));
-                }
-                cards.Add(btn);
-            }
-            lib.Children.Add(Across(cards, Math.Clamp((int)(WidthAvailable / 215), 1, 3)));
-            lib.Children.Add(Hint(L("Temperature and game FPS require a provider. Both are unavailable in this build.", "قراءات الحرارة وإطارات الألعاب تحتاج مصدرًا مدعومًا وهما غير متاحتين في هذا البناء.")));
-        }
+        if(active!=null)selectedId=active.S("id");
+        var bar=new List<UIElement>();
+        if(widgets)
+            bar.Add(Act(L("Add widget","إضافة ويدجت"),()=>{widgetEditor=false;tab="0";JumpTop();},true,"\uE710"));
         else
+            bar.Add(Btn(dock?L("Add dock","إضافة شريط"):L("New group","مجموعة جديدة"),()=>CreatePanel(dock?"dock":"group",dock?L("Dock","شريط التطبيقات"):L("Group","مجموعة")),true,"\uE710"));
+        var back=IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo)));
+        back.IsEnabled=undo.Count>0;
+        var next=IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo)));
+        next.IsEnabled=redo.Count>0;
+        bar.Add(back);bar.Add(next);
+        if(active!=null)
         {
-            if (active != null)
-                Links(active, dock);
-            if (!dock)
-                Layouts();
+            int i=array.IndexOf(active);
+            var names=array.OfType<Obj>().Select((a,k)=>$"{k+1}  ·  "+a.S("name")).ToArray();
+            var pick=new ComboBox{Width=157,ItemsSource=names,SelectedIndex=i};
+            pick.SelectionChanged+=(_,_)=>{if(!rendering && pick.SelectedIndex>=0 && pick.SelectedIndex<array.Count)
+                {selectedId=array[pick.SelectedIndex]!.AsObject().S("id"); Draw();}};
+            if(dock||widgets)bar.Add(pick);
+            bar.Add(IconBtn(active.B("enabled",true)?"\uE7B3":"\uED1A",active.B("enabled",true)?L("Hide","إخفاء"):L("Show","إظهار"),()=>Run(()=>Mutate(a=>a[i]!["enabled"]=!active.B("enabled",true)))));
+            if(!dock)
+                bar.Add(IconBtn(active.B("locked")?"\uE785":"\uE72E",active.B("locked")?L("Unlock","إلغاء القفل"):L("Lock","قفل"),()=>Run(()=>Mutate(a=>a[i]!["locked"]=!active.B("locked")))));
+            bar.Add(IconBtn("\uE8C8",L("Duplicate","تكرار"),()=>Run(async()=>{
+                var copy=active.Copy();selectedId=Access.Id();copy["id"]=selectedId;copy["x"]=active.I("x")+32;copy["y"]=active.I("y")+32;
+                copy["edge"]=active.I("edge",10)+64;copy["name"]=active.S("name")+" 2";await Mutate(a=>a.Add(copy));
+            })));
+            bar.Add(IconBtn("\uE74D",L("Remove","إزالة"),()=>Run(async()=>{
+                if(await Confirm(L("Remove this desktop item? The original files are preserved.","إزالة العنصر من سطح المكتب؟ تبقى ملفاتك الأصلية محفوظة.")))
+                {
+                    if(widgets && array.Count==1)widgetEditor=false;
+                    await Mutate(a=>a.RemoveAt(i));
+                }
+            })));
         }
+        heading.Children.Add(Strip(bar.ToArray()));
+        if(widgets&&active!=null)
+        {
+            EditPanel(active,false,true);
+            items.Children.Add(WidgetStage(active));
+            items.Children.Add(Hint(active.B("locked")?L("Unlock to move this widget.","ألغِ القفل لتغيير موقع الويدجت."):
+                L("Position and size are saved when you release the pointer. Use Undo to revert.","يُحفظ الموقع والحجم عند إفلات المؤشر. استخدم زر التراجع للعودة.")));
+        }
+        else if(dock)DockView(active);
+        else GroupView(active);
     }
     void EditPanel(Obj v, bool dock, bool widget)
     {
-        var p = Inspect(L("Properties", "الخصائص"));
+        var p = Inspect(v.S("name",L("Properties","الخصائص")));
+        if(!v.B("enabled",true))p.Children.Add(Hint(L("Hidden on desktop","مخفي على سطح المكتب")));
         var o = v.Copy();
         int i = S.A(Kind).IndexOf(v);
         string type = o.S("type");
         ButtonFull(p, L("Apply changes", "تطبيق التغييرات"), () => Mutate(arr => arr[i] = o.Copy()), true, "\uE73E");
+        RangeControl(p,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
+        ColorChoices(p,L("Background","الخلفية"),o,"bg","#20242E");
+        if(widget)ColorChoices(p,L("Text","النص"),o,"fg","#F4F5F7");
+        RangeControl(p,L("Corners","الزوايا"),o,"radius",14,0,90," px");
         SetText(p, L("Name", "الاسم"), o, "name");
         Choice(p, L("Display", "الشاشة"), o, "screen", DisplayKeys(false), DisplayNames(false));
         var profiles = ProfileList();
@@ -277,10 +263,7 @@ internal sealed partial class MainWindow
             if (!rendering)
                 Run(() => Mutate(arr => arr[i] = o.Copy()));
         });
-        Num(p, L("Opacity %", "الشفافية، نسبة الظهور"), o, "opacity", 98, 12, 100);
-        Num(p, L("Corner radius", "استدارة الزوايا"), o, "radius", 14, 0, 90);
-        SetText(p, L("Background", "لون الخلفية"), o, "bg", "#20242E");
-        SetText(p, L("Text color", "لون النص"), o, "fg", "#F4F5F7");
+        if(!widget) SetText(p, L("Text color", "لون النص"), o, "fg", "#F4F5F7");
         SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
         if (widget)
         {

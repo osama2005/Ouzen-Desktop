@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
     {
         if (display == null)
             return;
-        var overlay = new Canvas { Height = 252, HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false, FlowDirection = FlowDirection.LeftToRight };
+        var overlay = new Canvas { Height = preview.Height, HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false, FlowDirection = FlowDirection.LeftToRight };
         preview.Children.Add(overlay);
         overlay.SizeChanged += (_, _) =>
         {
@@ -69,7 +69,7 @@ internal sealed partial class MainWindow
                 return;
             overlay.Children.Clear();
             double dx = overlay.ActualWidth / Math.Max(1, display.I("width", 1920)) * display.I("dpi", 96) / 96;
-            double dy = 252d / Math.Max(1, display.I("height", 1080)) * display.I("dpi", 96) / 96;
+            double dy = preview.Height / Math.Max(1, display.I("height", 1080)) * display.I("dpi", 96) / 96;
             foreach (string kind in new[] { "groups", "widgets", "docks" })
             {
                 if (vm.Safe || vm.Active == "gaming" || (kind == "widgets" && S.B("pauseWidgets")) || (kind == "docks" && S.B("hideDock")))
@@ -89,7 +89,7 @@ internal sealed partial class MainWindow
                         width = vertical ? 24 : count * 17 + 14;
                         height = vertical ? count * 17 + 14 : 22;
                         x = side == "left" ? 8 : side == "right" ? overlay.ActualWidth - width - 8 : (overlay.ActualWidth - width) / 2;
-                        y = side == "top" ? 8 : side == "bottom" ? 252 - height - 8 : (252 - height) / 2;
+                        y = side == "top" ? 8 : side == "bottom" ? preview.Height - height - 8 : (preview.Height - height) / 2;
                         label = string.Join(vertical ? "\n" : " ", Enumerable.Repeat("▪", count));
                     }
                     var text = Txt(label, 11, true, v.S("fg", "#FFFFFF"));
@@ -97,7 +97,7 @@ internal sealed partial class MainWindow
                     text.TextAlignment = TextAlignment.Center;
                     var b = new Border { Background = Brush(v.S("bg", "#1E2430"), 208), Width = width, Height = height, CornerRadius = new(5), Child = text };
                     Canvas.SetLeft(b, Math.Clamp(x, 0, Math.Max(0, overlay.ActualWidth - width)));
-                    Canvas.SetTop(b, Math.Clamp(y, 0, Math.Max(0, 252 - height)));
+                    Canvas.SetTop(b, Math.Clamp(y, 0, Math.Max(0, preview.Height - height)));
                     overlay.Children.Add(b);
                 }
             }
