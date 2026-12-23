@@ -1,0 +1,130 @@
+name: Ouzen Desktop 1.4.0 verification only
+'on':
+  push:
+    branches: [ouzen-private-candidate-verify]
+    paths: ['.github/workflows/ouzen-windows-verify-only.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ouzen-windows-verify-only
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-private-candidate-verify'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      PINNED_BASE: '85892455343e17503f6cc8b3bd8affd8efe58f36'
+      PATCH_COMMIT: '08d13658abacff681cefd4f699da4df053419aee'
+      PATCH_SHA256: 'bdb68cfbc50cfad0d7596737e84e89828aac82a4eb1ced45fdc1f919fede04c7'
+      DOTNET_SDK: '10.0.405'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact base and patch on disposable runner
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
+          if ((git rev-parse 'HEAD^') -cne $env:PATCH_COMMIT -or (git rev-parse 'HEAD^^') -cne $env:PINNED_BASE) { throw 'Unexpected candidate ancestry' }
+          $workflowOnly = @(git diff-tree --no-commit-id --name-only -r HEAD)
+          if ($workflowOnly.Count -ne 1 -or $workflowOnly[0] -cne '.github/workflows/ouzen-windows-verify-only.yml') { throw 'Unexpected workflow commit scope' }
+          $patch = 'ouzen-desktop-1.4.0-verification.patch'
+          $patchOnly = @(git diff-tree --no-commit-id --name-only -r $env:PATCH_COMMIT)
+          if ($patchOnly.Count -ne 1 -or $patchOnly[0] -cne $patch) { throw 'Unexpected patch commit scope' }
+          if (Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop") { throw 'Expected an unused Windows profile' }
+          git config core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot set exact line endings' }
+          git checkout-index --all --force
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot restore exact checkout bytes' }
+          if ((Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PATCH_SHA256) { throw 'Candidate patch digest mismatch' }
+          git apply --check --index -- $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate does not apply cleanly' }
+          git apply --index -- $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Patch application failed' }
+          $applied = @(git diff --cached --name-only)
+          if ($applied.Count -ne 41 -or @($applied | Where-Object { $_ -notmatch '^(Build\.ps1|Ouzen\.Desktop\.[A-Za-z]+/[A-Za-z0-9_./-]+)$' }).Count -ne 0) { throw 'Unexpected source overlay paths' }
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - id: mingw
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: MINGW64
+          update: false
+          cache: false
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+      - name: Validate Windows toolchain and C++ regression tests
+        shell: pwsh
+        env:
+          MSYS2_BASE: ${{ steps.mingw.outputs.msys2-location }}
+        run: |
+          $gccDir = Join-Path $env:MSYS2_BASE 'mingw64\bin'
+          $gxx = Join-Path $gccDir 'g++.exe'
+          if (!(Test-Path -LiteralPath $gxx)) { throw 'Expected x64 MinGW compiler' }
+          $env:PATH = "$gccDir;$env:PATH"
+          $gccDir >> $env:GITHUB_PATH
+          if ((& $gxx -dumpmachine) -cne 'x86_64-w64-mingw32') { throw 'Wrong target architecture' }
+          $info = & $gxx -v 2>&1 | Out-String
+          Write-Host $info
+          if ($info -notmatch 'Thread model: posix') { throw 'MinGW POSIX thread model required' }
+          if ((dotnet --version) -cne $env:DOTNET_SDK) { throw 'Unreviewed .NET SDK' }
+          foreach ($name in @('ReplacementOptionsTests','PowerTelemetryTests','ReferenceFacesTests')) {
+            $exe = Join-Path $env:RUNNER_TEMP "$name.exe"
+            & $gxx -std=c++20 -Wall -Wextra -Werror -pedantic -static "Ouzen.Desktop.Tests/$name.cpp" -o $exe
+            if ($LASTEXITCODE -ne 0) { throw "$name failed to compile" }
+            & $exe
+            if ($LASTEXITCODE -ne 0) { throw "$name failed" }
+          }
+      - name: Run simulated HTTP updater fixtures
+        shell: pwsh
+        run: |
+          dotnet run --project Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Updater fixtures failed' }
+      - name: Build Windows app, native components and NSIS installer
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and !(Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS unavailable' }
+          }
+          ./Build.ps1
+          if (-not $?) { throw 'Windows build failed' }
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { throw 'Build altered tracked product sources' }
+      - name: Package exact portable files and checksums
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'ouzen-verified-assets'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          Copy-Item -LiteralPath 'artifacts/OuzenDesktop-1.4.0-x64-Setup.exe' -Destination $out
+          Copy-Item -LiteralPath 'artifacts/app' -Destination 'artifacts/OuzenDesktop' -Recurse
+          python -c "import os,shutil; shutil.make_archive(os.path.join(os.environ['RUNNER_TEMP'],'ouzen-verified-assets','OuzenDesktop-1.4.0-x64-Portable'),'zip','artifacts','OuzenDesktop')"
+          if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed' }
+          Get-ChildItem $out -File | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name } | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
+      - name: Verify Windows launch, views, widgets, installer and upgrade
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'OuzenDesktop-1.3.0-x64-Setup.exe'
+          Invoke-WebRequest 'https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.3.0/OuzenDesktop-1.3.0-x64-Setup.exe' -OutFile $old
+          $oldSha = 'ddf1dcb1a3ab3cd04e2726073a73d425e9fd7c198c140a618ff1d7b2c0f3a49f'
+          if ((Get-FileHash -LiteralPath $old).Hash.ToLowerInvariant() -cne $oldSha) { throw 'Previous public installer digest mismatch' }
+          $qa = Join-Path $env:RUNNER_TEMP 'ouzen-runner-only-qa'
+          New-Item -ItemType Directory -Path "$qa/Screens" | Out-Null
+          Copy-Item -LiteralPath 'Ouzen.Desktop.Tests/Measure.ps1' -Destination $qa
+          $integration = Get-Content -LiteralPath 'Ouzen.Desktop.Tests/WindowsIntegration.ps1' -Raw
+          $integration = $integration.Replace('0d8d2eded62e4e04b17d4da7dd3ac862207fdaee45163275408d55f0e04fb944',$oldSha).Replace("latest='1.4.0'","latest='1.5.0'").Replace('from 1.2.0','from 1.3.0').Replace('Unexpected 1.2.0 installer hash','Unexpected 1.3.0 installer hash')
+          Set-Content -LiteralPath "$qa/WindowsIntegration.ps1" -Value $integration -Encoding utf8NoBOM
+          $out = Join-Path $env:RUNNER_TEMP 'ouzen-verified-assets'
+          & "$qa/WindowsIntegration.ps1" -PreviousInstaller $old -Installer "$out/OuzenDesktop-1.4.0-x64-Setup.exe" -Portable "$out/OuzenDesktop-1.4.0-x64-Portable.zip"
+          if (-not $?) { throw 'Native and install integration failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ouzen-desktop-1.4.0-verified-windows-assets
+          path: ${{ runner.temp }}/ouzen-verified-assets/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
