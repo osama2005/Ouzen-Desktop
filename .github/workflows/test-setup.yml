@@ -4,7 +4,7 @@ on:
     branches: [verify-windows]
 permissions:
   contents: write
-concurrency: ouzen-package-102
+concurrency: ouzen-package-110
 jobs:
   source:
     if: github.repository == 'osama2005/Ouzen-Desktop' && github.actor == 'osama2005'
@@ -20,16 +20,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-7e73750556.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-661f87b8ba.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo '6f3acacb1a77e440b7800a977c59a9beb2bbb539043327973b2d6105ce917fcc  input.zip' | sha256sum -c -
+          echo '4df3a5cfd3fa181f503a5c27a44e4e93e8f259047e1f848a4565e3bdd4802680  input.zip' | sha256sum -c -
           unzip -qo input.zip
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = 'd427ed795b42b0f8266ec2c1bf06c0a577b46e99'
           git add -A
-          test "$(git write-tree)" = '7e737505568ea6b1687c5eaa02c2f912e728ff4c'
+          test "$(git write-tree)" = '661f87b8ba606b2379e4731586e4f46a407b3848'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -40,6 +40,8 @@ jobs:
           retention-days: 1
   windows:
     needs: source
+    permissions:
+      contents: read
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -49,7 +51,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne '6f3acacb1a77e440b7800a977c59a9beb2bbb539043327973b2d6105ce917fcc') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne '4df3a5cfd3fa181f503a5c27a44e4e93e8f259047e1f848a4565e3bdd4802680') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -72,10 +74,20 @@ jobs:
           Copy-Item src/artifacts/*-Setup.exe output
           Rename-Item src/artifacts/app OuzenDesktop
           python -c "import shutil; shutil.make_archive('output/OuzenDesktop-1.1.0-x64-Portable','zip','src/artifacts','OuzenDesktop')"
-      - name: Install and test Quick, WinUI, uninstall and portable
+      - name: Fetch previous Ouzen Desktop installer for the upgrade check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.2 --repo "$env:GITHUB_REPOSITORY" --pattern 'OuzenDesktop-1.0.2-x64-Setup.exe' --dir "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE -ne 0) {throw 'Unable to download previous release'}
+      - name: Install and test Quick, WinUI, uninstall, portable and upgrade
         shell: pwsh
         run: |
-          ./src/Ouzen.Desktop.Tests/WindowsIntegration.ps1 -Installer "$pwd\output\OuzenDesktop-1.1.0-x64-Setup.exe" -Portable "$pwd\output\OuzenDesktop-1.1.0-x64-Portable.zip"
+          $screens="src/Ouzen.Desktop.Tests/Screens"
+          Move-Item $screens "src/packaged-screens"
+          New-Item -ItemType Directory -Path $screens | Out-Null
+          ./src/Ouzen.Desktop.Tests/WindowsIntegration.ps1 -PreviousInstaller "$env:RUNNER_TEMP\OuzenDesktop-1.0.2-x64-Setup.exe" -Installer "$pwd\output\OuzenDesktop-1.1.0-x64-Setup.exe" -Portable "$pwd\output\OuzenDesktop-1.1.0-x64-Portable.zip"
       - name: Read application diagnostics from the disposable Windows VM
         if: always()
         shell: pwsh
