@@ -1,0 +1,1904 @@
+diff --git a/Build.ps1 b/Build.ps1
+index 0d4b634..cc75add 100644
+--- a/Build.ps1
++++ b/Build.ps1
+@@ -12,6 +12,7 @@ $Build=Join-Path $PSScriptRoot 'artifacts'
+ $App=Join-Path $Build 'app'
+ New-Item -Path $App -ItemType Directory -Force | Out-Null
+ Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/Tests.csproj','-c','Release','--','Assets/Ouzen.png')
++Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj','-c','Release')
+ Invoke-Checked 'dotnet' @('publish','Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj','-c','Release','-r','win-x64','--self-contained','true','-o',$App)
+ if ($NativeDirectory) {
+     foreach ($name in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe')) {
+@@ -44,7 +45,7 @@ $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length)
+ Copy-Item Notices -Destination $App -Recurse -Force
+ Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
+ if (-not $SkipInstaller) {
+-    $Setup=Join-Path $Build 'OuzenDesktop-1.6.0-x64-Setup.exe'
++    $Setup=Join-Path $Build 'OuzenDesktop-1.7.0-x64-Setup.exe'
+     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
+     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+diff --git a/Ouzen.Desktop.Core/Core.rc b/Ouzen.Desktop.Core/Core.rc
+index 6cdda68..0e5907e 100644
+--- a/Ouzen.Desktop.Core/Core.rc
++++ b/Ouzen.Desktop.Core/Core.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,6,0,0
+-PRODUCTVERSION 1,6,0,0
++FILEVERSION 1,7,0,0
++PRODUCTVERSION 1,7,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@ BEGIN
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop • Core"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.6.0"
++ VALUE "ProductVersion", "1.7.0"
+  END
+  END
+  BLOCK "VarFileInfo"
+diff --git a/Ouzen.Desktop.Core/main.cpp b/Ouzen.Desktop.Core/main.cpp
+index 8c4cf75..2720f01 100644
+--- a/Ouzen.Desktop.Core/main.cpp
++++ b/Ouzen.Desktop.Core/main.cpp
+@@ -23,7 +23,7 @@ void installTray() {
+     tray.uCallbackMessage = TrayMsg;
+     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.6.0");
++    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.7.0");
+     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
+     if (trayInstalled)
+         KillTimer(host, TrayRetryTimer);
+diff --git a/Ouzen.Desktop.Files/FileManagerCheck.cs b/Ouzen.Desktop.Files/FileManagerCheck.cs
+new file mode 100644
+index 0000000..574263a
+--- /dev/null
++++ b/Ouzen.Desktop.Files/FileManagerCheck.cs
+@@ -0,0 +1,54 @@
++using Ouzen.Files;
++
++namespace Ouzen;
++
++internal sealed partial class MainWindow
++{
++    // Opt-in only on a new hosted Windows profile. Uses the same page and commands
++    // as a normal user, never the user's real folders.
++    async Task CheckFileManagerAsync()
++    {
++        if(!CheckLibrary||Environment.GetEnvironmentVariable("OUZEN_CHECK_FILES")!="1")
++            throw new InvalidOperationException("File manager QA is restricted to hosted fixtures.");
++        var current=AppWindow.Size;
++        AppWindow.Resize(new Windows.Graphics.SizeInt32(current.Width+1536-(int)root.ActualWidth,current.Height+864-(int)root.ActualHeight));
++        await Task.Delay(1000);
++        Go("files");
++        var fixture=Directory.CreateTempSubdirectory("Ouzen-file-ui-").FullName;
++        try{
++            var left=Directory.CreateDirectory(Path.Combine(fixture,"left")).FullName;
++            var right=Directory.CreateDirectory(Path.Combine(fixture,"right")).FullName;
++            await File.WriteAllTextAsync(Path.Combine(left,"Ouzen sample.txt"),"QA preview");
++            Directory.CreateDirectory(Path.Combine(left,"folder"));
++            await ReadFilePane(0,left);
++            if(vm.Page!="files"||FilePanes[0].Current.Listing?.Entries.Length!=2||FilePanes[0].List?.Items.Count!=2)
++                throw new InvalidOperationException("Actual File Manager list unavailable");
++            await Capture("Files-single");
++            await OrganizerPress(L("Dual pane","جزءان"));
++            if(!fileDual)throw new InvalidOperationException("Dual pane did not activate");
++            await ReadFilePane(1,right);
++            if(FilePanes[1].List==null||FilePanes[1].Current.Listing?.Entries.Length!=0)
++                throw new InvalidOperationException("Second real file pane unavailable");
++            await Capture("Files-dual");
++            NewFileTab(0);
++            await ReadFilePane(0,left,"Ouzen");
++            if(FilePanes[0].Tabs.Count!=2||FilePanes[0].Current.Listing?.Entries.Single().Name!="Ouzen sample.txt")
++                throw new InvalidOperationException("Tab or folder filter failed");
++            var row=FilePanes[0].List!.Items.OfType<FileRow>().Single();
++            FilePanes[0].List!.SelectedItem=row;
++            var transfer=TransferFileSelection(0,false);
++            await OrganizerPress(L("Continue","متابعة"),true);
++            await transfer;
++            if(!File.Exists(Path.Combine(right,row.Name))||File.ReadAllText(Path.Combine(right,row.Name))!="QA preview")
++                throw new InvalidOperationException("Native file-manager copy action failed");
++            if(!File.Exists(Path.Combine(left,row.Name)))throw new InvalidOperationException("Copy modified the original");
++            CloseFileTab(0);
++            if(FilePanes[0].Tabs.Count!=1)throw new InvalidOperationException("Tab close failed");
++            Program.Log("File manager QA passed "+(Ar?"AR":"EN"));
++            await ExitAll();
++        }finally{
++            CancelFileLoads();
++            Directory.Delete(fixture,true);
++        }
++    }
++}
+diff --git a/Ouzen.Desktop.Files/FileManagerService.cs b/Ouzen.Desktop.Files/FileManagerService.cs
+new file mode 100644
+index 0000000..e557ac0
+--- /dev/null
++++ b/Ouzen.Desktop.Files/FileManagerService.cs
+@@ -0,0 +1,347 @@
++using System.ComponentModel;
++using FileAttributes = System.IO.FileAttributes;
++using System.Globalization;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography;
++using System.Text;
++using System.Text.Json;
++
++namespace Ouzen.Files;
++
++/// <summary>Only local paths. No automatic indexing, network shares, external services or shell takeover.</summary>
++internal static class LocalFileManager
++{
++    internal const int ScanLimit = 30_000, ResultLimit = 4_000, CopyTreeLimit = 30_000;
++    internal const long TextPreviewLimit = 256 * 1024, ImagePreviewLimit = 16 * 1024 * 1024;
++    static readonly SemaphoreSlim ScanSlots = new(2, 2);
++    static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
++    internal sealed record Entry(string Path, string Name, bool Directory, bool Link, long? Bytes, DateTime LastWriteUtc);
++    internal sealed record Listing(string Path, Entry[] Entries, bool Limited, int Scanned, int Skipped);
++    internal sealed record FileStamp(string Hash,long Bytes,long WriteTicks,string Identity);
++    internal sealed record MoveUndo(string From, string To, FileStamp Stamp);
++    internal sealed record TransferResult(string Destination, MoveUndo? Undo);
++
++    internal static string Canonical(string value)
++    {
++        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) || !System.IO.Path.IsPathFullyQualified(value))
++            throw new IOException("Choose a fully qualified local path.");
++        if (OperatingSystem.IsWindows() && (value.Length < 3 || !char.IsAsciiLetter(value[0]) || value[1] != ':' ||
++             (value[2] != '\\' && value[2] != '/') || value.AsSpan(2).Contains(':')))
++            throw new IOException("Only fully qualified local drive paths are supported.");
++        // Do not identify trailing-dot/space aliases or device names as separate destinations.
++        string path = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(value));
++        var root = System.IO.Path.GetPathRoot(path) ?? throw new IOException("Invalid root.");
++        if (OperatingSystem.IsWindows())
++            foreach (var piece in path[root.Length..].Split(System.IO.Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
++                ValidateName(piece);
++        return path;
++    }
++    internal static void ValidateName(string name)
++    {
++        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.EndsWith(' ') || name.EndsWith('.') ||
++            name.IndexOfAny(['<','>',':','"','/','\\','|','?','*','\0']) >= 0 || name.Any(char.IsControl))
++            throw new IOException("Invalid file or folder name.");
++        string baseName=name.Split('.')[0].TrimEnd().ToUpperInvariant();
++        if (baseName is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
++            baseName.Length==4 && (baseName.StartsWith("COM")||baseName.StartsWith("LPT")) &&
++                "123456789¹²³".Contains(baseName[3]))
++            throw new IOException("Reserved Windows file name.");
++    }
++    internal static bool SamePath(string first,string second) => string.Equals(Canonical(first),Canonical(second),PathComparison);
++    static bool ChildOf(string parent,string child)
++    {
++        string prefix=Canonical(parent);
++        if(!System.IO.Path.EndsInDirectorySeparator(prefix))prefix+=System.IO.Path.DirectorySeparatorChar;
++        return Canonical(child).StartsWith(prefix,PathComparison);
++    }
++    internal static string RequirePath(string path,bool directory)
++    {
++        path=Canonical(path);
++        string root=System.IO.Path.GetPathRoot(path)!;
++        if(OperatingSystem.IsWindows()&&new DriveInfo(root).DriveType is DriveType.Network or DriveType.Unknown or DriveType.NoRootDirectory)
++            throw new IOException("Network and unavailable drives aren't supported.");
++        // Validate from the drive root downward. Refuse junctions, symlinks, cloud reparse
++        // points and mounted volumes rather than silently following them.
++        string curr=root;
++        var parts=path[root.Length..].Split(System.IO.Path.DirectorySeparatorChar,StringSplitOptions.RemoveEmptyEntries);
++        for(int i=0;i<parts.Length;i++){
++            curr=System.IO.Path.Combine(curr,parts[i]);
++            FileAttributes attr=File.GetAttributes(curr);
++            if((attr & (FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)throw new IOException("Linked or cloud-placeholder paths are not supported.");
++            if(i<parts.Length-1 && (attr & FileAttributes.Directory)==0)throw new IOException("Invalid directory component.");
++        }
++        FileAttributes target=File.GetAttributes(path);
++        if(((target&FileAttributes.Directory)!=0)!=directory)throw new IOException(directory?"Expected a directory.":"Expected a file.");
++        return path;
++    }
++    static Entry Describe(string path)
++    {
++        FileAttributes attr=File.GetAttributes(path);
++        bool dir=(attr&FileAttributes.Directory)!=0, link=(attr&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0;
++        // Reading length/time through a reparse point can hydrate a cloud file or connect
++        // to another device. The list shows the entry but never reaches its target.
++        long? bytes=dir||link?null:new FileInfo(path).Length;
++        DateTime modified=link?DateTime.MinValue:File.GetLastWriteTimeUtc(path);
++        return new(path,System.IO.Path.GetFileName(path),dir,link,bytes,modified);
++    }
++    // Detect ordinary stale selections before an operation. No path-based API
++    // can guarantee safety against another process deliberately replacing a
++    // path between validation and the operating system call.
++    internal static string RequireSelection(Entry selected)
++    {
++        if(selected.Link)throw new IOException("Linked and cloud-placeholder items are not supported.");
++        string path=RequirePath(selected.Path,selected.Directory);
++        var actual=Describe(path);
++        if(actual.Directory!=selected.Directory||actual.Link||
++            (!actual.Directory&&(actual.Bytes!=selected.Bytes||actual.LastWriteUtc!=selected.LastWriteUtc)))
++            throw new IOException("The item changed since listing. Refresh before repeating the action.");
++        return path;
++    }
++    static readonly CompareInfo Compare = CultureInfo.InvariantCulture.CompareInfo;
++    static bool Match(string name,string text) => string.IsNullOrEmpty(text) ||
++        Compare.IndexOf(name,text,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0;
++    internal static async Task<Listing> ListAsync(string path,string filter,CancellationToken ct)
++    {
++        await ScanSlots.WaitAsync(ct).ConfigureAwait(false);
++        try{return await Task.Run(()=>List(path,filter,ct),ct).ConfigureAwait(false);}
++        finally{ScanSlots.Release();}
++    }
++    static Listing List(string path,string filter,CancellationToken ct)
++    {
++        ct.ThrowIfCancellationRequested();
++        path=RequirePath(path,true);
++        filter=filter.Trim();
++        var entries=new List<Entry>();int scanned=0,skipped=0;bool limited=false;
++        using var it=System.IO.Directory.EnumerateFileSystemEntries(path).GetEnumerator();
++        while(it.MoveNext()){
++            ct.ThrowIfCancellationRequested();
++            if(scanned>=ScanLimit||entries.Count>=ResultLimit){limited=true;break;}
++            scanned++;
++            string name=System.IO.Path.GetFileName(it.Current);
++            if(!Match(name,filter))continue;
++            try{entries.Add(Describe(it.Current));}
++            catch(IOException){skipped++;} catch(UnauthorizedAccessException){skipped++;}
++        }
++        ct.ThrowIfCancellationRequested();
++        return new(path,entries.OrderBy(e=>!e.Directory).ThenBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ToArray(),limited,scanned,skipped);
++    }
++    static string Target(string parent,string name)
++    {
++        parent=RequirePath(parent,true);
++        ValidateName(name);
++        string dest=Canonical(System.IO.Path.Combine(parent,name));
++        if(!ChildOf(parent,dest))throw new IOException("Invalid destination.");
++        if(File.Exists(dest)||System.IO.Directory.Exists(dest))throw new IOException("An item already exists at the destination. Nothing was overwritten.");
++        return dest;
++    }
++    internal static Task<string> NewFolderAsync(string parent,string name,CancellationToken ct) => Task.Run(()=>{
++        ct.ThrowIfCancellationRequested();string dest=Target(parent,name);
++        if(OperatingSystem.IsWindows()){
++            if(!CreateDirectoryW(dest,IntPtr.Zero))throw new Win32Exception(Marshal.GetLastWin32Error());
++        }else System.IO.Directory.CreateDirectory(dest);
++        return dest;
++    },ct);
++
++    // A private stage in the destination directory is renamed into place only after
++    // success; the existing destination cannot be overwritten. CopyFileEx preserves
++    // normal Windows file attributes/streams. On non-Windows the test implementation
++    // copies the file content and timestamps through a cancelable stream.
++    delegate uint CopyProgress(long total,long transferred,long streamSize,long streamTransferred,uint streamNumber,uint reason,nint source,nint destination,nint data);
++    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
++    static extern bool CopyFileExW(string existing,string target,CopyProgress progress,IntPtr data,IntPtr cancel,uint flags);
++    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
++    static extern bool CreateDirectoryW(string path,IntPtr security);
++    static async Task CopyOne(string source,string dest,CancellationToken ct)
++    {
++        RequirePath(source,false);ct.ThrowIfCancellationRequested();
++        if(OperatingSystem.IsWindows()){
++            CopyProgress progress=(_,_,_,_,_,_,_,_,_)=>ct.IsCancellationRequested?1u:0u;
++            if(!CopyFileExW(source,dest,progress,IntPtr.Zero,IntPtr.Zero,1 /* COPY_FILE_FAIL_IF_EXISTS */)){
++                if(ct.IsCancellationRequested)throw new OperationCanceledException(ct);
++                throw new Win32Exception(Marshal.GetLastWin32Error());
++            }
++            GC.KeepAlive(progress);
++        }else{
++            await using var read=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
++            await using var write=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true);
++            await read.CopyToAsync(write,131072,ct).ConfigureAwait(false);
++            await write.FlushAsync(ct).ConfigureAwait(false);
++            File.SetLastWriteTimeUtc(dest,File.GetLastWriteTimeUtc(source));
++        }
++        ct.ThrowIfCancellationRequested();
++    }
++    static void MakeStageDirectory(string path)
++    {
++        if(OperatingSystem.IsWindows()){
++            if(!CreateDirectoryW(path,0))throw new Win32Exception(Marshal.GetLastWin32Error());
++        }else{
++            if(System.IO.Directory.Exists(path)||File.Exists(path))throw new IOException("Temporary stage collision.");
++            System.IO.Directory.CreateDirectory(path);
++        }
++    }
++    internal static Task<TransferResult> CopyAsync(Entry source,string parent,CancellationToken ct)=>Task.Run(async ()=>{
++        ct.ThrowIfCancellationRequested();
++        string src=RequireSelection(source);
++        string dest=Target(parent,source.Name);
++        if(SamePath(src,dest)||source.Directory&&ChildOf(src,dest))
++            throw new IOException("Cannot copy an item into itself.");
++        string stage=System.IO.Path.Combine(RequirePath(parent,true),".ouzen-copy-"+Guid.NewGuid().ToString("N"));
++        var owned=new List<(string Path,bool Directory)>();
++        bool committed=false;
++        try{
++            // Exclusive stage directory means no preexisting destination file can be
++            // removed on cancellation. The cleanup below never recurses blindly.
++            MakeStageDirectory(stage);owned.Add((stage,true));
++            string payload=System.IO.Path.Combine(stage,"payload");
++            if(!source.Directory){await CopyOne(src,payload,ct).ConfigureAwait(false);owned.Add((payload,false));}
++            else{
++                MakeStageDirectory(payload);owned.Add((payload,true));
++                var queue=new Stack<(string Source,string Dest)>();queue.Push((src,payload));
++                int count=0;
++                while(queue.Count>0){
++                    var folder=queue.Pop();
++                    RequirePath(folder.Source,true);
++                    foreach(string item in System.IO.Directory.EnumerateFileSystemEntries(folder.Source)){
++                        ct.ThrowIfCancellationRequested();
++                        if(++count>CopyTreeLimit)throw new IOException("Folder copy exceeds the safe operation limit of 30,000 entries.");
++                        var entry=Describe(item);
++                        if(entry.Link)throw new IOException("A linked or cloud-placeholder item was found; copy cancelled.");
++                        ValidateName(entry.Name);
++                        string target=System.IO.Path.Combine(folder.Dest,entry.Name);
++                        if(entry.Directory){MakeStageDirectory(target);owned.Add((target,true));queue.Push((entry.Path,target));}
++                        else{await CopyOne(entry.Path,target,ct).ConfigureAwait(false);owned.Add((target,false));}
++                    }
++                }
++            }
++            ct.ThrowIfCancellationRequested();
++            RequirePath(stage,true);RequirePath(parent,true);
++            if(source.Directory)System.IO.Directory.Move(payload,dest);
++            else File.Move(payload,dest,false);
++            committed=true;
++            return new TransferResult(dest,null);
++        }finally{
++            // Only delete paths created in our private stage, and never recurse through
++            // another item or link. An unsuccessful individual copy can leave a partial
++            // stage file; don't remove an unverified path. The source remains intact.
++            foreach(var item in Enumerable.Reverse(owned)){
++                if(committed&&item.Path!=stage)continue;
++                try{
++                    if(item.Path!=stage&&!ChildOf(stage,item.Path))continue;
++                    if(item.Directory){if(System.IO.Directory.Exists(item.Path)){
++                        RequirePath(item.Path,true);System.IO.Directory.Delete(item.Path,false);
++                    }}else if(File.Exists(item.Path)){RequirePath(item.Path,false);File.Delete(item.Path);}
++                }catch(IOException){}catch(UnauthorizedAccessException){}
++            }
++        }
++    },ct);
++    const long UndoHashLimit=64L*1024*1024;
++    [StructLayout(LayoutKind.Sequential)]
++    struct HandleFileInfo
++    {
++        public uint Attributes,CreatedLow,CreatedHigh,AccessLow,AccessHigh,WriteLow,WriteHigh,
++            VolumeSerial,SizeHigh,SizeLow,Links,IndexHigh,IndexLow;
++    }
++    [DllImport("kernel32.dll",SetLastError=true)]
++    [return:MarshalAs(UnmanagedType.Bool)]
++    static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file,out HandleFileInfo info);
++    static async Task<FileStamp?> StampForUndo(string path,CancellationToken ct)
++    {
++        if(new FileInfo(path).Length>UndoHashLimit)return null;
++        await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
++        long bytes=stream.Length;
++        long write=File.GetLastWriteTimeUtc(path).Ticks;
++        string identity="";
++        if(OperatingSystem.IsWindows()){
++            // Volume and file index distinguish the actual file from a replacement
++            // at the same pathname, even if both have identical main-stream bytes.
++            if(!GetFileInformationByHandle(stream.SafeFileHandle,out var info))return null;
++            identity=$"{info.VolumeSerial:X8}:{info.IndexHigh:X8}{info.IndexLow:X8}";
++        }
++        string hash=Convert.ToHexString(await SHA256.HashDataAsync(stream,ct).ConfigureAwait(false));
++        return new(hash,bytes,write,identity);
++    }
++    // Never copy then delete across volumes. A same-volume move does not duplicate
++    // content or overwrite existing objects. Only a small verified file move/rename
++    // is offered for undo, and only while its bytes still match.
++    internal static Task<TransferResult> MoveAsync(Entry source,string parent,string name,CancellationToken ct)=>Task.Run(async ()=>{
++        ct.ThrowIfCancellationRequested();
++        string src=RequireSelection(source);
++        string dest=Target(parent,name);
++        if(SamePath(src,dest)||source.Directory&&ChildOf(src,dest))throw new IOException("Cannot move an item into itself.");
++        if(!string.Equals(System.IO.Path.GetPathRoot(src),System.IO.Path.GetPathRoot(dest),PathComparison))
++            throw new IOException("Use Copy for different drives; the original is preserved.");
++        FileStamp? stamp=source.Directory?null:await StampForUndo(src,ct).ConfigureAwait(false);
++        ct.ThrowIfCancellationRequested();
++        RequirePath(src,source.Directory);RequirePath(parent,true);
++        if(source.Directory)System.IO.Directory.Move(src,dest);
++        else File.Move(src,dest,false);
++        // Do not report a failed move after it has committed. If the resulting
++        // file cannot be re-identified, keep the move and omit the limited undo.
++        if(stamp!=null){
++            try{if(await StampForUndo(dest,CancellationToken.None).ConfigureAwait(false)!=stamp)stamp=null;}
++            catch(IOException){stamp=null;}catch(UnauthorizedAccessException){stamp=null;}
++        }
++        return new TransferResult(dest,stamp is null?null:new(src,dest,stamp));
++    },ct);
++    internal static Task UndoAsync(MoveUndo move,CancellationToken ct)=>Task.Run(async ()=>{
++        ct.ThrowIfCancellationRequested();
++        var source=RequirePath(move.To,false);
++        var target=Target(System.IO.Path.GetDirectoryName(move.From)!,System.IO.Path.GetFileName(move.From));
++        if(!SamePath(target,move.From)||await StampForUndo(source,ct).ConfigureAwait(false)!=move.Stamp)
++            throw new IOException("This file changed after the move. Undo was cancelled.");
++        ct.ThrowIfCancellationRequested();
++        File.Move(source,target,false);
++    },ct);
++
++    internal static bool IsPotentialProgram(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is
++        ".exe" or ".com" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".js" or ".jse" or ".wsf" or ".wsh" or ".scr" or ".msi" or ".lnk" or ".url" or ".reg" or ".hta";
++
++    static readonly HashSet<string> TextExtensions=new(StringComparer.OrdinalIgnoreCase){".txt",".md",".log",".json",".xml",".csv",".tsv",".ini",".yaml",".yml",".cs",".rs",".cpp",".h",".hpp",".py",".js",".ts",".css",".html",".sql"};
++    internal static bool TextSupported(string path)=>TextExtensions.Contains(System.IO.Path.GetExtension(path));
++    internal static bool ImageSupported(string path)=>new[]{".jpg",".jpeg",".png",".bmp",".gif",".webp"}.Contains(System.IO.Path.GetExtension(path),StringComparer.OrdinalIgnoreCase);
++    internal static bool PdfSupported(string path)=>System.IO.Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase);
++    internal static Task<string> TextPreviewAsync(string path,CancellationToken ct)=>Task.Run(async ()=>{
++        path=RequirePath(path,false);
++        if(!TextSupported(path))throw new IOException("This text type is not supported.");
++        await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,true);
++        if(stream.Length>TextPreviewLimit)throw new IOException("Text preview is limited to 256 KiB.");
++        var data=new byte[(int)stream.Length];
++        await stream.ReadExactlyAsync(data,ct).ConfigureAwait(false);
++        string text=new UTF8Encoding(false,true).GetString(data);
++        if(text.Length>0&&text[0]=='\uFEFF')text=text[1..];
++        if(text.Contains('\0'))throw new IOException("Binary content cannot be previewed as text.");
++        return text;
++    },ct);
++    internal static Task<string> ValidatePreviewAsync(string path,long maxBytes,CancellationToken ct)=>Task.Run(()=>{
++        path=RequirePath(path,false);ct.ThrowIfCancellationRequested();
++        if(new FileInfo(path).Length>maxBytes)throw new IOException("The file exceeds the preview size limit.");
++        return path;
++    },ct);
++
++    internal static string[] LocalDriveRoots(){
++        if(!OperatingSystem.IsWindows())return [System.IO.Path.GetPathRoot(Environment.CurrentDirectory)!];
++        return System.IO.Directory.GetLogicalDrives().Where(path=>{
++            try{return new DriveInfo(path).DriveType is DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram;}
++            catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
++        }).Take(26).ToArray();
++    }
++
++    // Local-only pin names/path values are explicitly managed by the user.
++    internal static string[] LoadPins(string path){
++        try{
++            if(!File.Exists(path)||new FileInfo(path).Length>64*1024)return [];
++            return (JsonSerializer.Deserialize<string[]>(File.ReadAllText(path))??[])
++                .Where(s=>!string.IsNullOrWhiteSpace(s)&&s.Length<1024)
++                .Distinct(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal).Take(32).ToArray();
++        }catch(IOException){return [];}catch(UnauthorizedAccessException){return [];}catch(JsonException){return [];}
++    }
++    internal static void SavePins(string path,IEnumerable<string> values){
++        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
++        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
++        try{
++            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
++                JsonSerializer.Serialize(stream,values.Take(32).ToArray());
++            File.Move(temp,path,true);
++        }finally{try{if(File.Exists(temp))File.Delete(temp);}catch(IOException){}}
++    }
++}
+diff --git a/Ouzen.Desktop.Files/FileManagerView.cs b/Ouzen.Desktop.Files/FileManagerView.cs
+new file mode 100644
+index 0000000..5229289
+--- /dev/null
++++ b/Ouzen.Desktop.Files/FileManagerView.cs
+@@ -0,0 +1,520 @@
++using Microsoft.UI.Xaml.Input;
++using Microsoft.UI.Xaml.Markup;
++using Windows.System;
++using Windows.Data.Pdf;
++using Windows.Storage.Streams;
++using Ouzen.Files;
++
++namespace Ouzen;
++
++internal sealed partial class MainWindow
++{
++    sealed class FileTab(string path)
++    {
++        internal string Path=path, Query="", Status="";
++        internal readonly Stack<string> Back=new(), Forward=new();
++        internal LocalFileManager.Listing? Listing;
++        internal LocalFileManager.Entry? Selection;
++        internal CancellationTokenSource? Load;
++        internal int Generation;
++        internal bool Loading;
++        internal int Sort;
++        internal bool Descending;
++    }
++    sealed class FilePane(string path)
++    {
++        internal readonly List<FileTab> Tabs=[new(path)];
++        internal int Index;
++        internal FileTab Current=>Tabs[Index];
++        internal ListView? List;
++        internal TextBlock? Status;
++        internal TextBox? Address;
++        internal TextBlock? Count;
++    }
++    public sealed record FileRow(string Icon,string Name,string Detail,LocalFileManager.Entry Entry);
++    // A fixed-height native ListView keeps its default virtualizing ItemsStackPanel, even
++    // though the existing Ouzen page uses an outer ScrollViewer for other controls.
++    static readonly string FileRowXaml="""
++      <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
++        <Grid ColumnSpacing="10" Padding="5,4">
++          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
++          <FontIcon FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Glyph="{Binding Icon}" VerticalAlignment="Center" />
++          <StackPanel Grid.Column="1" Spacing="2">
++            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="14"/>
++            <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.73"/>
++          </StackPanel>
++        </Grid>
++      </DataTemplate>
++      """;
++    FilePane[]? filePanes;
++    static string FileDefaultPath(Environment.SpecialFolder folder)
++    {
++        string path=Environment.GetFolderPath(folder);
++        if(!string.IsNullOrWhiteSpace(path))return path;
++        string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
++        return string.IsNullOrWhiteSpace(home)?Path.GetPathRoot(Environment.SystemDirectory)??@"C:\":home;
++    }
++    FilePane[] FilePanes=>filePanes??=[new(FileDefaultPath(Environment.SpecialFolder.UserProfile)),
++        new(FileDefaultPath(Environment.SpecialFolder.MyDocuments))];
++    bool fileDual, fileBusy, filePinsLoaded;
++    int activeFilePane;
++    string fileStatus="";
++    string[] filePins=[],fileDrives=[];
++    LocalFileManager.MoveUndo? fileUndo;
++    CancellationTokenSource? fileOperation, filePreview;
++    TextBlock? fileOperationStatus;
++    Button? fileCancel, fileUndoButton;
++    string FilePinsPath=>Path.Combine(Library.Root,"FileManager","pins.json");
++
++    void CancelFileLoads()
++    {
++        filePreview?.Cancel();
++        if(filePanes==null)return;
++        foreach(var pane in filePanes)
++            foreach(var entry in pane.Tabs)entry.Load?.Cancel();
++    }
++    void CloseFileManager()
++    {
++        CancelFileLoads();fileOperation?.Cancel();
++    }
++    void UpdateFileOperation(string status)
++    {
++        fileStatus=status;
++        if(fileOperationStatus!=null)fileOperationStatus.Text=status;
++        if(fileCancel!=null)fileCancel.IsEnabled=fileOperation!=null;
++        if(fileUndoButton!=null)fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;
++    }
++    async Task FileOperationAsync(Func<CancellationToken,Task<string>> action,bool cancellable=true)
++    {
++        if(fileBusy||closed)return;
++        fileBusy=true;
++        using var cts=new CancellationTokenSource();
++        var token=cancellable?cts.Token:CancellationToken.None;
++        fileOperation=cancellable?cts:null;
++        UpdateFileOperation(L("Working…","جارٍ تنفيذ العملية…"));
++        try{var line=await action(token);UpdateFileOperation(line);}
++        catch(OperationCanceledException){UpdateFileOperation(L("Cancelled. Completed operations are not undone.","أُلغيت العملية. لا تُعكس العمليات المكتملة بالفعل."));}
++        catch(Exception error){UpdateFileOperation(L("Action not completed: ","لم تكتمل العملية: ")+error.Message);}
++        finally{
++            fileBusy=false;fileOperation=null;
++            UpdateFileOperation(fileStatus);
++            if(vm.Page=="files"&&!closed)await ReloadFilePanes();
++        }
++    }
++    async Task LoadFilePins()
++    {
++        if(filePinsLoaded)return;
++        filePinsLoaded=true;
++        try{
++            var local=await Task.Run(()=>(Pins:LocalFileManager.LoadPins(FilePinsPath),Drives:LocalFileManager.LocalDriveRoots()));
++            filePins=local.Pins;fileDrives=local.Drives;
++            if(vm.Page=="files"&&!closed)Draw();
++        }catch(Exception error){UpdateFileOperation(L("Locations unavailable: ","تعذر إظهار الأماكن: ")+error.Message);}
++    }
++    async Task ChangeFilePins(string path,bool add)
++    {
++        await FileOperationAsync(async ct=>{
++            string key=await Task.Run(()=>LocalFileManager.RequirePath(path,true),ct);
++            var list=filePins.Where(v=>!string.Equals(v,key,StringComparison.OrdinalIgnoreCase)).ToList();
++            if(add)list.Insert(0,key);
++            if(list.Count>32)throw new IOException(L("Up to 32 pinned folders.","يمكن تثبيت 32 مجلدًا كحد أقصى."));
++            var values=list.ToArray();ct.ThrowIfCancellationRequested();
++            await Task.Run(()=>LocalFileManager.SavePins(FilePinsPath,values),ct);
++            filePins=values;
++            if(vm.Page=="files"&&!closed)Draw();
++            return add?L("Folder pinned.","تم تثبيت المجلد."):L("Pin removed.","أزيل المجلد من المثبتات.");
++        });
++    }
++    FilePane CurrentFilePane=>FilePanes[activeFilePane];
++    string FileBaseName(string path)
++    {
++        var value=Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
++        return string.IsNullOrWhiteSpace(value)?path:value;
++    }
++    void ActivateFilePane(int index)
++    {
++        activeFilePane=index;
++        // The global toolbar's filter is deliberately redirected to this file pane,
++        // without sending file names to any background index or other app.
++        if(search.Text!=CurrentFilePane.Current.Query){
++            search.Text=CurrentFilePane.Current.Query;delay.Stop();
++        }
++        foreach(var (pane,i) in FilePanes.Select((p,i)=>(p,i)))
++            if(pane.Count!=null)pane.Count.Opacity=activeFilePane==i?1:.65;
++    }
++    enum FileNav { New, Back, Forward, Refresh }
++    async Task ReadFilePane(int index,string path,string filter="",FileNav kind=FileNav.New)
++    {
++        var pane=FilePanes[index];var current=pane.Current;
++        current.Load?.Cancel();
++        using var cts=new CancellationTokenSource();
++        current.Load=cts;int generation=++current.Generation;
++        current.Loading=true;
++        current.Status=L("Reading folder…","جارٍ قراءة المجلد…");
++        RenderFilePane(index);
++        string old=current.Path;
++        try{
++            var result=await LocalFileManager.ListAsync(path,filter,cts.Token);
++            if(closed||current.Generation!=generation||!ReferenceEquals(pane.Current,current))return;
++            if(kind==FileNav.New&&!string.Equals(old,result.Path,StringComparison.OrdinalIgnoreCase)){
++                if(current.Back.Count>=32)current.Back.Clear();
++                current.Back.Push(old);current.Forward.Clear();
++            }else if(kind==FileNav.Back&&current.Back.Count>0){
++                current.Back.Pop();current.Forward.Push(old);
++            }else if(kind==FileNav.Forward&&current.Forward.Count>0){
++                current.Forward.Pop();current.Back.Push(old);
++            }
++            current.Path=result.Path;current.Query=filter;current.Listing=result;
++            current.Selection=result.Entries.FirstOrDefault(x=>x.Path==current.Selection?.Path);
++            current.Status=(result.Limited?L("Limited view; filter within the first 30,000 names, or use Windows Explorer for larger folders.","النتائج محدودة؛ التصفية لأول 30,000 اسم فقط، استخدم مستكشف ويندوز للمجلدات الأكبر."):
++                L("Folder loaded.","تم تحميل المجلد.")) +(result.Skipped>0?L($" {result.Skipped} inaccessible items skipped.",$" تم تجاوز {result.Skipped} عنصرًا لا يمكن الوصول إليه."):"");
++        }catch(OperationCanceledException){
++            if(current.Generation==generation)current.Status=L("Reading cancelled.","أُلغيت القراءة.");
++        }catch(Exception error){
++            if(current.Generation==generation)current.Status=L("Folder unavailable: ","المجلد غير متاح: ")+error.Message;
++        }finally{
++            if(current.Generation==generation){current.Load=null;current.Loading=false;}
++            if(!closed&&vm.Page=="files"&&ReferenceEquals(pane.Current,current)&&current.Generation==generation){
++                // Navigation redraws breadcrumb/tab labels, but filter refresh just updates the list.
++                if(kind!=FileNav.Refresh && current.Listing!=null&&!string.Equals(old,current.Path,StringComparison.OrdinalIgnoreCase))Draw();
++                else RenderFilePane(index);
++            }
++        }
++    }
++    async Task ReloadFilePanes()
++    {
++        var first=FilePanes[0].Current;
++        var tasks=new List<Task>{ReadFilePane(0,first.Path,first.Query,FileNav.Refresh)};
++        if(fileDual){var second=FilePanes[1].Current;tasks.Add(ReadFilePane(1,second.Path,second.Query,FileNav.Refresh));}
++        await Task.WhenAll(tasks);
++    }
++    void FileFilterChanged(string filter)
++    {
++        vm.Query=filter;
++        var p=CurrentFilePane.Current;
++        _=ReadFilePane(activeFilePane,p.Path,filter,FileNav.Refresh);
++    }
++    void NewFileTab(int index)
++    {
++        var pane=FilePanes[index];
++        if(pane.Tabs.Count>=8){UpdateFileOperation(L("Up to 8 tabs in each pane.","يمكن فتح 8 تبويبات في كل جزء."));return;}
++        pane.Current.Load?.Cancel();
++        pane.Tabs.Add(new(pane.Current.Path));pane.Index=pane.Tabs.Count-1;
++        ActivateFilePane(index);Draw();
++    }
++    void SwitchFileTab(int index,int tabIndex)
++    {
++        var pane=FilePanes[index];
++        pane.Current.Load?.Cancel();pane.Index=tabIndex;
++        ActivateFilePane(index);Draw();
++    }
++    void CloseFileTab(int index)
++    {
++        var pane=FilePanes[index];if(pane.Tabs.Count<=1)return;
++        pane.Current.Load?.Cancel();pane.Tabs.RemoveAt(pane.Index);pane.Index=Math.Min(pane.Index,pane.Tabs.Count-1);
++        ActivateFilePane(index);Draw();
++    }
++    async Task OpenFileSelection(int index,LocalFileManager.Entry? target=null)
++    {
++        var selected=target??FilePanes[index].Current.Selection;
++        if(selected==null||FilePanes[index].Current.Loading)return;
++        if(selected.Link){UpdateFileOperation(L("Links and cloud placeholders are not followed.","لا تُفتح نقاط الربط أو الملفات السحابية الوهمية تلقائيًا."));return;}
++        if(selected.Directory){await ReadFilePane(index,selected.Path);return;}
++        if(LocalFileManager.IsPotentialProgram(selected.Path)&&!await Confirm(L("Open this executable or shortcut with Windows?\n","هل تريد تشغيل هذا الملف التنفيذي أو الاختصار في ويندوز؟\n")+selected.Path))return;
++        try{
++            string path=await Task.Run(()=>LocalFileManager.RequirePath(selected.Path,false));
++            await Task.Run(()=>{using var opened=Process.Start(new ProcessStartInfo(path){UseShellExecute=true});});
++        }catch(Exception error){UpdateFileOperation(error.Message);}
++    }
++    async Task PreviewFileSelection(int index)
++    {
++        var selected=FilePanes[index].Current.Selection;
++        if(selected==null||selected.Directory||selected.Link||FilePanes[index].Current.Loading)return;
++        filePreview?.Cancel();
++        using var cts=new CancellationTokenSource();
++        filePreview=cts;
++        try{
++            var form=Stack(12);form.Children.Add(Txt(selected.Name,18,true));
++            form.Children.Add(Hint(selected.Path));
++            if(LocalFileManager.TextSupported(selected.Path)){
++                string text=await LocalFileManager.TextPreviewAsync(selected.Path,cts.Token);
++                cts.Token.ThrowIfCancellationRequested();
++                form.Children.Add(new TextBox{Text=text,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,
++                    Height=340,FontFamily=new FontFamily("Consolas"),HorizontalAlignment=HorizontalAlignment.Stretch});
++            }else if(LocalFileManager.ImageSupported(selected.Path)||LocalFileManager.PdfSupported(selected.Path)){
++                bool pdf=LocalFileManager.PdfSupported(selected.Path);
++                string path=await LocalFileManager.ValidatePreviewAsync(selected.Path,pdf?24*1024*1024:LocalFileManager.ImagePreviewLimit,cts.Token);
++                var file=await StorageFile.GetFileFromPathAsync(path);
++                var bitmap=new BitmapImage{DecodePixelWidth=800};
++                if(pdf){
++                    var document=await PdfDocument.LoadFromFileAsync(file);
++                    cts.Token.ThrowIfCancellationRequested();
++                    if(document.PageCount==0)throw new IOException(L("PDF has no pages.","ملف PDF لا يحتوي صفحات."));
++                    using var page=document.GetPage(0);
++                    using var stream=new InMemoryRandomAccessStream();
++                    await page.RenderToStreamAsync(stream,new PdfPageRenderOptions{DestinationWidth=800});
++                    stream.Seek(0);await bitmap.SetSourceAsync(stream);
++                    form.Children.Add(Hint(L($"First page of {document.PageCount}",$"الصفحة الأولى من {document.PageCount}")));
++                }else{
++                    using var stream=await file.OpenAsync(FileAccessMode.Read);
++                    await bitmap.SetSourceAsync(stream);
++                }
++                cts.Token.ThrowIfCancellationRequested();
++                form.Children.Add(new Image{Source=bitmap,Stretch=Stretch.Uniform,MaxHeight=400});
++            }else{
++                form.Children.Add(Hint(L("No built-in preview for this format. Open it in its Windows app if desired.","لا توجد معاينة مدمجة لهذا التنسيق. يمكنك فتحه بتطبيق ويندوز المختص.")));
++            }
++            cts.Token.ThrowIfCancellationRequested();
++            if(!closed&&vm.Page=="files")
++                await Dialog(L("File preview","معاينة الملف"),form,L("Close","إغلاق"));
++        }catch(OperationCanceledException){}
++        catch(Exception error){UpdateFileOperation(L("Preview unavailable: ","المعاينة غير متاحة: ")+error.Message);}
++        finally{if(ReferenceEquals(filePreview,cts))filePreview=null;}
++    }
++    async Task TransferFileSelection(int index,bool move)
++    {
++        var selected=FilePanes[index].Current.Selection;if(selected==null||selected.Link||fileBusy||FilePanes[index].Current.Loading)return;
++        string? parent=fileDual?FilePanes[1-index].Current.Path:(await Folder())?.Path;
++        if(parent==null)return;
++        if(!await Confirm((move?L("Move this item without overwriting?","نقل العنصر دون استبدال أي ملف؟"):
++            L("Copy this item without overwriting?","نسخ العنصر دون استبدال أي ملف؟"))+"\n"+selected.Path+"\n→ "+parent))return;
++        await FileOperationAsync(async ct=>{
++            var result=move?await LocalFileManager.MoveAsync(selected,parent,selected.Name,ct):await LocalFileManager.CopyAsync(selected,parent,ct);
++            if(move)fileUndo=result.Undo;
++            return (move?L("Moved to: ","تم النقل إلى: "):L("Copied to: ","تم النسخ إلى: "))+result.Destination;
++        });
++    }
++    async Task RenameFileSelection(int index)
++    {
++        var selected=FilePanes[index].Current.Selection;if(selected==null||selected.Link||fileBusy||FilePanes[index].Current.Loading)return;
++        var name=await Prompt(L("New name (include extension)","الاسم الجديد (مع الامتداد)"),selected.Name);
++        if(string.IsNullOrWhiteSpace(name)||name==selected.Name)return;
++        if(!await Confirm(L("Rename this item without overwriting?\n","إعادة تسمية هذا العنصر دون استبدال؟\n")+selected.Path+"\n→ "+name))return;
++        await FileOperationAsync(async ct=>{
++            var r=await LocalFileManager.MoveAsync(selected,Path.GetDirectoryName(selected.Path)!,name,ct);
++            fileUndo=r.Undo;return L("Renamed: ","تمت إعادة التسمية: ")+r.Destination;
++        });
++    }
++    async Task RecycleFileSelection(int index)
++    {
++        var selected=FilePanes[index].Current.Selection;
++        if(selected==null||selected.Directory||selected.Link||fileBusy||FilePanes[index].Current.Loading)return;
++        if(!await Confirm(L("Send this file to the Windows Recycle Bin? If Windows cannot recycle it, cancel its shell warning. Ouzen does not offer permanent deletion.\n",
++            "إرسال هذا الملف إلى سلة محذوفات ويندوز؟ إذا تعذّر تدويره، ألغِ تحذير ويندوز. لا يوفّر أوزن الحذف النهائي.\n")+selected.Path))return;
++        await FileOperationAsync(async ct=>{
++            string exact=await Task.Run(()=>LocalFileManager.RequireSelection(selected));
++            await RecycleFile.SendAsync(exact,hwnd);
++            return L("Recycle operation completed through Windows. Restore from the Recycle Bin if needed.","اكتملت العملية بواسطة سلة ويندوز. يمكنك الاستعادة من السلة عند الحاجة.");
++        },false);
++    }
++    async Task FileUndoAsync()
++    {
++        if(fileUndo is not {} entry||fileBusy)return;
++        if(!await Confirm(L("Return the unchanged file to its original name and location?\n","إعادة الملف الذي لم يتغيّر إلى اسمه وموقعه الأصلي؟\n")+entry.To+"\n→ "+entry.From))return;
++        await FileOperationAsync(async ct=>{await LocalFileManager.UndoAsync(entry,ct);fileUndo=null;return L("Move undone.","تم التراجع عن النقل.");});
++    }
++
++    string FileEntryDetails(LocalFileManager.Entry entry)
++    {
++        if(entry.Link)return L("Linked / cloud placeholder","رابط / ملف سحابي وهمي");
++        string size=entry.Directory?L("Folder","مجلد"):entry.Bytes is long bytes?bytes.ToString("N0")+L(" B"," بايت"):L("Unknown","غير معروف");
++        return size+"   ·   "+entry.LastWriteUtc.ToLocalTime().ToString("g");
++    }
++    void RenderFilePane(int index)
++    {
++        if(vm.Page!="files"||closed)return;
++        var pane=FilePanes[index];var current=pane.Current;
++        if(pane.List==null||pane.Status==null||pane.Count==null)return;
++        pane.Status.Text=current.Status;
++        pane.Count.Text=current.Listing is {} listing
++            ?L($"{listing.Entries.Length:N0} shown", $"عدد العناصر المعروضة {listing.Entries.Length:N0}")+(listing.Limited?" +":"")
++            :L("No listing","لا توجد قائمة");
++        pane.List.IsEnabled=!current.Loading;
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(pane.List,
++            !current.Loading&&current.Listing!=null?current.Listing.Path:"");
++        if(current.Loading||current.Listing==null)return;
++        IOrderedEnumerable<LocalFileManager.Entry> folders=current.Listing.Entries.OrderBy(e=>!e.Directory);
++        var sorted=current.Sort switch{
++            1=>current.Descending?folders.ThenByDescending(e=>e.LastWriteUtc):folders.ThenBy(e=>e.LastWriteUtc),
++            2=>current.Descending?folders.ThenByDescending(e=>e.Bytes??0):folders.ThenBy(e=>e.Bytes??0),
++            _=>current.Descending?folders.ThenByDescending(e=>e.Name,StringComparer.CurrentCultureIgnoreCase):folders.ThenBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase)
++        };
++        var rows=sorted.Select(e=>new FileRow(e.Link?"\uE71B":e.Directory?"\uE8B7":"\uE8A5",e.Name,FileEntryDetails(e),e)).ToArray();
++        var selected=rows.FirstOrDefault(r=>r.Entry.Path==current.Selection?.Path);
++        pane.List.ItemsSource=rows;
++        pane.List.SelectedItem=selected;
++        current.Selection=selected?.Entry;
++    }
++    Button FileButton(string title,Action action,bool primary=false,string? glyph=null)
++    {
++        var button=Act(title,action,primary,glyph);button.MinHeight=38;
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,title);
++        return button;
++    }
++    Button FilePaneAction(int index,string key,string title,Action action)
++    {
++        var button=FileButton(title,action);
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button,"Ouzen.Files."+key+(index+1));
++        return button;
++    }
++    void FilePage()
++    {
++        if(!filePinsLoaded)_=LoadFilePins();
++        var state=FilePanes;
++        ActivateFilePane(activeFilePane);
++        var top=Section(L("Ouzen File Manager","مدير ملفات أوزن"),
++            L("A local file workspace. Files stay where they are until you choose a file action. Explorer remains unchanged.",
++                "مساحة عمل للملفات المحلية. تبقى الملفات في أماكنها حتى تختار إجراءً. لا يتغيّر مستكشف ويندوز."));
++        top.Children.Add(Strip(
++            FileButton(fileDual?L("Single pane","جزء واحد"):L("Dual pane","جزءان"),()=>{
++                fileDual=!fileDual;
++                if(!fileDual){state[1].Current.Load?.Cancel();activeFilePane=0;}
++                ActivateFilePane(activeFilePane);Draw();
++            },true,"\uE89F"),
++            FileButton(L("Choose folder","اختر مجلدًا"),()=>_=ChooseFileFolder(activeFilePane),false,"\uE8B7"),
++            FileButton(L("Refresh folders","تحديث المجلدات"),()=>_=ReloadFilePanes(),false,"\uE72C"),
++            fileUndoButton=FileButton(L("Undo last file move","تراجع عن آخر نقل ملف"),()=>_=FileUndoAsync(),false,"\uE7A7"),
++            fileCancel=FileButton(L("Cancel operation","إلغاء العملية"),()=>fileOperation?.Cancel())));
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileUndoButton,"Ouzen.Files.Undo");
++        fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;fileCancel.IsEnabled=fileOperation!=null;
++        fileOperationStatus=Hint(fileStatus);Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileOperationStatus,"Ouzen.Files.Status");top.Children.Add(fileOperationStatus);
++        var pins=Section(L("Pinned locations","الأماكن المثبتة"));
++        var quickPaths=new[]{(L("Home folder","مجلد المستخدم"),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
++            (L("Desktop","سطح المكتب"),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
++            (L("Documents","المستندات"),Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
++            (L("Downloads","التنزيلات"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads")),
++            (L("Pictures","الصور"),Environment.GetFolderPath(Environment.SpecialFolder.MyPictures))};
++        var chips=new List<UIElement>();
++        foreach(var (caption,path) in quickPaths)
++            if(!string.IsNullOrWhiteSpace(path))chips.Add(FileButton(caption,()=>_=ReadFilePane(activeFilePane,path)));
++        foreach(string drive in fileDrives)
++            chips.Add(FileButton(drive,()=>_=ReadFilePane(activeFilePane,drive)));
++        foreach(string path in filePins)
++            chips.Add(FileButton(FileBaseName(path),()=>_=ReadFilePane(activeFilePane,path)));
++        pins.Children.Add(Strip(chips.ToArray()));
++        pins.Children.Add(Strip(FileButton(L("Pin current folder","تثبيت المجلد الحالي"),()=>_=ChangeFilePins(CurrentFilePane.Current.Path,true)),
++            FileButton(L("Unpin current folder","إلغاء تثبيت المجلد الحالي"),()=>_=ChangeFilePins(CurrentFilePane.Current.Path,false))));
++        var panes=new Grid{ColumnSpacing=12,RowSpacing=12,FlowDirection=Reading};
++        bool sideBySide=fileDual&&CanvasWidth>740;
++        panes.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
++        if(sideBySide)panes.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
++        if(fileDual&&!sideBySide){panes.RowDefinitions.Add(new(){Height=GridLength.Auto});panes.RowDefinitions.Add(new(){Height=GridLength.Auto});}
++        for(int i=0;i<(fileDual?2:1);i++){
++            var card=BuildFilePane(i);
++            if(i==1){if(sideBySide)Grid.SetColumn(card,1);else Grid.SetRow(card,1);}
++            panes.Children.Add(card);
++        }
++        items.Children.Add(panes);
++        items.Children.Add(Hint(L("Local drives only; links and cloud placeholders are not followed. Large folders are bounded to 4,000 matches / 30,000 scanned names; larger folders can be opened in Windows Explorer. Folder copy is capped at 30,000 entries. Undo is only available for unchanged file moves up to 64 MiB. No overwrite or permanent-delete command.",
++            "الأقراص المحلية فقط؛ لا تُتبع الروابط والملفات السحابية الوهمية. تعرض المجلدات الكبيرة حتى 4,000 نتيجة / 30,000 اسم مفحوص؛ استخدم مستكشف ويندوز للمجلدات الأكبر. نسخ المجلد محدود بـ30,000 عنصر. التراجع متاح فقط لنقل الملفات غير المعدّلة حتى 64 ميبيبايت. لا يوجد استبدال أو أمر حذف نهائي.")));
++        for(int i=0;i<(fileDual?2:1);i++)if(!state[i].Current.Loading&&state[i].Current.Listing==null)
++            _=ReadFilePane(i,state[i].Current.Path,state[i].Current.Query,FileNav.Refresh);
++    }
++    async Task OpenFolderInWindows(int index)
++    {
++        try{
++            string chosen=FilePanes[index].Current.Path;
++            string path=await Task.Run(()=>LocalFileManager.RequirePath(chosen,true));
++            var start=new ProcessStartInfo("explorer.exe"){UseShellExecute=true};
++            start.ArgumentList.Add(path);
++            await Task.Run(()=>{using var opened=Process.Start(start);});
++        }catch(Exception error){UpdateFileOperation(error.Message);}
++    }
++    async Task ChooseFileFolder(int index)
++    {
++        if(await Folder() is {} folder)await ReadFilePane(index,folder.Path);
++    }
++    Border BuildFilePane(int index)
++    {
++        var pane=FilePanes[index];var current=pane.Current;
++        var content=Stack(9);content.FlowDirection=Reading;
++        var title=Row(8);
++        var select=FileButton(index==0?L("Pane 1","الجزء الأول"):L("Pane 2","الجزء الثاني"),()=>ActivateFilePane(index),activeFilePane==index);
++        title.Children.Add(select);pane.Count=Hint("");title.Children.Add(pane.Count);
++        content.Children.Add(title);
++        var tabs=new List<UIElement>();
++        for(int t=0;t<pane.Tabs.Count;t++){
++            int k=t;var tab=FileButton(FileBaseName(pane.Tabs[t].Path),()=>SwitchFileTab(index,k),t==pane.Index);
++            tab.MaxWidth=190;Tip(tab,pane.Tabs[t].Path);tabs.Add(tab);
++        }
++        var newTab=FileButton("+",()=>NewFileTab(index),false,"\uE710");Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(newTab,L("New tab","تبويب جديد"));Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(newTab,"Ouzen.Files.NewTab"+(index+1));tabs.Add(newTab);
++        if(pane.Tabs.Count>1)tabs.Add(FileButton(L("Close tab","إغلاق التبويب"),()=>CloseFileTab(index)));
++        content.Children.Add(Strip(tabs.ToArray()));
++        var back=FileButton(L("Back","رجوع"),()=>{if(current.Back.Count>0)_=ReadFilePane(index,current.Back.Peek(),"",FileNav.Back);});back.IsEnabled=current.Back.Count>0;
++        var next=FileButton(L("Forward","تقدّم"),()=>{if(current.Forward.Count>0)_=ReadFilePane(index,current.Forward.Peek(),"",FileNav.Forward);});next.IsEnabled=current.Forward.Count>0;
++        var up=FileButton(L("Up","أعلى"),()=>{if(Path.GetDirectoryName(current.Path) is string parent)_=ReadFilePane(index,parent);});
++        content.Children.Add(Strip(back,next,up,FileButton(L("Cancel reading","إلغاء القراءة"),()=>current.Load?.Cancel())));
++        // Actual breadcrumb buttons navigate to any ancestor; address box entry is explicit.
++        var crumbs=new List<UIElement>();string? cursor=current.Path;
++        var ancestry=new Stack<string>();
++        while(!string.IsNullOrWhiteSpace(cursor)&&ancestry.Count<24){ancestry.Push(cursor);cursor=Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(cursor));}
++        foreach(string ancestor in ancestry)crumbs.Add(FileButton(FileBaseName(ancestor),()=>_=ReadFilePane(index,ancestor)));
++        content.Children.Add(Strip(crumbs.ToArray()));
++        var address=new TextBox{Text=current.Path,PlaceholderText=L("Local folder path","مسار مجلد محلي"),FlowDirection=FlowDirection.LeftToRight};
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(address,"Ouzen.Files.Address"+(index+1));
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(address,L("Local folder path","مسار مجلد محلي"));
++        pane.Address=address;
++        address.KeyDown+=(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;ActivateFilePane(index);_=ReadFilePane(index,address.Text);}};
++        var addressGrid=new Grid{ColumnSpacing=6};addressGrid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});addressGrid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
++        addressGrid.Children.Add(address);
++        var go=FileButton(L("Go","انتقال"),()=>{ActivateFilePane(index);_=ReadFilePane(index,address.Text);});Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(go,"Ouzen.Files.Go"+(index+1));Grid.SetColumn(go,1);addressGrid.Children.Add(go);
++        content.Children.Add(addressGrid);
++        content.Children.Add(Strip(FileButton(L("Open folder in Explorer","فتح المجلد في مستكشف ويندوز"),()=>_=OpenFolderInWindows(index))));
++        var filter=new TextBox{Text=current.Query,PlaceholderText=L("Filter names in this folder","تصفية الأسماء في هذا المجلد")};
++        filter.KeyDown+=(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;ActivateFilePane(index);_=ReadFilePane(index,current.Path,filter.Text,FileNav.Refresh);}};
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(filter,"Ouzen.Files.FilterText"+(index+1));
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(filter,L("Filter names","تصفية الأسماء"));
++        var filterGrid=new Grid{ColumnSpacing=6};filterGrid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});filterGrid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
++        filterGrid.Children.Add(filter);
++        var apply=FileButton(L("Filter","تصفية"),()=>{ActivateFilePane(index);_=ReadFilePane(index,current.Path,filter.Text,FileNav.Refresh);});Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(apply,"Ouzen.Files.Filter"+(index+1));Grid.SetColumn(apply,1);filterGrid.Children.Add(apply);
++        content.Children.Add(filterGrid);
++        var sort=new ComboBox{ItemsSource=Ar?new[]{"الاسم","تاريخ التعديل","الحجم"}:new[]{"Name","Modified","Size"},SelectedIndex=current.Sort,MinWidth=136};
++        sort.SelectionChanged+=(_,_)=>{if(sort.SelectedIndex>=0){current.Sort=sort.SelectedIndex;RenderFilePane(index);}};
++        var order=FileButton(current.Descending?L("Descending","تنازلي"):L("Ascending","تصاعدي"),()=>{
++            current.Descending=!current.Descending;Draw();
++        });
++        content.Children.Add(Strip(sort,order));
++        var list=new ListView{Height=Math.Clamp(root.ActualHeight-330,225,540),SelectionMode=ListViewSelectionMode.Single,
++            ItemTemplate=(DataTemplate)XamlReader.Load(FileRowXaml),HorizontalContentAlignment=HorizontalAlignment.Stretch};
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(list,"Ouzen.Files.Pane"+(index+1));
++        pane.List=list;
++        list.ContainerContentChanging+=(_,args)=>{
++            if(args.ItemContainer is {} item&&args.Item is FileRow file)
++                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,file.Name);
++        };
++        list.SelectionChanged+=(_,_)=>{current.Selection=(list.SelectedItem as FileRow)?.Entry;};
++        list.PointerPressed+=(_,_)=>ActivateFilePane(index);
++        list.DoubleTapped+=(_,e)=>{
++            // A double-click in empty list space must never open a stale selection.
++            DependencyObject? node=e.OriginalSource as DependencyObject;
++            while(node!=null&&node!=list&&node is not ListViewItem)node=VisualTreeHelper.GetParent(node);
++            if(node is ListViewItem row&&row.Content is FileRow item){
++                e.Handled=true;_=OpenFileSelection(index,item.Entry);
++            }
++        };
++        list.KeyDown+=(_,e)=>{
++            if(e.Key==VirtualKey.Enter){e.Handled=true;_=OpenFileSelection(index);}
++            else if(e.Key==VirtualKey.Space){e.Handled=true;_=PreviewFileSelection(index);}
++        };
++        content.Children.Add(list);
++        content.Children.Add(Strip(
++            FileButton(L("Open","فتح"),()=>_=OpenFileSelection(index),true),
++            FilePaneAction(index,"Preview",L("Preview","معاينة"),()=>_=PreviewFileSelection(index)),
++            FilePaneAction(index,"Copy",L("Copy","نسخ"),()=>_=TransferFileSelection(index,false)),
++            FilePaneAction(index,"Move",L("Move","نقل"),()=>_=TransferFileSelection(index,true)),
++            FilePaneAction(index,"Rename",L("Rename","إعادة تسمية"),()=>_=RenameFileSelection(index)),
++            FilePaneAction(index,"Recycle",L("Recycle file","إرسال الملف للسلة"),()=>_=RecycleFileSelection(index)),
++            FileButton(L("New folder","مجلد جديد"),()=>_=CreateFileFolder(index))));
++        pane.Status=Hint("");Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pane.Status,"Ouzen.Files.ListStatus"+(index+1));content.Children.Add(pane.Status);
++        RenderFilePane(index);
++        return new Border{Background=Brush(surface),CornerRadius=new CornerRadius(18),BorderBrush=Brush(border),BorderThickness=new Thickness(1),Padding=new Thickness(12),Child=content};
++    }
++    async Task CreateFileFolder(int index)
++    {
++        if(fileBusy)return;
++        string parent=FilePanes[index].Current.Path;
++        var name=await Prompt(L("New folder name","اسم المجلد الجديد"));
++        if(string.IsNullOrWhiteSpace(name))return;
++        await FileOperationAsync(async ct=>{string dest=await LocalFileManager.NewFolderAsync(parent,name,ct);return L("Folder created: ","تم إنشاء المجلد: ")+dest;});
++    }
++}
+diff --git a/Ouzen.Desktop.Files/RecycleFile.cs b/Ouzen.Desktop.Files/RecycleFile.cs
+new file mode 100644
+index 0000000..9add4f2
+--- /dev/null
++++ b/Ouzen.Desktop.Files/RecycleFile.cs
+@@ -0,0 +1,71 @@
++using System.Runtime.InteropServices;
++
++namespace Ouzen.Files;
++
++/// <summary>Native Windows Recycle Bin operation. No permanent DeleteFile fallback.</summary>
++internal static class RecycleFile
++{
++    // Microsoft IFileOperation::SetOperationFlags: recycle rather than permanent delete,
++    // preserve shell undo, and do not suppress native warnings or cancellation dialogs.
++    const uint FOF_ALLOWUNDO=0x0040, FOF_WANTNUKEWARNING=0x4000, FOFX_RECYCLEONDELETE=0x00080000;
++    [ComImport,Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++    interface IShellItem {}
++    [ComImport,Guid("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
++    interface IFileOperation
++    {
++        [PreserveSig] int Advise(nint sink,out uint cookie);
++        [PreserveSig] int Unadvise(uint cookie);
++        [PreserveSig] int SetOperationFlags(uint flags);
++        [PreserveSig] int SetProgressMessage(nint message);
++        [PreserveSig] int SetProgressDialog(nint dialog);
++        [PreserveSig] int SetProperties(nint properties);
++        [PreserveSig] int SetOwnerWindow(nint window);
++        [PreserveSig] int ApplyPropertiesToItem(nint item);
++        [PreserveSig] int ApplyPropertiesToItems(nint items);
++        [PreserveSig] int RenameItem(nint item,nint name,nint sink);
++        [PreserveSig] int RenameItems(nint items,nint name);
++        [PreserveSig] int MoveItem(nint item,nint destination,nint name,nint sink);
++        [PreserveSig] int MoveItems(nint items,nint destination);
++        [PreserveSig] int CopyItem(nint item,nint destination,nint name,nint sink);
++        [PreserveSig] int CopyItems(nint items,nint destination);
++        [PreserveSig] int DeleteItem(IShellItem item,nint sink);
++        [PreserveSig] int DeleteItems(nint items);
++        [PreserveSig] int NewItem(nint destination,uint attrs,nint name,nint template,nint sink);
++        [PreserveSig] int PerformOperations();
++        [PreserveSig] int GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)]out bool aborted);
++    }
++    [DllImport("shell32.dll",CharSet=CharSet.Unicode,PreserveSig=true)]
++    static extern int SHCreateItemFromParsingName(string path,nint bindContext,ref Guid iid,out IShellItem item);
++    static readonly Guid ClassId=new("3AD05575-8857-4850-9277-11B85BDB8E09");
++    static readonly Guid ShellItem=new("43826D1E-E718-42EE-BC55-A1E261C37BFE");
++    internal static Task SendAsync(string path,nint owner)
++    {
++        if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
++        var completion=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++        var thread=new Thread(()=>{
++            object? op=null;IShellItem? item=null;
++            try{
++                string local=LocalFileManager.RequirePath(path,false);
++                var drive=new DriveInfo(System.IO.Path.GetPathRoot(local)!);
++                if(drive.DriveType!=DriveType.Fixed)
++                    throw new IOException("Recycle is limited to regular files on local fixed drives.");
++                var iid=ShellItem;
++                Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(local,0,ref iid,out item));
++                op=Activator.CreateInstance(Type.GetTypeFromCLSID(ClassId,true)!);
++                var operation=(IFileOperation)(op??throw new IOException("Windows Recycle Bin unavailable."));
++                Marshal.ThrowExceptionForHR(operation.SetOwnerWindow(owner));
++                Marshal.ThrowExceptionForHR(operation.SetOperationFlags(FOF_ALLOWUNDO|FOF_WANTNUKEWARNING|FOFX_RECYCLEONDELETE));
++                Marshal.ThrowExceptionForHR(operation.DeleteItem(item!,0));
++                Marshal.ThrowExceptionForHR(operation.PerformOperations());
++                Marshal.ThrowExceptionForHR(operation.GetAnyOperationsAborted(out bool aborted));
++                if(aborted||File.Exists(local))throw new OperationCanceledException("The shell did not complete the recycle operation.");
++                completion.TrySetResult();
++            }catch(Exception error){completion.TrySetException(error);}
++            finally{
++                if(item!=null&&Marshal.IsComObject(item))Marshal.FinalReleaseComObject(item);
++                if(op!=null&&Marshal.IsComObject(op))Marshal.FinalReleaseComObject(op);
++            }
++        }){IsBackground=true,Name="Ouzen Recycle Bin"};
++        thread.SetApartmentState(ApartmentState.STA);thread.Start();return completion.Task;
++    }
++}
+diff --git a/Ouzen.Desktop.Installer/Setup.nsi b/Ouzen.Desktop.Installer/Setup.nsi
+index aebd9f4..a55ed2a 100644
+--- a/Ouzen.Desktop.Installer/Setup.nsi
++++ b/Ouzen.Desktop.Installer/Setup.nsi
+@@ -7,7 +7,7 @@ Unicode true
+ !endif
+ !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
+ !define APPNAME "Ouzen Desktop"
+-Name "Ouzen Desktop 1.6.0"
++Name "Ouzen Desktop 1.7.0"
+ OutFile "${OUTPUT}"
+ RequestExecutionLevel user
+ InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
+@@ -16,11 +16,11 @@ SetCompressorDictSize 8
+ ShowInstDetails show
+ ShowUninstDetails show
+ ManifestDPIAware true
+-VIProductVersion "1.6.0.0"
++VIProductVersion "1.7.0.0"
+ VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
+-VIAddVersionKey /LANG=1033 "ProductVersion" "1.6.0"
++VIAddVersionKey /LANG=1033 "ProductVersion" "1.7.0"
+ VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
+-VIAddVersionKey /LANG=1033 "FileVersion" "1.6.0.0"
++VIAddVersionKey /LANG=1033 "FileVersion" "1.7.0.0"
+ VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
+ !define MUI_ICON "..\Assets\Ouzen.ico"
+ !define MUI_UNICON "..\Assets\Ouzen.ico"
+@@ -122,7 +122,7 @@ Section "Ouzen Desktop"
+  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Full.lnk" "$INSTDIR\OuzenDesktop.exe" "--full" "$INSTDIR\Assets\Ouzen.ico"
+  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
+- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.6.0"
++ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.7.0"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+diff --git a/Ouzen.Desktop.Launcher/Launcher.rc b/Ouzen.Desktop.Launcher/Launcher.rc
+index e4b0588..ce68d1d 100644
+--- a/Ouzen.Desktop.Launcher/Launcher.rc
++++ b/Ouzen.Desktop.Launcher/Launcher.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,6,0,0
+-PRODUCTVERSION 1,6,0,0
++FILEVERSION 1,7,0,0
++PRODUCTVERSION 1,7,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@ BEGIN
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.6.0"
++ VALUE "ProductVersion", "1.7.0"
+  END
+  END
+  BLOCK "VarFileInfo"
+diff --git a/Ouzen.Desktop.Launcher/main.cpp b/Ouzen.Desktop.Launcher/main.cpp
+index 3f5c40c..1042d16 100644
+--- a/Ouzen.Desktop.Launcher/main.cpp
++++ b/Ouzen.Desktop.Launcher/main.cpp
+@@ -388,7 +388,7 @@ void paint(HDC dc) {
+     auto ir = rect(17, 24, 34, 34);
+     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
+     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, fg);
+-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.6.0", L"واجهة خفيفة  ·  1.6.0"), regular, muted);
++    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.7.0", L"واجهة خفيفة  ·  1.7.0"), regular, muted);
+     drawText(dc, rect(235, 20, 402, 45), label(page), title, fg);
+     auto c = connected ? RGB(54, 179, 126) : RGB(240, 180, 76);
+     drawText(dc, rect(622, 26, 142, 34),
+@@ -806,7 +806,7 @@ int launch() {
+     modern = fullOnly || !quickOnly;
+     if (modern && route < 0)
+         page = 0;
+-    record("1.6.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
++    record("1.7.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+     WNDCLASSW wc{};
+     wc.hInstance = instance;
+diff --git a/Ouzen.Desktop.Tests/FileManagerExternalCheck.ps1 b/Ouzen.Desktop.Tests/FileManagerExternalCheck.ps1
+new file mode 100644
+index 0000000..02a658a
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/FileManagerExternalCheck.ps1
+@@ -0,0 +1,209 @@
++﻿# Actual product UI, not the opt-in in-process test. Fresh disposable Windows runner only.
++# Run separate fresh runner for each language using Windows PowerShell 5.1 or pwsh on Windows.
++[CmdletBinding()]
++param([Parameter(Mandatory)][string]$App,[ValidateSet('en','ar')][string]$Language='en')
++$ErrorActionPreference='Stop'
++if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$env:RUNNER_TEMP -or ![Environment]::UserInteractive){throw 'Hosted interactive runner only'}
++$app=[IO.Path]::GetFullPath($App)
++$state=Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
++if((Test-Path -LiteralPath $state) -or (Get-Process Ouzen.Desktop.Core,Ouzen.Desktop.UI,pecofence -ErrorAction SilentlyContinue)){throw 'Expected fresh dedicated test profile and no existing process'}
++$fixture=Join-Path $env:RUNNER_TEMP ('Ouzen-ui-files-'+[Guid]::NewGuid().ToString('N'))
++$left=Join-Path $fixture 'left'
++$right=Join-Path $fixture 'right'
++$copyName='Ouzen-copy-'+[Guid]::NewGuid().ToString('N')+'.txt'
++$moveName='Ouzen-move-'+[Guid]::NewGuid().ToString('N')+'.txt'
++$recycleName='Ouzen-recycle-'+[Guid]::NewGuid().ToString('N')+'.txt'
++$utf8=[Text.UTF8Encoding]::new($false)
++New-Item -ItemType Directory -Path $left,$right,$state|Out-Null
++[IO.File]::WriteAllText((Join-Path $left $copyName),'copy original',$utf8)
++[IO.File]::WriteAllText((Join-Path $left $moveName),'move original',$utf8)
++[IO.File]::WriteAllText((Join-Path $left $recycleName),'recycle fixture',$utf8)
++$settings=Join-Path $state 'settings.json'
++$seed=@{schema=1;lang=$Language;profile='desktop';tray=$true;confirmExit=$true;hideIcons=$false;organizerStartup=$false;walls=@{};widgets=@();docks=@();groups=@();rules=@()}
++[IO.File]::WriteAllText($settings,($seed|ConvertTo-Json -Depth 10),$utf8)
++Remove-Item Env:\OUZEN_CHECK_UI,Env:\OUZEN_CHECK_FILES,Env:\OUZEN_CHECK_ORGANIZER,Env:\OUZEN_CHECK_CHROME -ErrorAction SilentlyContinue
++Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
++Add-Type @'
++using System;
++using System.Collections.Generic;
++using System.Runtime.InteropServices;
++public static class FileQaWindows {
++  delegate bool EnumProc(IntPtr h,IntPtr l);
++  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb,IntPtr lp);
++  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
++  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
++  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int n);
++  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
++  public static IntPtr[] Owned(uint pid){
++    var windows=new List<IntPtr>();EnumWindows((h,l)=>{uint id;GetWindowThreadProcessId(h,out id);if(id==pid&&IsWindowVisible(h))windows.Add(h);return true;},IntPtr.Zero);
++    return windows.ToArray();
++  }
++  public static void Focus(IntPtr h){ShowWindow(h,3);SetForegroundWindow(h);}
++}
++'@
++function Wait-Qa([scriptblock]$Check,[string]$Why,[int]$Seconds=45){
++ $until=(Get-Date).AddSeconds($Seconds)
++ while((Get-Date)-lt $until){if(&$Check){return};Start-Sleep -Milliseconds 300}
++ throw $Why
++}
++function Exact-Ui {
++ $p=@(Get-Process -Name Ouzen.Desktop.UI -ErrorAction SilentlyContinue)
++ if(!$p.Count){return $null}
++ if($p.Count -ne 1 -or !$p[0].Path -or ![string]::Equals($p[0].Path,(Join-Path $app 'Ouzen.Desktop.UI.exe'),[StringComparison]::OrdinalIgnoreCase)){throw 'Unexpected UI executable'}
++ return $p[0]
++}
++function Find-Owned([string]$Value,[bool]$ById=$true){
++ $p=Exact-Ui;if(!$p){return @()}
++ $property=if($ById){[System.Windows.Automation.AutomationElement]::AutomationIdProperty}else{[System.Windows.Automation.AutomationElement]::NameProperty}
++ $condition=[System.Windows.Automation.PropertyCondition]::new($property,$Value)
++ foreach($h in [FileQaWindows]::Owned([uint32]$p.Id)){
++  try{
++   $root=[System.Windows.Automation.AutomationElement]::FromHandle($h)
++   foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)){if($e.Current.ProcessId -eq $p.Id){$e}}
++  }catch{}
++ }
++}
++function Wait-Element([string]$Value,[bool]$ById=$true){
++ $script:qaElement=$null
++ Wait-Qa {$script:qaElement=@(Find-Owned $Value $ById)|Select-Object -First 1;return ($null -ne $script:qaElement)} "Unavailable actual UI control $Value"
++ return $script:qaElement
++}
++function Press-Qa([string]$Value,[bool]$ById=$true){
++ $script:qaPattern=$null
++ Wait-Qa {
++  foreach($e in @(Find-Owned $Value $ById)){
++   try{
++    if($e.Current.IsEnabled -and $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$script:qaPattern)){
++      $scroll=$null
++      if($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){try{$scroll.ScrollIntoView()}catch{}}
++      return $true
++    }
++   }catch{}
++  }
++  return $false
++ } "No enabled actual InvokePattern: $Value"
++ $script:qaPattern.Invoke();Write-Host "UIA invoke $Value";Start-Sleep -Milliseconds 500
++}
++function Set-QaText([string]$Value,[string]$Text){
++ $e=Wait-Element $Value
++ $pattern=$null
++ if(!$e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){throw "No ValuePattern: $Value"}
++ $pattern.SetValue($Text)
++}
++function Open-QaFolder([int]$Pane,[string]$Folder,[string]$ExpectedFile=''){
++ Set-QaText "Ouzen.Files.Address$Pane" $Folder
++ Press-Qa "Ouzen.Files.Go$Pane"
++ Wait-Qa {
++  $list=@(Find-Owned "Ouzen.Files.Pane$Pane")|Select-Object -First 1
++  $null -ne $list -and $list.Current.IsEnabled -and [string]::Equals($list.Current.HelpText,$Folder,[StringComparison]::OrdinalIgnoreCase)
++ } "Fixture directory did not complete actual folder load in pane $Pane"
++ if($ExpectedFile){
++  Wait-Qa { $list=@(Find-Owned "Ouzen.Files.Pane$Pane")|Select-Object -First 1;if(!$list){return $false};$c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$ExpectedFile);$null -ne $list.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c) } "Fixture not listed in pane $Pane"
++ }
++}
++function Assert-FixturePanes {
++ foreach($pair in @(@(1,$left),@(2,$right))){
++  Wait-Qa {$e=@(Find-Owned "Ouzen.Files.Pane$($pair[0])")|Select-Object -First 1;$e -and $e.Current.IsEnabled -and [string]::Equals($e.Current.HelpText,$pair[1],[StringComparison]::OrdinalIgnoreCase)} "Refusing to run a file action outside the exact synthetic folder in pane $($pair[0])"
++ }
++}
++function Select-QaFile([int]$Pane,[string]$Name){
++ $script:qaSelection=$null
++ Wait-Qa {
++  $list=Wait-Element "Ouzen.Files.Pane$Pane"
++  $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
++  foreach($item in $list.FindAll([System.Windows.Automation.TreeScope]::Descendants,$c)){
++   $e=$item
++   for($i=0;$i -lt 4 -and $e;$i++){
++    if($e.Current.ProcessId -ne (Exact-Ui).Id){break}
++    if($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$script:qaSelection)){return $true}
++    $e=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($e)
++   }
++  }
++  return $false
++ } "No actual selection peer for $Name"
++ $script:qaSelection.Select()
++}
++function Confirm-Qa([string]$ExpectedPath,[string]$ExpectedDestination=""){
++ # Match the fixture path in the confirmation body before accepting (never another shell warning).
++ $script:confirmText=$null
++ Wait-Qa {
++  $p=Exact-Ui;if(!$p){return $false}
++  $cond=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text)
++  foreach($h in [FileQaWindows]::Owned([uint32]$p.Id)){
++   try{foreach($e in [System.Windows.Automation.AutomationElement]::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond)){
++    $n=$e.Current.Name
++    if($n.Contains($ExpectedPath) -and (!$ExpectedDestination -or $n.Contains($ExpectedDestination)) -and ($n.Contains("?") -or $n.Contains("؟"))){$script:confirmText=$n;return $true}
++   }}catch{}
++  }
++  return $false
++ } 'Expected file confirmation did not appear'
++ Press-Qa $(if($Language -eq 'ar'){'متابعة'}else{'Continue'}) $false
++}
++function Wait-Status([string]$Prefix){
++ Wait-Qa { $e=@(Find-Owned 'Ouzen.Files.Status')|Select-Object -First 1; $null -ne $e -and $e.Current.Name.StartsWith($Prefix,[StringComparison]::Ordinal) } "Missing expected operation result $Prefix"
++}
++try{
++ Start-Process -FilePath (Join-Path $app 'OuzenDesktop.exe') -ArgumentList '--full'|Out-Null
++ Wait-Qa {$u=Exact-Ui;$null -ne $u -and $u.MainWindowHandle -ne 0 -and @(Find-Owned 'Ouzen.Nav.files').Count -gt 0} 'Actual file manager nav unavailable' 75
++ [FileQaWindows]::Focus((Exact-Ui).MainWindowHandle)
++ Press-Qa 'Ouzen.Nav.files'
++ Open-QaFolder 1 $left $copyName
++ $dual=if($Language -eq 'ar'){'جزءان'}else{'Dual pane'}
++ Press-Qa $dual $false
++ Open-QaFolder 2 $right
++ Wait-Qa { @(Find-Owned 'Ouzen.Files.Pane2').Count -eq 1 } 'Dual pane unavailable'
++ Press-Qa 'Ouzen.Files.NewTab1'
++ Wait-Element 'Ouzen.Files.Address1'|Out-Null
++ Open-QaFolder 1 $left $copyName
++ # Real filter UI.
++ Set-QaText 'Ouzen.Files.FilterText1' $copyName
++ Press-Qa 'Ouzen.Files.Filter1'
++ Select-QaFile 1 $copyName
++ Assert-FixturePanes
++ Press-Qa 'Ouzen.Files.Copy1'
++ Confirm-Qa (Join-Path $left $copyName) $right
++ Wait-Qa {(Test-Path -LiteralPath (Join-Path $right $copyName))} 'Actual UI copy did not complete'
++ Wait-Status $(if($Language -eq 'ar'){'تم النسخ إلى:'}else{'Copied to:'})
++ if([IO.File]::ReadAllText((Join-Path $right $copyName)) -ne 'copy original' -or !(Test-Path -LiteralPath (Join-Path $left $copyName))){throw 'Copy changed original or copied bytes'}
++ # Collision must never overwrite, even after real UI confirmation.
++ [IO.File]::WriteAllText((Join-Path $right $copyName),'existing destination',$utf8)
++ Select-QaFile 1 $copyName
++ Assert-FixturePanes
++ Press-Qa 'Ouzen.Files.Copy1'
++ Confirm-Qa (Join-Path $left $copyName) $right
++ Wait-Status $(if($Language -eq 'ar'){'لم تكتمل العملية:'}else{'Action not completed:'})
++ if([IO.File]::ReadAllText((Join-Path $right $copyName)) -ne 'existing destination'){throw 'Collision overwritten'}
++ Set-QaText 'Ouzen.Files.FilterText1' ''
++ Press-Qa 'Ouzen.Files.Filter1'
++ Select-QaFile 1 $moveName
++ Assert-FixturePanes
++ Press-Qa 'Ouzen.Files.Move1'
++ Confirm-Qa (Join-Path $left $moveName) $right
++ Wait-Qa {!(Test-Path -LiteralPath (Join-Path $left $moveName)) -and (Test-Path -LiteralPath (Join-Path $right $moveName))} 'Actual UI move did not complete'
++ Wait-Status $(if($Language -eq 'ar'){'تم النقل إلى:'}else{'Moved to:'})
++ Assert-FixturePanes
++ Press-Qa 'Ouzen.Files.Undo'
++ Confirm-Qa (Join-Path $right $moveName) (Join-Path $left $moveName)
++ Wait-Qa {(Test-Path -LiteralPath (Join-Path $left $moveName)) -and !(Test-Path -LiteralPath (Join-Path $right $moveName))} 'Actual undo did not restore'
++ if([IO.File]::ReadAllText((Join-Path $left $moveName)) -ne 'move original'){throw 'Undo modified file'}
++ Wait-Status $(if($Language -eq 'ar'){'تم التراجع عن النقل.'}else{'Move undone.'})
++ Select-QaFile 1 $recycleName
++ Assert-FixturePanes
++ Press-Qa 'Ouzen.Files.Recycle1'
++ Confirm-Qa (Join-Path $left $recycleName)
++ # Deliberately never auto-accept any shell permanent-delete warning.
++ Wait-Qa {!(Test-Path -LiteralPath (Join-Path $left $recycleName))} 'Actual native recycle did not finish; review shell warnings' 60
++ $shell=New-Object -ComObject Shell.Application
++ $bin=$shell.Namespace(10)
++ if(!$bin){throw 'Windows Recycle Bin unavailable'}
++ $match=@($bin.Items()|Where-Object {$_.Name -eq $recycleName -or $_.Name -eq [IO.Path]::GetFileNameWithoutExtension($recycleName)})
++ if($match.Count -ne 1){throw 'Exact fixture not found in native Recycle Bin'}
++ Write-Host "PASS actual $Language UI: navigation, dual panes, tab, filter, copy, no overwrite, move, verified undo, Windows Recycle Bin; original files and existing destination preserved"
++}finally{
++ $p=Exact-Ui
++ if($p){$p.CloseMainWindow()|Out-Null}
++ # Only the unique runner-created fixture; no other app settings, files, or Recycle bin items are removed.
++ if(Test-Path -LiteralPath $fixture){Remove-Item -LiteralPath $fixture -Recurse -Force}
++ $log=Join-Path $state 'ui.log'
++ if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 35}
++}
+diff --git a/Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj b/Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj
+new file mode 100644
+index 0000000..f825277
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj
+@@ -0,0 +1,12 @@
++<Project Sdk="Microsoft.NET.Sdk">
++ <PropertyGroup>
++  <OutputType>Exe</OutputType>
++  <TargetFramework>net10.0</TargetFramework>
++  <ImplicitUsings>enable</ImplicitUsings>
++  <Nullable>enable</Nullable>
++ </PropertyGroup>
++ <ItemGroup>
++  <Compile Include="../../Ouzen.Desktop.Files/FileManagerService.cs" Link="FileManagerService.cs"/>
++  <Compile Include="../../Ouzen.Desktop.Files/RecycleFile.cs" Link="RecycleFile.cs"/>
++ </ItemGroup>
++</Project>
+diff --git a/Ouzen.Desktop.Tests/FileManagerFixtures/Program.cs b/Ouzen.Desktop.Tests/FileManagerFixtures/Program.cs
+new file mode 100644
+index 0000000..4b1a6ef
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/FileManagerFixtures/Program.cs
+@@ -0,0 +1,127 @@
++using Ouzen.Files;
++
++int passes=0;
++void Check(bool value,string reason){
++    if(!value)throw new InvalidOperationException(reason);
++    ++passes;Console.WriteLine("PASS "+reason);
++}
++async Task Refused(Func<Task> action,string reason){
++    try{await action();}catch(IOException){Check(true,reason);return;}
++    catch(UnauthorizedAccessException){Check(true,reason);return;}
++    catch(ArgumentException){Check(true,reason);return;}
++    catch(System.ComponentModel.Win32Exception){Check(true,reason);return;}
++    throw new InvalidOperationException("Unexpected success: "+reason);
++}
++async Task Cancelled(Func<Task> action,string reason){
++    try{await action();}catch(OperationCanceledException){Check(true,reason);return;}
++    throw new InvalidOperationException("Unexpected success: "+reason);
++}
++var temp=Directory.CreateTempSubdirectory("Ouzen-file-fixture-").FullName;
++try{
++    string source=Directory.CreateDirectory(Path.Combine(temp,"source")).FullName;
++    string target=Directory.CreateDirectory(Path.Combine(temp,"target")).FullName;
++    string file=Path.Combine(source,"Report.txt");
++    await File.WriteAllTextAsync(file,"أوزن\nFile data");
++    Directory.CreateDirectory(Path.Combine(source,"Photos"));
++    await File.WriteAllTextAsync(Path.Combine(source,"تقرير.txt"),"Arabic filename");
++    var listing=await LocalFileManager.ListAsync(source,"",default);
++    Check(listing.Entries.Length==3&&listing.Entries[0].Directory,"real directory listing and directories-first sort");
++    Check((await LocalFileManager.ListAsync(source,"report",default)).Entries.Single().Path==file,"case-insensitive filter");
++    Check((await LocalFileManager.ListAsync(source,"تقرير",default)).Entries.Single().Name=="تقرير.txt","Arabic filename filter");
++    Check((await LocalFileManager.ListAsync(source,"not-found",default)).Entries.Length==0,"empty filter");
++    var report=listing.Entries.Single(e=>e.Path==file);
++    var first=await LocalFileManager.CopyAsync(report,target,default);
++    Check(File.Exists(file)&&File.ReadAllBytes(file).SequenceEqual(File.ReadAllBytes(first.Destination)),"copy preserves original and exact contents");
++    await Refused(()=>LocalFileManager.CopyAsync(report,target,default),"existing copy destination refused");
++    Check(File.ReadAllText(first.Destination)=="أوزن\nFile data","copy collision preserved destination");
++    var move=await LocalFileManager.MoveAsync(report,target,"Renamed.txt",default);
++    Check(!File.Exists(file)&&File.Exists(move.Destination)&&move.Undo!=null,"same-volume move and verified undo receipt");
++    await LocalFileManager.UndoAsync(move.Undo!,default);
++    Check(File.Exists(file)&&!File.Exists(move.Destination),"unchanged file undo restores original path");
++    var again=await LocalFileManager.MoveAsync(report,target,"Renamed.txt",default);
++    await File.WriteAllTextAsync(again.Destination,"changed");
++    await Refused(()=>LocalFileManager.UndoAsync(again.Undo!,default),"undo refuses modified file");
++    Check(!File.Exists(file)&&File.ReadAllText(again.Destination)=="changed","changed file remains at destination");
++    File.Move(again.Destination,file,false);
++    await Refused(()=>LocalFileManager.MoveAsync(report,target,"Renamed.txt",default),"outdated selection refuses changed file");
++    report=(await LocalFileManager.ListAsync(source,"Report",default)).Entries.Single();
++    var collision=await LocalFileManager.MoveAsync(report,target,"Renamed.txt",default);
++    await File.WriteAllTextAsync(file,"new original");
++    await Refused(()=>LocalFileManager.UndoAsync(collision.Undo!,default),"undo refuses new original-path occupant");
++    Check(File.ReadAllText(file)=="new original"&&File.Exists(collision.Destination),"undo does not overwrite new file");
++    if(OperatingSystem.IsWindows()){
++        string idSource=Path.Combine(source,"identity.txt");
++        await File.WriteAllTextAsync(idSource,"identical bytes");
++        var idEntry=(await LocalFileManager.ListAsync(source,"identity",default)).Entries.Single();
++        var idMove=await LocalFileManager.MoveAsync(idEntry,target,idEntry.Name,default);
++        var old=Path.Combine(target,"original-identity.txt");
++        var time=File.GetLastWriteTimeUtc(idMove.Destination);
++        File.Move(idMove.Destination,old);
++        await File.WriteAllTextAsync(idMove.Destination,"identical bytes");
++        File.SetLastWriteTimeUtc(idMove.Destination,time);
++        await Refused(()=>LocalFileManager.UndoAsync(idMove.Undo!,default),"undo refuses different Windows file identity with identical bytes");
++        Check(File.Exists(old)&&File.Exists(idMove.Destination)&&!File.Exists(idSource),"replacement and original remain intact");
++    }
++    var photos=listing.Entries.Single(e=>e.Directory);
++    await File.WriteAllTextAsync(Path.Combine(photos.Path,"child.txt"),"nested");
++    await Refused(()=>LocalFileManager.CopyAsync(photos,photos.Path,default),"copy into source descendant rejected");
++    var folderCopy=await LocalFileManager.CopyAsync(photos,target,default);
++    Check(File.ReadAllText(Path.Combine(folderCopy.Destination,"child.txt"))=="nested"&&Directory.Exists(photos.Path),"recursive staged folder copy");
++    var folderMove=await LocalFileManager.MoveAsync(photos,target,"MovedPhotos",default);
++    Check(folderMove.Undo==null&&File.Exists(Path.Combine(folderMove.Destination,"child.txt"))&&!Directory.Exists(photos.Path),"folder move without unsupported undo");
++    await Refused(()=>LocalFileManager.NewFolderAsync(target,"../outside",default),"traversal name rejected");
++    await Refused(()=>LocalFileManager.NewFolderAsync(target,"CON",default),"reserved Windows device name rejected");
++    await Refused(()=>LocalFileManager.NewFolderAsync(target,"x:stream",default),"alternate stream name rejected");
++    await Refused(()=>LocalFileManager.NewFolderAsync(target,"MovedPhotos",default),"existing folder creation refused");
++    var made=await LocalFileManager.NewFolderAsync(target,"new directory",default);
++    Check(Directory.Exists(made),"actual folder creation");
++    using var cancelled=new CancellationTokenSource();cancelled.Cancel();
++    await Cancelled(()=>LocalFileManager.ListAsync(source,"",cancelled.Token),"pre-cancelled listing");
++    await Cancelled(()=>LocalFileManager.CopyAsync(report,made,cancelled.Token),"pre-cancelled copy");
++    Check(!Directory.EnumerateFileSystemEntries(made).Any(),"cancelled copy left no destination");
++    Check(await LocalFileManager.TextPreviewAsync(file,default)=="new original","UTF8 text preview");
++    string binary=Path.Combine(source,"binary.txt");await File.WriteAllBytesAsync(binary,[0,1,2]);
++    await Refused(()=>LocalFileManager.TextPreviewAsync(binary,default),"binary-as-text rejected");
++    string linked=Path.Combine(source,"linked");
++    bool hasLink=false;
++    try{Directory.CreateSymbolicLink(linked,target);hasLink=true;}
++    catch(UnauthorizedAccessException){Console.WriteLine("SKIP symlink fixture: Windows privilege not available");}
++    catch(IOException){Console.WriteLine("SKIP symlink fixture: filesystem capability not available");}
++    if(hasLink){
++        var link=(await LocalFileManager.ListAsync(source,"linked",default)).Entries.Single();
++        Check(link.Link,"link shown without following target");
++        await Refused(()=>LocalFileManager.ListAsync(linked,"",default),"linked directory navigation refused");
++        await Refused(()=>LocalFileManager.CopyAsync(link,made,default),"linked directory copy refused");
++    }
++    var bulk=Directory.CreateDirectory(Path.Combine(temp,"bulk")).FullName;
++    for(int i=0;i<LocalFileManager.ResultLimit+2;i++)File.WriteAllText(Path.Combine(bulk,$"name{i:D5}.txt"),"");
++    var bounded=await LocalFileManager.ListAsync(bulk,"",default);
++    Check(bounded.Limited&&bounded.Entries.Length==LocalFileManager.ResultLimit,"bounded large folder listing");
++    var shown=bounded.Entries.Select(e=>e.Name).ToHashSet(StringComparer.Ordinal);
++    var missing=Enumerable.Range(0,LocalFileManager.ResultLimit+2).Select(i=>$"name{i:D5}.txt").First(n=>!shown.Contains(n));
++    Check((await LocalFileManager.ListAsync(bulk,missing,default)).Entries.Single().Name==missing,"narrowing filter finds item beyond initial result limit");
++    string pins=Path.Combine(temp,"prefs","pins.json");
++    LocalFileManager.SavePins(pins,[source,target]);
++    Check(LocalFileManager.LoadPins(pins).SequenceEqual(new[]{source,target}),"atomic local pin persistence");
++    LocalFileManager.SavePins(pins,[target]);
++    Check(LocalFileManager.LoadPins(pins).SequenceEqual(new[]{target}),"pin update");
++    await File.WriteAllTextAsync(pins,"not-json");
++    Check(LocalFileManager.LoadPins(pins).Length==0,"corrupted pins fail safely");
++    Check(!Directory.EnumerateFileSystemEntries(target).Any(p=>Path.GetFileName(p).StartsWith(".ouzen-copy-")),"successful stages cleaned");
++    if(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("OUZEN_CHECK_RECYCLE")=="1" &&
++        Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted"){
++        // Unique disposable file. A separate hosted check verifies the native bin entry.
++        string unique="Ouzen-Recycle-QA-"+Guid.NewGuid().ToString("N")+".txt";
++        string toRecycle=Path.Combine(temp,unique);
++        await File.WriteAllTextAsync(toRecycle,"disposable file");
++        await RecycleFile.SendAsync(toRecycle,0);
++        Check(!File.Exists(toRecycle),"native Windows Recycle Bin operation completed");
++        Console.WriteLine("RECYCLE_FIXTURE="+unique);
++    }
++    Console.WriteLine("All "+passes+" file-manager fixture checks passed.");
++}finally{
++    // This fixture is the only owner of this randomly named disposable directory.
++    var linkPath=Path.Combine(temp,"source","linked");
++    try{if(Directory.Exists(linkPath)&&(File.GetAttributes(linkPath)&FileAttributes.ReparsePoint)!=0)Directory.Delete(linkPath,false);}catch{}
++    Directory.Delete(temp,true);
++}
+diff --git a/Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1 b/Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1
+new file mode 100644
+index 0000000..9bff5a0
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1
+@@ -0,0 +1,51 @@
++# Disposable hosted runner only. Actual UI then native bin check for a unique fixture.
++[CmdletBinding()]
++param([Parameter(Mandatory)][string]$App)
++if($PSVersionTable.PSVersion.Major -lt 7){throw 'Run this screenshot harness from PowerShell 7'}
++$ErrorActionPreference='Stop'
++if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Hosted CI only'}
++$app=[IO.Path]::GetFullPath($App)
++$root=Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
++$log=Join-Path $root 'ui.log'
++if(Test-Path -LiteralPath $root){throw 'Expected new disposable test profile'}
++$env:OUZEN_CHECK_UI='1'
++$env:OUZEN_CHECK_FILES='1'
++function Wait-For([scriptblock]$condition,[int]$seconds,[string]$message){
++ $until=(Get-Date).AddSeconds($seconds)
++ while((Get-Date)-lt $until){if(&$condition){return};Start-Sleep -Milliseconds 250}
++ throw $message
++}
++try{
++ foreach($lang in @('en','ar')){
++  if(Get-Process Ouzen.Desktop.Core,Ouzen.Desktop.UI -ErrorAction SilentlyContinue){throw 'Existing Ouzen test process'}
++  New-Item -ItemType Directory -Path $root -Force|Out-Null
++  $settings=Join-Path $root 'settings.json'
++  if(Test-Path $settings){$state=Get-Content -LiteralPath $settings -Raw|ConvertFrom-Json -AsHashtable;$state.lang=$lang}
++  else{$state=@{schema=1;lang=$lang;profile='desktop';walls=@{};widgets=@();docks=@();groups=@();rules=@()}}
++  [IO.File]::WriteAllText($settings,($state|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
++  $marker='File manager QA passed '+$lang.ToUpperInvariant()
++  $before=@(Select-String -Path $log -SimpleMatch $marker -ErrorAction SilentlyContinue).Count
++  Start-Process -FilePath (Join-Path $app 'OuzenDesktop.exe') -ArgumentList '--full'|Out-Null
++  Wait-For { @(Select-String -Path $log -SimpleMatch $marker -ErrorAction SilentlyContinue).Count -gt $before } 100 "File manager UI $lang failed"
++  Wait-For { !(Get-Process Ouzen.Desktop.Core,Ouzen.Desktop.UI -ErrorAction SilentlyContinue) } 30 'UI did not close'
++  foreach($name in @('Files-single','Files-dual')){
++   $image=Join-Path $root ($name+'-'+$lang.ToUpperInvariant()+'.png')
++   if(!(Test-Path $image) -or (Get-Item $image).Length -lt 10000){throw "Missing real screenshot: $image"}
++  }
++ }
++ $env:OUZEN_CHECK_RECYCLE='1'
++ $result=dotnet run --project (Join-Path $PSScriptRoot 'FileManagerFixtures/FileManagerFixtures.csproj') -c Release
++ if($LASTEXITCODE -ne 0){throw 'File manager fixture tests failed'}
++ $result|Write-Host
++ $name=($result|Where-Object {$_ -like 'RECYCLE_FIXTURE=*'}|Select-Object -Last 1) -replace '^RECYCLE_FIXTURE=',''
++ if(!$name){throw 'Native recycle fixture was not run'}
++ $shell=New-Object -ComObject Shell.Application
++ $bin=$shell.Namespace(10)
++ if(!$bin){throw 'Windows Recycle Bin unavailable'}
++ $match=@($bin.Items()|Where-Object {$_.Name -eq $name -or $_.Name -eq [IO.Path]::GetFileNameWithoutExtension($name)})
++ if($match.Count -ne 1){throw 'Deleted fixture was not confirmed in actual Recycle Bin'}
++ Write-Host 'PASS File Manager English and Arabic actual panes, tabs, filter, copy, screenshots, and actual Recycle Bin item.'
++}finally{
++ Remove-Item Env:\OUZEN_CHECK_UI,Env:\OUZEN_CHECK_FILES,Env:\OUZEN_CHECK_RECYCLE -ErrorAction SilentlyContinue
++ if(Test-Path $log){Get-Content $log -Tail 45}
++}
+diff --git a/Ouzen.Desktop.Tests/RulesTests.cpp b/Ouzen.Desktop.Tests/RulesTests.cpp
+index 9b2366f..03a74ca 100644
+--- a/Ouzen.Desktop.Tests/RulesTests.cpp
++++ b/Ouzen.Desktop.Tests/RulesTests.cpp
+@@ -11,9 +11,9 @@ int main() {
+         ++checked;
+         std::cout << "PASS " << name << '\n';
+     };
+-    J release={{"tag_name","v1.6.1"},{"draft",false},{"prerelease",false}};
++    J release={{"tag_name","v1.7.1"},{"draft",false},{"prerelease",false}};
+     expect(updates::stable(release)>updates::installed,"new stable release");
+-    expect(updates::number("v1.6.0")==updates::installed,"installed version is current");
++    expect(updates::number("v1.7.0")==updates::installed,"installed version is current");
+     expect(updates::number("1.10.0")>updates::number("1.9.12"),"numeric version ordering");
+     expect(updates::number("v1.0.2")<updates::installed,"older release");
+     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
+diff --git a/Ouzen.Desktop.Tests/Tests.csproj b/Ouzen.Desktop.Tests/Tests.csproj
+index 54cab58..2e73ed2 100644
+--- a/Ouzen.Desktop.Tests/Tests.csproj
++++ b/Ouzen.Desktop.Tests/Tests.csproj
+@@ -6,7 +6,7 @@
+   <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+-  <Compile Remove="UpdaterFixtures/**/*.cs"/>
++  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs"/>
+   <Compile Include="../Ouzen.Desktop.Themes/Packages.cs"/>
+   <Compile Include="../Ouzen.Desktop.Storage/Backup.cs"/>
+   <Compile Include="../Ouzen.Desktop.UI/LoginStartup.cs"/>
+diff --git a/Ouzen.Desktop.UI/LibraryCheck.cs b/Ouzen.Desktop.UI/LibraryCheck.cs
+index c7bc0d6..bb17de8 100644
+--- a/Ouzen.Desktop.UI/LibraryCheck.cs
++++ b/Ouzen.Desktop.UI/LibraryCheck.cs
+@@ -44,6 +44,10 @@ internal sealed partial class MainWindow
+     {
+         if(!CheckLibrary)return;
+         if(vm.Page!="home")throw new InvalidOperationException("Expected dashboard startup, got "+vm.Page);
++        if(Environment.GetEnvironmentVariable("OUZEN_CHECK_FILES")=="1"){
++            await CheckFileManagerAsync();
++            return;
++        }
+         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_ORGANIZER") is "bootstrap" or "startup"){
+             await CheckOrganizerAsync(Environment.GetEnvironmentVariable("OUZEN_CHECK_ORGANIZER")!);
+             return;
+@@ -57,7 +61,7 @@ internal sealed partial class MainWindow
+         if (closed) return;
+         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
+         {
+-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.6.0";
++            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.7.0";
+             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
+                 throw new InvalidOperationException("Missing release notice");
+             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
+diff --git a/Ouzen.Desktop.UI/MainWindow.cs b/Ouzen.Desktop.UI/MainWindow.cs
+index 815905b..cc8c801 100644
+--- a/Ouzen.Desktop.UI/MainWindow.cs
++++ b/Ouzen.Desktop.UI/MainWindow.cs
+@@ -139,6 +139,7 @@ internal sealed partial class MainWindow : Window
+         delay.Tick += (_, _) =>
+         {
+             delay.Stop();
++            if(vm.Page=="files"){FileFilterChanged(search.Text.Trim());return;}
+             if (search.Text.Trim() == vm.Query)
+                 return;
+             vm.Query = search.Text.Trim();
+@@ -153,7 +154,7 @@ internal sealed partial class MainWindow : Window
+         root.SizeChanged += (_, e) =>
+         {
+             var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
+-            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != SidebarCollapsed(e.NewSize.Width)))
++            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" or "files" || collapsed != SidebarCollapsed(e.NewSize.Width)))
+             {
+                 bucket = newBucket;
+                 layoutDelay.Stop();
+@@ -165,17 +166,17 @@ internal sealed partial class MainWindow : Window
+             root.AllowDrop = true;
+         }
+         catch (Exception ex) { Program.Log("Drag and drop " + ex.Message); }
+-        root.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
++        root.DragOver += (_, e) => { if (vm.Page!="files"&&e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
+         root.Drop += (_, e) =>
+         {
+-            if (busy || closed || !e.DataView.Contains(StandardDataFormats.StorageItems))
++            if (vm.Page=="files" || busy || closed || !e.DataView.Contains(StandardDataFormats.StorageItems))
+                 return;
+             var def = e.GetDeferral();
+             var data = e.DataView;
+             Run(async () => { try { var files = await data.GetStorageItemsAsync(); await OnDrop(files); } finally { def.Complete(); } });
+         };
+         polling.Tick += async (_, _) => await Poll();
+-        Closed += (_, _) => { closed = true; polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); vm.DisposeLibrary(); };
++        Closed += (_, _) => { closed = true; polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); CloseFileManager(); vm.DisposeLibrary(); };
+         AppWindow.Closing += (_, e) =>
+         {
+             // The native tray's Exit removes running.lock before asking this
+@@ -271,6 +272,7 @@ internal sealed partial class MainWindow : Window
+         delay.Stop();
+         var started=Stopwatch.GetTimestamp();
+         var previous=vm.Page;
++        if(previous=="files"&&page!="files")CancelFileLoads();
+         vm.NavigateCommand.Execute(page);
+         if(previous!=vm.Page) { Transition(started); PlayWorkspaceSound(); }
+     }
+@@ -334,6 +336,7 @@ internal sealed partial class MainWindow : Window
+     }
+     async Task Refresh()
+     {
++        if(vm.Page=="files"){await ReloadFilePanes();return;}
+         await vm.Read(true);
+         optionsId = "";
+         Draw();
+@@ -416,6 +419,9 @@ internal sealed partial class MainWindow : Window
+                 case "about":
+                     About();
+                     break;
++                case "files":
++                    FilePage();
++                    break;
+             }
+             if (vm.Safe)
+                 Warn(L("Safe mode is active. Use Settings to resume.", "الوضع الآمن مفعّل. يمكنك إيقافه من الإعدادات."));
+diff --git a/Ouzen.Desktop.UI/Navigation.cs b/Ouzen.Desktop.UI/Navigation.cs
+index e0f2239..c49945d 100644
+--- a/Ouzen.Desktop.UI/Navigation.cs
++++ b/Ouzen.Desktop.UI/Navigation.cs
+@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
+         }
+         void Cycle(int step)
+         {
+-            var pages = Program.Pages[..10];
++            var pages = Program.Pages.Where(p=>p!="about").ToArray();
+             int current = Array.IndexOf(pages,vm.Page);
+             Go(pages[(Math.Max(0,current)+step+pages.Length)%pages.Length]);
+         }
+@@ -51,8 +51,8 @@ internal sealed partial class MainWindow
+         Bind(VirtualKey.Tab, ctrl, () => Cycle(1));
+         Bind(VirtualKey.Tab, ctrl | VirtualKeyModifiers.Shift, () => Cycle(-1));
+         Bind(VirtualKey.Left, VirtualKeyModifiers.Menu, GoBack);
+-        Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => Run(Refresh));
+-        Bind(VirtualKey.O, ctrl, () => Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path))));
++        Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);});
++        Bind(VirtualKey.O, ctrl, () => {if(vm.Page=="files")_=ChooseFileFolder(activeFilePane);else Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path)));});
+     }
+     readonly List<Button> railButtons=new();
+     string railSignature="";
+@@ -106,8 +106,8 @@ internal sealed partial class MainWindow
+         rail.CornerRadius = new CornerRadius(collapsed ? 38 : 27);
+         nav.Spacing = collapsed ? 6 : 4;
+         string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}";
+-        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
+-            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
++        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج", "مدير الملفات"] :
++            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About", "File Manager"];
+         if(railSignature!=signature){
+         nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
+         var name = Stack(1);
+@@ -158,7 +158,7 @@ internal sealed partial class MainWindow
+         brand.Children.Add(collapse);
+         brand.Children.Add(new Border { Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,0),Background=Brush("#FFFFFF",25),IsHitTestVisible=false });
+         if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
+-        string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946"];
++        string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946","\uE8B7"];
+         for(int i=0;i<labels.Length;++i)
+         {
+             string page = Program.Pages[i];
+@@ -213,7 +213,7 @@ internal sealed partial class MainWindow
+         }
+         for(int i=0;i<railButtons.Count;i++){
+             var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
+-            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/10),36,49);
++            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/11),36,49);
+             b.Background = active ? RailSelection(Ar) : Brush("#000000",0);
+             b.BorderBrush = active ? Brush(RailHighlight,156) : Brush("#000000",0);
+             b.Foreground = Brush("#F5F6F1");
+@@ -230,7 +230,7 @@ internal sealed partial class MainWindow
+         }
+         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
+         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
+-        shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => Run(Refresh)));
++        shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);}));
+         shortcuts.Children.Add(QuickSearchButton());
+         if (width>1000)
+             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
+@@ -242,7 +242,7 @@ internal sealed partial class MainWindow
+             shortcut.CornerRadius=new CornerRadius(21);
+             shortcut.MinHeight=36;
+         }
+-        search.PlaceholderText = library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
++        search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
+         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
+         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(search,"Ouzen.Toolbar.Search");
+         search.Background = Brush(elevated);
+@@ -297,6 +297,7 @@ internal sealed partial class MainWindow
+             "widgets"=>L("Add useful tools to your desktop.", "أضف أدوات تفاعلية إلى سطح مكتبك."),
+             "dock"=>L("Customize your application dock.", "رتّب تطبيقاتك واضبط شكل الشريط وموقعه."),
+             "groups"=>L("Organize your files with virtual groups.", "نظّم اختصاراتك في مجموعات دون نقل الملفات."),
++            "files"=>L("Browse local folders and manage files safely.", "تصفّح المجلدات المحلية وأدِر ملفاتك بأمان."),
+             "themes"=>L("Choose a look for your entire desktop.", "اختر مظهرًا متناسقًا لسطح مكتبك."),
+             "profiles"=>L("Switch desktop modes manually or automatically.", "بدّل إعدادات سطح المكتب حسب نشاطك."),
+             "personal"=>L("Customize Windows appearance and desktop icons.", "خصّص مظهر ويندوز وأيقونات سطح المكتب."),
+diff --git a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+index 6a31751..07360d1 100644
+--- a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
++++ b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+@@ -21,7 +21,7 @@
+     <ApplicationManifest>../Ouzen.Desktop.Core/desktop.manifest</ApplicationManifest>
+     <ApplicationIcon>../Assets/Ouzen.ico</ApplicationIcon>
+     <ApplicationTitle>Ouzen Desktop</ApplicationTitle>
+-    <Version>1.6.0</Version>
++    <Version>1.7.0</Version>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+diff --git a/Ouzen.Desktop.UI/Program.cs b/Ouzen.Desktop.UI/Program.cs
+index 3476fb1..a3c6945 100644
+--- a/Ouzen.Desktop.UI/Program.cs
++++ b/Ouzen.Desktop.UI/Program.cs
+@@ -13,7 +13,7 @@ internal static class Program
+     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string message);
+     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, nint w, nint l);
+-    internal static readonly string[] Pages = ["home", "walls", "widgets", "dock", "groups", "themes", "personal", "profiles", "monitor", "settings", "about"];
++    internal static readonly string[] Pages = ["home", "walls", "widgets", "dock", "groups", "themes", "personal", "profiles", "monitor", "settings", "about", "files"];
+     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint h, out int pid);
+     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint h);
+     [DllImport("user32.dll")] static extern bool IsIconic(nint h);
+@@ -136,7 +136,7 @@ internal static class Program
+             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
+             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
+                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
+-            Log("1.6.0 x64 managed entry");
++            Log("1.7.0 x64 managed entry");
+             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
+             ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
+             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
+diff --git a/Ouzen.Desktop.UI/QuickSearchLogic.cs b/Ouzen.Desktop.UI/QuickSearchLogic.cs
+index 2b8e298..1a7939f 100644
+--- a/Ouzen.Desktop.UI/QuickSearchLogic.cs
++++ b/Ouzen.Desktop.UI/QuickSearchLogic.cs
+@@ -33,6 +33,7 @@ internal static class QuickSearchLogic
+         Page("monitor","System Monitor","مراقبة النظام","cpu ram gpu network battery usage performance أداء موارد"),
+         Page("settings","Settings","الإعدادات","settings preferences ضبط خيارات"),
+         Page("about","About","حول البرنامج","version about details إصدار"),
++        Page("files","File Manager","مدير الملفات","files folders dual panes tabs explorer preview مدير ملفات مجلدات مستكشف معاينة"),
+         Settings("general","Language and startup","اللغة وبدء التشغيل","general language startup windows login tray close minimize عام تشغيل بداية ويندوز إغلاق تصغير خلفية خروج"),
+         Settings("appearance","Appearance and colors","المظهر والألوان","theme dark light accent contrast motion text scale sidebar preview ثيم فاتح داكن لون حركة معاينة خط قائمة نص"),
+         Settings("performance","Performance settings","إعدادات الأداء","fps battery hardware acceleration low high refresh limit سلاسة إطارات طاقة بطارية توفير معالج"),
+diff --git a/Ouzen.Desktop.UI/Settings.cs b/Ouzen.Desktop.UI/Settings.cs
+index ae9b278..e629537 100644
+--- a/Ouzen.Desktop.UI/Settings.cs
++++ b/Ouzen.Desktop.UI/Settings.cs
+@@ -229,7 +229,7 @@ internal sealed partial class MainWindow
+             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
+             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
+             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
+-            p.Children.Add(Hint("1.6.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
++            p.Children.Add(Hint("1.7.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
+         }
+         if (tab == "advanced")
+@@ -328,7 +328,7 @@ internal sealed partial class MainWindow
+     }
+     void About()
+     {
+-        var p = Section("Ouzen Desktop   1.6.0");
++        var p = Section("Ouzen Desktop   1.7.0");
+         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
+         logo.HorizontalAlignment = HorizontalAlignment.Left;
+         p.Children.Add(logo);
+diff --git a/Ouzen.Desktop.UI/Visuals.cs b/Ouzen.Desktop.UI/Visuals.cs
+index c69d0ed..0717f66 100644
+--- a/Ouzen.Desktop.UI/Visuals.cs
++++ b/Ouzen.Desktop.UI/Visuals.cs
+@@ -31,6 +31,7 @@ internal sealed partial class MainWindow
+             "profiles" => ("\uE945", L("Smart Profiles", "الأوضاع الذكية"), L("Profiles and switching", "الأوضاع والتبديل")),
+             "monitor" => ("\uE9D9", L("System Monitor", "مراقبة النظام"), L("Live resource usage", "استخدام الموارد مباشرة")),
+             "settings" => ("\uE713", L("Settings", "الإعدادات"), L("Preferences and controls", "التفضيلات والتحكم")),
++            "files" => ("\uE8B7", L("File Manager","مدير الملفات"), L("Local folders and previews","المجلدات المحلية والمعاينات")),
+             "about" => ("\uE946", L("About", "حول البرنامج"), L("Version and credits", "الإصدار والحقوق")),
+             _ => ("\uE80F", L("Home", "الرئيسية"), L("Desktop overview", "نظرة على سطح المكتب"))
+         };
+diff --git a/Ouzen.Desktop.Updater/Version.hpp b/Ouzen.Desktop.Updater/Version.hpp
+index 2dec4a1..e2ed279 100644
+--- a/Ouzen.Desktop.Updater/Version.hpp
++++ b/Ouzen.Desktop.Updater/Version.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ #include "../Ouzen.Desktop.Profiles/Rules.hpp"
+ namespace ouzen::updates {
+-inline constexpr unsigned installed=1006000; // 1.6.0, each part in [0,999]
++inline constexpr unsigned installed=1007000; // 1.7.0, each part in [0,999]
+ inline unsigned number(const string& tag) {
+     size_t i=!tag.empty() && (tag[0]=='v'||tag[0]=='V') ? 1 : 0;
+     unsigned result=0;
+diff --git a/docs/FILE-MANAGER.md b/docs/FILE-MANAGER.md
+new file mode 100644
+index 0000000..71151cb
+--- /dev/null
++++ b/docs/FILE-MANAGER.md
+@@ -0,0 +1,24 @@
++# مدير ملفات أوزن / Ouzen File Manager
++
++قسم مستقل داخل التطبيق مستوحى من أسلوب [rustyfiles](https://www.rustyfiles.com/) الحديث في تصفّح الملفات، وليس نسخة من برنامجه أو شعاره. لا يحتوي هذا القسم على سورس rustyfiles أو موارده أو ملفه التنفيذي، ولا يغيّر مستكشف ويندوز الافتراضي أو سجل النظام.
++
++- تبويبات مستقلة (حتى ثمانية لكل جزء) وعرض مجلدين في وقت واحد، وأماكن مثبتة تُحفظ محليًا.
++- مسار قابل للكتابة، تنقّل بالمجلدات السابقة/التالية والمجلد الأعلى، تصفية أسماء الملفات، وفرز الاسم والتاريخ والحجم.
++- قوائم WinUI افتراضية العناصر مع حد 4,000 نتيجة و30,000 اسم في المجلد الواحد. القراءة تعمل في الخلفية ويمكن إلغاء طلب العرض؛ التصفية ضمن الأسماء الثلاثين ألفًا فقط؛ استخدم مستكشف ويندوز للمجلدات الأكبر.
++- معاينة النصوص UTF-8 (256 KiB)، الصور الشائعة (16 MiB)، والصفحة الأولى من PDF (24 MiB). لا تُنفّذ الملفات في المعاينة.
++- نسخ ملفات ومجلدات محلية دون استبدال، ونقل وإعادة تسمية داخل القرص نفسه دون استبدال. نسخ المجلد محدود بـ30,000 عنصر ويُحضّر نسخة مرحلية قبل إظهار الوجهة؛ قد تبقى نسخة مرحلية إذا أُغلق التطبيق بالقوة.
++- يمكن التراجع عن آخر نقل/تسمية لملف لا يتجاوز 64 MiB إذا كانت هويته في ويندوز ووقت تعديله ومحتواه الرئيسي ما تزال مطابقة والموقع القديم فارغًا. لا يوجد تراجع مزعوم لنسخ المجلدات أو حذفها.
++- إرسال ملف عادي على قرص ثابت إلى سلة محذوفات ويندوز عبر واجهة النظام. لا يوجد أمر حذف نهائي؛ ألغِ تحذير ويندوز إذا تعذّر إرسال الملف للسلة.
++
++يدعم القسم الأقراص المحلية فقط ولا يتبع وصلات NTFS أو المجلدات السحابية الوهمية. لا يشمل هذا الإصدار الشبكات، أرشيفات التصفح، فهرسة الجهاز بالكامل، تحويل الملفات، تبادل الملفات بين الأجهزة، أو إضافة نظام تشغيل مستقل. لا توجد ادعاءات بأن أداءه يطابق تطبيق rustyfiles؛ يلزم اختبار كل عملية على ويندوز.
++
++## English
++
++A standalone, local-first file-management page within Ouzen. The idea is inspired by rustyfiles; no third-party source, assets, binary or branding is incorporated. It does not change Windows Explorer defaults, registry or shell. It provides bounded virtualized asynchronous folder lists, tabs, dual panes, local pins, breadcrumb/path navigation, name filtering and sorting, bounded text/images/first-page PDF previews, staged no-overwrite copies, same-volume moves/renames and limited verified undo. Native Windows Recycle Bin is offered for regular files on fixed local drives; no permanent delete command. Links, cloud placeholders, network shares, cross-drive move, bulk actions, archive browsing, full-device search and transfer add-ons are outside the current scope.
++
++## بوابات التحقق قبل نشر 1.7.0 / Release gates
++
++1. Build the exact reviewed commit on Windows x64, run the existing 1.6 regression suites and `dotnet run --project Ouzen.Desktop.Tests/FileManagerFixtures -c Release` (local filesystem fixtures, no real user data).
++2. On separate fresh interactive Windows-hosted runners, extract the same exact candidate portable ZIP, verify its SHA-256, then run `powershell.exe -NoProfile -File Ouzen.Desktop.Tests/FileManagerExternalCheck.ps1 -App <extracted app> -Language en` and again with `-Language ar` on a **different** fresh runner/profile. The probe uses normal app UIA controls and only temporary synthetic files. Before actual file actions it verifies both completed folder paths, and accepts only exact synthetic source/destination confirmation text. The recycle gate checks actual native bin membership; never accept a permanent-delete warning.
++3. In another fresh PowerShell 7 hosted Windows runner run `Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1 -App <extracted app>` for the independent app UI screenshot harness, English/Arabic single/dual panes and native service fixture.
++4. Confirm normal install and upgrade from public 1.6.0 preserve prior user preferences and original data, installer/portable checksums, and the existing PecoFence lifecycle; verify the actual RTL mirrored layout and responsive scrolling. Hosted Windows Server results must not be presented as a physical Windows 10/11 test. No final publication until these pass; keep 1.6.0 the download link until then.
