@@ -1,0 +1,125 @@
+diff --git a/Ouzen.Desktop.Tests/Post150Smoke.ps1 b/Ouzen.Desktop.Tests/Post150Smoke.ps1
+index 96278315e6fc738b0f59c709e5017f8d339ed579..6e8f2dd4360f60961a895c1f9e5ff7d5fddddb3f 100644
+--- a/Ouzen.Desktop.Tests/Post150Smoke.ps1
++++ b/Ouzen.Desktop.Tests/Post150Smoke.ps1
+@@ -37,17 +37,42 @@ function Wait-True([scriptblock]$Test,[string]$Label,[int]$Seconds=12) {
+ function ExactProcess([string]$name,[string]$file) {
+     Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object Path -eq $file | Select-Object -First 1
+ }
+-function Ui([string[]]$Names,[string]$Type='') {
++function OwnedUiWindow([int]$ExcludePid=0) {
+   $p=ExactProcess 'Ouzen.Desktop.UI' $managed
+-  if(-not $p -or -not $p.MainWindowHandle){return $null}
+-  $w=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+-  foreach($n in $Names) {
+-     $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$n)
+-     foreach($e in $w.FindAll($root,$condition)){
+-       if(!$e.Current.IsEnabled){continue}
+-       if($Type -and $e.Current.ControlType.ProgrammaticName -cne "ControlType.$Type"){continue}
+-       return $e
+-     }
++  if($null -eq $p -or $p.Id -eq $ExcludePid){return $null}
++  try {
++    $p.Refresh()
++    if($p.HasExited){return $null}
++    $h=[IntPtr]$p.MainWindowHandle
++  } catch [System.InvalidOperationException] {
++    if($p.HasExited){return $null}
++    throw
++  }
++  if($h -eq [IntPtr]::Zero -or !(Owns $h $p.Id) -or ![OuzenSmoke]::IsWindowVisible($h)){return $null}
++  [pscustomobject]@{ Process=$p; Id=$p.Id; Handle=$h }
++}
++function Ui([string[]]$Names,[string]$Type='') {
++  $target=OwnedUiWindow
++  if($null -eq $target){return $null}
++  try {
++    $w=[System.Windows.Automation.AutomationElement]::FromHandle($target.Handle)
++  } catch [System.ArgumentException] {
++    if(!(Owns $target.Handle $target.Id) -or ![OuzenSmoke]::IsWindowVisible($target.Handle)){return $null}
++    throw
++  } catch [System.Windows.Automation.ElementNotAvailableException] {
++    return $null
++  }
++  try {
++    foreach($n in $Names) {
++       $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$n)
++       foreach($e in $w.FindAll($root,$condition)){
++         if(!$e.Current.IsEnabled -or $e.Current.ProcessId -ne $target.Id){continue}
++         if($Type -and $e.Current.ControlType.ProgrammaticName -cne "ControlType.$Type"){continue}
++         return $e
++       }
++    }
++  } catch [System.Windows.Automation.ElementNotAvailableException] {
++    return $null
+   }
+   return $null
+ }
+@@ -80,24 +105,45 @@ function Capture([IntPtr]$h,[uint32]$id,[string]$Name) {
+ function WorkArea { $r=[OuzenSmoke+Rect]::new(); if(![OuzenSmoke]::SystemParametersInfo(48,0,[ref]$r,0)){throw 'Primary work area unavailable'}; "$($r.L),$($r.T),$($r.R),$($r.B)" }
+ $nl=@('Collapse sidebar','طي القائمة'); $ns=@('Expand sidebar','توسيع القائمة')
+ $widgets=@('Widgets','الويدجت'); $dock=@('Dock','شريط التطبيقات')
+-$p=Wait-True { $w=ExactProcess 'Ouzen.Desktop.UI' $managed; if($w -and $w.MainWindowHandle){$w} } 'Prior FullSmoke did not leave a native WinUI entry point active'
++$view=Wait-True { OwnedUiWindow } 'Prior FullSmoke did not leave a visible, candidate-owned native WinUI entry point active'
++"QA: initialized owned WinUI PID $($view.Id), HWND $($view.Handle.ToInt64())"
+ $e=ExactProcess 'Ouzen.Desktop.Core' $corePath
+ if(-not $e){throw 'Missing tied Core process'}
+-$expanded=[bool](Ui $nl 'Button')
++$current=Wait-True {
++  if(Ui $nl 'Button'){return 'expanded'}
++  if(Ui $ns 'Button'){return 'collapsed'}
++} 'Neither actual sidebar state is available in the initial window'
++$expanded=$current -ceq 'expanded'
++"QA: initial sidebar state $current"
+ $initial=if($expanded){$nl}else{$ns}
+ $opposite=if($expanded){$ns}else{$nl}
+ Use-UI $initial
+ $null=Wait-True {Ui $opposite 'Button'} 'Sidebar did not swap accessible state'
++'QA: sidebar toggle exposed opposite accessible state'
+ Use-UI $widgets
+ $null=Wait-True {Ui @('Productivity','الإنتاجية') 'Button'} 'Prominent real widget categories missing'
+ Use-UI @('Productivity','الإنتاجية')
+ $null=Wait-True {Ui @('Time','الوقت والتاريخ') 'Button'} 'Widget filter controls disappeared after selecting'
+-Capture $p.MainWindowHandle $p.Id '01-widgets.png'
+-# Verify saved sidebar preference survives a normal managed-window close and launcher reopen.
+-if(-not $p.CloseMainWindow() -or -not $p.WaitForExit(12000)){throw 'Managed UI did not close normally; persistence cannot be verified'}
++'QA: actual widget categories present after category selection'
++$capture=Wait-True {
++  $w=OwnedUiWindow; if($w -and $w.Id -eq $view.Id){$w}
++} 'Cannot resolve the same owned candidate window for widget evidence'
++Capture $capture.Handle $capture.Id '01-widgets.png'
++'QA: captured widget evidence from owned window'
++# Send the normal close event only to that confirmed candidate window.
++if(!(Owns $capture.Handle $capture.Id) -or
++    ![OuzenSmoke]::PostMessage($capture.Handle,16,[IntPtr]::Zero,[IntPtr]::Zero) -or
++    !$capture.Process.WaitForExit(12000)){throw 'Managed UI did not close normally; persistence cannot be verified'}
++"QA: original managed PID $($view.Id) exited after WM_CLOSE"
+ $null=Start-Process -FilePath $launcher -WorkingDirectory $App -ArgumentList '--full','walls' -PassThru
+-$null=Wait-True {Ui $opposite 'Button'} 'Saved sidebar condition was not restored after reopening' 20
++$reopened=Wait-True {OwnedUiWindow $view.Id} 'Launcher did not produce a new visible candidate UI' 20
++"QA: reopened owned WinUI PID $($reopened.Id), HWND $($reopened.Handle.ToInt64())"
++$null=Wait-True {
++  $control=Ui $opposite 'Button'
++  if($control -and $control.Current.ProcessId -eq $reopened.Id){$control}
++} 'Saved sidebar condition was not restored on the newly opened UI' 20
+ Use-UI $opposite
++$null=Wait-True {Ui $initial 'Button'} 'Could not restore the original sidebar setting after persistence verification'
+ 'PASS: Sidebar accessibility, widget category navigation, window close and sidebar persistence'
+ $e=ExactProcess 'Ouzen.Desktop.Core' $corePath
+ if(!$e){throw 'Missing tied Core after launcher reopen'}
+@@ -115,6 +161,7 @@ function RefusalCount {
+   return 0
+ }
+ $beforeRefusal=RefusalCount
++"QA: confirmed native Explorer taskbar PID $stockPid before opt-in"
+ try {
+   Use-UI $dock
+   $off=@('Enable dock with the shortcuts shown','تفعيل الشريط بالاختصارات المعروضة')
+@@ -159,6 +206,7 @@ try {
+   $list=[OuzenSmoke]::FindWindowEx($start,[IntPtr]::Zero,'ListBox',$null)
+   # LB_GETCOUNT checks that the real AppsFolder data path populated the visible native control.
+   if(!(Owns $search $e.Id) -or !(Owns $list $e.Id) -or [OuzenSmoke]::SendMessage($list,395,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64() -le 0){throw 'Native Start did not surface installed-app results'}
++  'QA: app-owned native Start displayed at least one real installed-app row'
+   Capture $start $e.Id '02-native-start.png'
+   $restore=Wait-True {
+     $button=[OuzenSmoke]::FindWindowEx($start,[IntPtr]::Zero,'Button','Restore Windows taskbar')
