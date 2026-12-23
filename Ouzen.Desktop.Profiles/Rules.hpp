@@ -180,13 +180,28 @@ inline bool periodicPanel(const J &item) {
                                            "launcher", "actions", "media", "fps",  "temperature"};
     return !fixed.count(type);
 }
+inline int timeAppearancePhase(const J &s,int minute,bool safe=false) {
+    if(safe||minute<0||minute>1439||!flag(s,"automatic",true))return 0;
+    const auto &schedule=get(s,"timeAppearance");
+    if(!schedule.is_object()||!flag(schedule,"enabled")||!get(schedule,"start").is_number_integer()||
+       !get(schedule,"end").is_number_integer())return 0;
+    int a=num(schedule,"start",-1),b=num(schedule,"end",-1);
+    if(a<0||a>1439||b<0||b>1439||a==b)return 0;
+    return (a<b?minute>=a&&minute<b:minute>=a||minute<b)?2:1;
+}
+inline string timeAppearanceWallpaper(const J &s,int minute,bool safe=false) {
+    int phase=timeAppearancePhase(s,minute,safe);
+    if(!phase)return {};
+    string path=str(get(get(s,"timeAppearance"),phase==2?"night":"day"),"wallpaper");
+    return localPath(path)&&still(path)?path:string{};
+}
 inline int cadence(const J &s, const Policy &p, bool locked, bool animated, bool periodic, bool waking) {
     if (locked)
         return 0;
     const bool rules = flag(s, "automatic", true) && !get(s, "rules").empty();
     const bool slide = !p.pause && num(s, "interval", 0) > 0 && !get(s, "playlist").empty();
     if (!animated && !periodic && !rules && !slide && !waking)
-        return 0;
+        return timeAppearancePhase(s,0)?15000:0;
     return p.low ? 4000 : 1000;
 }
 inline int snap(int value, int unit) {

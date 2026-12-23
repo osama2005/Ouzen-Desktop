@@ -30,17 +30,18 @@ internal sealed partial class MainWindow
                 Closed+=(_,_)=>accessibility.HighContrastChanged-=CaptionHighContrastChanged;
             }
             bool highContrast=titleAccessibility.HighContrast;
-            string caption=Tint(Palette.Background,Palette.Surface,.34);
-            string inactive=Tint(Palette.Background,Palette.Surface,.18);
-            string hover=Tint(caption,Palette.Text,.16);
-            string pressed=Tint(caption,Palette.Text,.24);
+            string caption=RailBase;
+            string inactive=Tint(RailBase,"#000000",.12);
+            string hover=Tint(caption,"#FFFFFF",.12);
+            string pressed=Tint(caption,"#FFFFFF",.19);
+            const string captionInk="#F5F6F1";
             // Theme colors are kept only when foreground remains legible at
             // each state. In high contrast, let the OS define every color.
-            string ink=Contrast(Palette.Text,caption)>=4.5 &&
-                       Contrast(Palette.Text,hover)>=4.5 &&
-                       Contrast(Palette.Text,pressed)>=4.5 &&
-                       Contrast(Palette.Text,inactive)>=4.5
-                       ? Palette.Text : "";
+            string ink=Contrast(captionInk,caption)>=4.5 &&
+                       Contrast(captionInk,hover)>=4.5 &&
+                       Contrast(captionInk,pressed)>=4.5 &&
+                       Contrast(captionInk,inactive)>=4.5
+                       ? captionInk : "";
             var reset=highContrast || ink.Length==0;
             var key=reset?"system":$"{caption}|{inactive}|{hover}|{pressed}|{ink}";
             if (appliedCaptionPalette==key) return;

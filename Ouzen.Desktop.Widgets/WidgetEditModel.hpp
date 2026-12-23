@@ -55,7 +55,7 @@ inline bool merge(J& state, const string& id, const string& type, const J& chang
     static const std::set<string> allowed{
         "widgetTheme","style","face","opacity","radius","island","title","border","shadow",
         "bg","fg","accent","name","width","height","x","y","locked","snap","autoGrid",
-        "gridGap","gridMotion","smartSnap","arabicDigits","clock12","text","minutes","seconds","count","goal","amount","offset","until","font",
+        "gridGap","gridMotion","smartSnap","controlStyle","menuStyle","arabicDigits","clock12","text","minutes","seconds","count","goal","amount","offset","until","font",
         "size","pad","refresh","screen","profile"
     };
     for (auto it = changes.begin(); it != changes.end(); ++it)
@@ -82,6 +82,8 @@ inline bool merge(J& state, const string& id, const string& type, const J& chang
         if (changes.contains(key) && (!changes[key].is_string() ||
              str(changes,key).size() > (string(key) == "text" ? 64000u : 8192u))) return false;
     if (changes.contains("face") && !contains({"studio","dots","live"},str(changes,"face"))) return false;
+    if(changes.contains("controlStyle")&&!contains({"original","round","soft","outline"},str(changes,"controlStyle")))return false;
+    if(changes.contains("menuStyle")&&!contains({"full","compact","grouped"},str(changes,"menuStyle")))return false;
     if (changes.contains("style") && !contains({"minimal","classic","modern","transparent","glass","compact","outline","solid"},str(changes,"style"))) return false;
     for (auto k : {"bg","fg","accent"})
         if (changes.contains(k) && (!changes[k].is_string() || !color(str(changes,k)))) return false;

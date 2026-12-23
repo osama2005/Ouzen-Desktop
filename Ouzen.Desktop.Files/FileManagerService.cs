@@ -17,6 +17,43 @@ internal static class LocalFileManager
     static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     internal sealed record Entry(string Path, string Name, bool Directory, bool Link, long? Bytes, DateTime LastWriteUtc);
     internal sealed record Listing(string Path, Entry[] Entries, bool Limited, int Scanned, int Skipped);
+    internal enum ItemType { All, Files, Folders, Images, Audio, Video, Documents, Archives, Other }
+    internal sealed record AdvancedFilter(ItemType Type=ItemType.All,long? MinBytes=null,long? MaxBytes=null,
+        DateTime? ModifiedFromUtc=null,DateTime? ModifiedThroughUtc=null)
+    {
+        internal bool Active => Type!=ItemType.All||MinBytes!=null||MaxBytes!=null||ModifiedFromUtc!=null||ModifiedThroughUtc!=null;
+        internal void Validate()
+        {
+            if(!Enum.IsDefined(Type)||MinBytes<0||MaxBytes<0||MinBytes>MaxBytes||ModifiedFromUtc>ModifiedThroughUtc)
+                throw new ArgumentException("Invalid filter range.");
+        }
+    }
+    static readonly HashSet<string> ImageTypes=new(StringComparer.OrdinalIgnoreCase){".png",".jpg",".jpeg",".bmp",".gif",".webp",".heic",".svg",".tiff",".ico"};
+    static readonly HashSet<string> AudioTypes=new(StringComparer.OrdinalIgnoreCase){".mp3",".wav",".flac",".ogg",".m4a",".aac",".wma",".opus"};
+    static readonly HashSet<string> VideoTypes=new(StringComparer.OrdinalIgnoreCase){".mp4",".mkv",".mov",".avi",".wmv",".webm",".m4v",".mpeg"};
+    static readonly HashSet<string> DocumentTypes=new(StringComparer.OrdinalIgnoreCase){".txt",".md",".pdf",".doc",".docx",".xls",".xlsx",".csv",".ppt",".pptx",".rtf",".odt",".ods"};
+    static readonly HashSet<string> ArchiveTypes=new(StringComparer.OrdinalIgnoreCase){".zip",".rar",".7z",".tar",".gz",".bz2",".xz"};
+    static ItemType Classify(Entry e)
+    {
+        if(e.Directory)return ItemType.Folders;
+        string ext=System.IO.Path.GetExtension(e.Name);
+        if(ImageTypes.Contains(ext))return ItemType.Images;
+        if(AudioTypes.Contains(ext))return ItemType.Audio;
+        if(VideoTypes.Contains(ext))return ItemType.Video;
+        if(DocumentTypes.Contains(ext))return ItemType.Documents;
+        if(ArchiveTypes.Contains(ext))return ItemType.Archives;
+        return ItemType.Other;
+    }
+    internal static bool Matches(Entry entry,AdvancedFilter f)
+    {
+        if(f.Type!=ItemType.All&&(f.Type==ItemType.Files?entry.Directory:Classify(entry)!=f.Type))return false;
+        if(f.MinBytes!=null||f.MaxBytes!=null)
+            if(entry.Bytes is not long bytes||bytes<f.MinBytes||bytes>f.MaxBytes)return false;
+        if(f.ModifiedFromUtc!=null||f.ModifiedThroughUtc!=null)
+            if(entry.Link||entry.LastWriteUtc==DateTime.MinValue||entry.LastWriteUtc<f.ModifiedFromUtc||entry.LastWriteUtc>f.ModifiedThroughUtc)return false;
+        return true;
+    }
+
     internal sealed record FileStamp(string Hash,long Bytes,long WriteTicks,string Identity);
     internal sealed record MoveUndo(string From, string To, FileStamp Stamp);
     internal sealed record TransferResult(string Destination, MoveUndo? Undo);
@@ -100,17 +137,17 @@ internal static class LocalFileManager
     static readonly CompareInfo Compare = CultureInfo.InvariantCulture.CompareInfo;
     static bool Match(string name,string text) => string.IsNullOrEmpty(text) ||
         Compare.IndexOf(name,text,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0;
-    internal static async Task<Listing> ListAsync(string path,string filter,CancellationToken ct)
+    internal static async Task<Listing> ListAsync(string path,string filter,CancellationToken ct,AdvancedFilter? advanced=null)
     {
         await ScanSlots.WaitAsync(ct).ConfigureAwait(false);
-        try{return await Task.Run(()=>List(path,filter,ct),ct).ConfigureAwait(false);}
+        try{return await Task.Run(()=>List(path,filter,advanced??new(),ct),ct).ConfigureAwait(false);}
         finally{ScanSlots.Release();}
     }
-    static Listing List(string path,string filter,CancellationToken ct)
+    static Listing List(string path,string filter,AdvancedFilter advanced,CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         path=RequirePath(path,true);
-        filter=filter.Trim();
+        filter=filter.Trim();advanced.Validate();
         var entries=new List<Entry>();int scanned=0,skipped=0;bool limited=false;
         using var it=System.IO.Directory.EnumerateFileSystemEntries(path).GetEnumerator();
         while(it.MoveNext()){
@@ -119,7 +156,7 @@ internal static class LocalFileManager
             scanned++;
             string name=System.IO.Path.GetFileName(it.Current);
             if(!Match(name,filter))continue;
-            try{entries.Add(Describe(it.Current));}
+            try{var entry=Describe(it.Current);if(Matches(entry,advanced))entries.Add(entry);}
             catch(IOException){skipped++;} catch(UnauthorizedAccessException){skipped++;}
         }
         ct.ThrowIfCancellationRequested();

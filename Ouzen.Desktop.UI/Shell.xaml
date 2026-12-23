@@ -8,34 +8,34 @@
     </UserControl.Resources>
     <Grid x:Name="Root" Background="#F1F2F6">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="272"/>
+            <ColumnDefinition Width="188"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Grid x:Name="Rail" Background="#F8F8FF" Margin="12,12,2,12" CornerRadius="23" BorderThickness="1" BorderBrush="#CDCFE7">
+        <Grid x:Name="Rail" Background="#F8F8FF" Margin="5,3,2,6" CornerRadius="0" BorderThickness="0" BorderBrush="#CDCFE7">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Grid x:Name="Brand" Height="99" Padding="16,12,10,8"/>
+            <Grid x:Name="Brand" Height="48" Padding="3,4,3,5"/>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="Navigation" Padding="8,4" Spacing="5"/>
+                <StackPanel x:Name="Navigation" Padding="3,5" Spacing="4"/>
             </ScrollViewer>
-            <StackPanel Grid.Row="2" x:Name="Foot" Padding="8,10,8,20" Spacing="2"/>
+            <StackPanel Grid.Row="2" x:Name="Foot" Padding="3,3,3,6" Spacing="2"/>
         </Grid>
-        <Grid Grid.Column="1" x:Name="WorkspacePanel" Margin="0,12,12,12" CornerRadius="27" BorderThickness="1">
+        <Grid Grid.Column="1" x:Name="WorkspacePanel" Margin="2,5,8,8" CornerRadius="19" BorderThickness="1">
             <Grid.RowDefinitions>
-                <RowDefinition Height="56"/>
+                <RowDefinition Height="46"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid x:Name="Toolbar" Padding="14,5,14,5" FlowDirection="LeftToRight" BorderThickness="0,0,0,1">
+            <Grid x:Name="Toolbar" Padding="10,3,10,3" FlowDirection="LeftToRight" BorderThickness="0,0,0,1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid Grid.Column="0" x:Name="SearchBox" MaxWidth="480" Height="42" Margin="0,0,12,0">
+                <Grid Grid.Column="0" x:Name="SearchBox" MaxWidth="480" Height="36" Margin="0,0,12,0">
                     <TextBox x:Name="Search" FontSize="18" Padding="15,2,41,3" CornerRadius="20" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
                     <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="17" Margin="15,0" HorizontalAlignment="Right" IsHitTestVisible="False"/>
                 </Grid>

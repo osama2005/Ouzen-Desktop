@@ -11,7 +11,7 @@ internal sealed partial class MainWindow
     WorkspacePalette Palette => (PaletteId, light) switch
     {
         ("theme",_) => PaletteFromTheme(),
-        ("graphite",true) => new("#E4E4DC","#353735","#F4F4EE","#EBEBE5","#C2C4B8","#232622","#53584E","#526100"),
+        ("graphite",true) => new("#E7E4DD","#292A2D","#F5F3EF","#ECEAE5","#C8C4BB","#202322","#53564F","#526100"),
         ("graphite",false) => new("#1B1D1B","#30332F","#262A25","#343932","#4B5346","#F5F7EC","#BBC5AF","#E9FF53"),
         ("garnet",true) => new("#F8ECEE","#35151D","#FFF9FA","#F3DFE5","#DEC1CC","#35222C","#624552","#A33359"),
         ("garnet",false) => new("#32141D","#211116","#4A232D","#5C2E3C","#774655","#FFF1F5","#E0B7C3","#FFAD9D"),
@@ -46,18 +46,47 @@ internal sealed partial class MainWindow
     }
     WorkspacePalette PaletteFromTheme()
     {
-        string raw = S.S("workspaceThemeBackground");
+        string raw = AppearanceStyle.S("workspaceThemeBackground");
         if(!ValidColor(raw))raw = light?"#ECEFF4":"#211823";
         var baseColor=Tint(raw,light?"#FFFFFF":"#08080D",light ? .72 : .74);
         var surface=Tint(baseColor,"#FFFFFF",light ? .40 : .07);
         var elevated=Tint(baseColor,light?raw:"#FFFFFF",light ? .18 : .12);
         var rail=Tint(raw,"#08080C",.74);
-        var text=S.S("workspaceThemeForeground");
+        var text=AppearanceStyle.S("workspaceThemeForeground");
         if(!ValidColor(text)||new[]{baseColor,surface,elevated}.Any(bg=>Contrast(text,bg)<4.5))
             text=light?"#211722":"#FFF4FA";
         var muted=Tint(text,baseColor,.21);
         if(new[]{baseColor,surface,elevated}.Any(bg=>Contrast(muted,bg)<4.5))muted=text;
         return new(baseColor,rail,surface,elevated,Tint(baseColor,text,.28),text,muted,accent);
+    }
+    string WorkspaceDensity => AppearanceStyle.S("workspaceDensity","comfortable") switch {"compact"=>"compact","wide"=>"wide",_=>"comfortable"};
+    string WorkspaceIconColor => AppearanceStyle.S("workspaceIconColor","theme") switch {"accent"=>"accent","monochrome"=>"monochrome",_=>"theme"};
+    string WorkspaceButtonShape => AppearanceStyle.S("workspaceButtonShape","rounded") switch {"pill"=>"pill","soft"=>"soft",_=>"rounded"};
+    int WorkspaceGlass => Math.Clamp(AppearanceStyle.I("workspaceGlass",96),80,100);
+    int WorkspaceIconSize => Math.Clamp(AppearanceStyle.I("workspaceIconSize",100),85,130);
+    bool WorkspaceGlow => AppearanceStyle.B("workspaceGlow",true);
+    bool WorkspaceGradients => AppearanceStyle.B("workspaceGradients",true);
+    double ContentInset => WorkspaceDensity switch {"compact"=>12,"wide"=>root.ActualWidth>=1200?28:16,_=>root.ActualWidth>=1200?22:16};
+    double WorkspaceButtonRadius => WorkspaceButtonShape switch {"pill"=>25,"soft"=>9,_=>14};
+    double WorkspaceTileRadius => WorkspaceButtonShape=="soft"?10:17;
+    string RailIconInk => WorkspaceIconColor=="accent" && Contrast(RailHighlight,RailBase)>=4.5?RailHighlight:"#F5F6F1";
+    string IconInk(string background, string fallback)
+    {
+        if(WorkspaceIconColor=="accent" && Contrast(WorkspaceAccent,background)>=4.5)return WorkspaceAccent;
+        if(WorkspaceIconColor=="monochrome")return OnFill(background);
+        return fallback;
+    }
+    Brush WorkspaceSurfaceBrush()
+    {
+        // Local alpha composition inside the stable workspace. This is
+        // simulated glass layering, never a claim of OS desktop blur.
+        var alpha=(byte)Math.Round(255*WorkspaceGlass/100d);
+        if(!WorkspaceGradients)return Brush(surface,alpha);
+        var tint=Tint(surface,elevated,.24);
+        var fill=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
+        fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(surface,alpha)});
+        fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(tint,alpha)});
+        return fill;
     }
     static readonly string[] PaletteIds = ["graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"];
     static readonly string[] ArabicFontIds = ["harmattan","segoe","naskh","ruqah","thuluth"];
@@ -128,6 +157,37 @@ internal sealed partial class MainWindow
         panel.Children.Add(samples);
         AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
         AutomationProperties.SetAutomationId(part,"Ouzen.Appearance.Palette");
+        panel.Children.Add(Hint(L("Glass is simulated translucency between local cards and the workspace, not transparency through to Windows.", "الزجاجية طبقة شفافة داخل الواجهة وليست تمويهًا أو شفافية لسطح ويندوز خلفها.")));
+        var glass=Select(panel,L("Glass opacity","عتامة البطاقات الزجاجية"),new[]{"80%","88%","96%","100%"},
+            Array.IndexOf(new[]{80,88,96,100},draft.I("workspaceGlass",96)),i=>{
+                draft["workspaceGlass"]=new[]{80,88,96,100}[i];QueueAppearancePreview();
+            });
+        AutomationProperties.SetAutomationId(glass,"Ouzen.Appearance.Glass");
+        var density=Select(panel,L("Layout density","كثافة الواجهة"),Ar?new[]{"مضغوط","مريح","واسع"}:new[]{"Compact","Comfortable","Wide"},
+            Array.IndexOf(new[]{"compact","comfortable","wide"},draft.S("workspaceDensity","comfortable")),i=>{
+                draft["workspaceDensity"]=new[]{"compact","comfortable","wide"}[i];QueueAppearancePreview();
+            });
+        AutomationProperties.SetAutomationId(density,"Ouzen.Appearance.Density");
+        var sizes=new[]{85,100,115,130};
+        var iconScale=Select(panel,L("Icon size","حجم الأيقونات"),sizes.Select(x=>x+"%").ToArray(),Array.IndexOf(sizes,draft.I("workspaceIconSize",100)),i=>{
+            draft["workspaceIconSize"]=sizes[i];QueueAppearancePreview();
+        });
+        AutomationProperties.SetAutomationId(iconScale,"Ouzen.Appearance.IconSize");
+        var iconColor=Select(panel,L("Icon color","لون الأيقونات"),Ar?new[]{"حسب الثيم","لون التمييز","أحادي"}:new[]{"Match theme","Accent","Monochrome"},
+            Array.IndexOf(new[]{"theme","accent","monochrome"},draft.S("workspaceIconColor","theme")),i=>{
+                draft["workspaceIconColor"]=new[]{"theme","accent","monochrome"}[i];QueueAppearancePreview();
+            });
+        AutomationProperties.SetAutomationId(iconColor,"Ouzen.Appearance.IconColor");
+        var buttonShape=Select(panel,L("Gallery and button corners","شكل أزرار المعرض والواجهة"),Ar?new[]{"مستدير","كبسولة","ناعم"}:new[]{"Rounded","Pill","Soft square"},
+            Array.IndexOf(new[]{"rounded","pill","soft"},draft.S("workspaceButtonShape","rounded")),i=>{
+                draft["workspaceButtonShape"]=new[]{"rounded","pill","soft"}[i];QueueAppearancePreview();
+            });
+        AutomationProperties.SetAutomationId(buttonShape,"Ouzen.Appearance.ButtonShape");
+        var glow=Toggle(panel,L("Subtle selected highlight","توهج خفيف للتحديد"),draft.B("workspaceGlow",true),value=>{if(!rendering){draft["workspaceGlow"]=value;QueueAppearancePreview();}});
+        AutomationProperties.SetAutomationId(glow,"Ouzen.Appearance.Glow");
+        var gradients=Toggle(panel,L("Quiet gradients","تدرجات هادئة"),draft.B("workspaceGradients",true),value=>{if(!rendering){draft["workspaceGradients"]=value;QueueAppearancePreview();}});
+        AutomationProperties.SetAutomationId(gradients,"Ouzen.Appearance.Gradients");
+
         var fonts=Ar?new[]{"حرمتان (مضمّن)","Segoe UI (النظام)","نسخ نوتو","رقعة (للعناوين)","ثلث (للعناوين)"}
             :new[]{"Harmattan (bundled)","Segoe UI (system)","Noto Naskh","Ruq’ah (headings)","Thuluth (headings)"};
         for(int i=2;i<fonts.Length;i++)

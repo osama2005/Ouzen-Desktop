@@ -1,8 +1,81 @@
 # Ouzen Desktop
 
-[العربية](README.md) · [Download 1.7.0: installer or portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.7.0)
+**Your Desktop, Your Rules.**
+
+[العربية](README.md) · [Download 1.8.0: installer or portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.8.0)
 
 A Windows x64 desktop customization app by أسامة محمد الحاج. The desktop shortcut opens Home in WinUI 3. The sidebar gives direct access to all sections, on the left in English and the right in Arabic. Use the fold button in its header. Choose Ouzen Desktop - Quick from Start for the lightweight native controls. The launcher also falls back to Quick if WinUI cannot start. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
+
+## Using the 1.8 features
+
+### Workspace and appearance
+
+Ouzen's refreshed O emblem combines a desktop screen and widget tile. The graphite sidebar has line icons and a lime selection capsule, a rounded inset content area and responsive cards. It mirrors to the right in Arabic and the left in English, folds on demand and retains every destination. The real Windows caption retains native move, minimize, maximize/restore and close behavior.
+
+- In **Settings → Appearance**, try compact/comfortable/wide density, icon size and color, button shapes, local glass card opacity (80–100%), subtle selection outlines and quiet gradients. The glass appearance does not blur the actual Windows desktop. **Apply appearance** commits the preview; **Cancel preview** or leaving the page discards it. **Restore previous look** changes only previously applied appearance fields.
+- In **Named appearance presets**, **Save preview as…** creates a named local appearance from the current draft, up to 24 names of at most 48 characters. Select a preset and **Load into preview** to try it; Apply is still required. Rename or Delete changes only the named record, not the running look or files, widgets, or work data.
+- In **Themes → Create colors from wallpaper**, select a supported local still image to generate a contrast-aware palette, name and save it, then choose to apply it. The image stays local. Individual widget appearance remains independent.
+- Sidebar folding, slide/fade page entries, shared dialog rise and pointer press feedback use short easing. Suitable same-mode colors interpolate on decorative chassis surfaces only; accessible text and caption controls update immediately. Cross-mode changes use a fade or a direct change. Reduced-motion settings, Windows preferences and relevant performance conditions can suppress motion.
+
+### Quick Tools
+
+Use **Quick tools** in the toolbar.
+
+- **System:** read or explicitly change the default audio endpoint volume/mute. Direct brightness is available on supported single-display DDC/CI hardware; use Windows display settings when unavailable. Network status reports a local interface, not Internet reachability; links open Windows settings rather than toggling networking automatically.
+- **Clipboard:** off by default. Enable session clipboard, explicitly confirm safe current text, and capture it. Store up to 12 entries of 2,048 characters each, pin, unpin, remove or copy back. No automatic capture or disk/network history; disabling or closing the full editor clears the session. Entries show their length until you choose Reveal. Clearing the session does not erase the Windows clipboard or other applications’ histories, and is not protection for secrets. Never capture passwords or recovery codes.
+- **Notes & tasks:** select an existing desktop note/to-do card, including hidden ones, edit and **Save this card**. One task per line; `[x]` marks completion. New cards begin hidden and share the existing widget data, not a second notes database.
+- **Focus:** choose 1–180 minutes, start, pause, resume or stop while the full editor stays open. Quiet mode suppresses Ouzen navigation sounds only. The Windows notification/Do Not Disturb settings link lets you change system settings yourself; it does not activate system-wide DND.
+
+### Workspaces, schedules and live readings
+
+- **Smart Profiles → Saved window workspaces:** open the applications, choose **Capture window positions**, select eligible visible normal windows and name the layout (up to 12). Each layout holds up to 24 windows and stores their titles and executable paths locally; titles can include private filenames. Only ordinary non-elevated windows of the same user and session are eligible; system and Ouzen windows are excluded. Use **Preview & restore** to select unique already-open matches on their saved monitors. This never launches apps or reopens documents. System/elevated/hidden/minimized/maximized or ambiguous windows and missing monitors are skipped. Undo moves only eligible windows still at their last restored positions.
+- **Smart Profiles → Configure day / night schedule:** choose local times and day/night saved themes or safe local still wallpaper. Smart Modes and the schedule must be enabled. Choose distinct start and end times; leave a choice empty to keep normal wallpaper or the manual theme. Turning automatic switching off, selecting a manual profile or enabling safe mode pauses the schedule; saving the schedule does not re-enable other rules. A custom profile wallpaper takes precedence; scheduled colors affect the app only, not widgets/dock/groups, and preserve manual appearance choices.
+- **Settings → Shortcuts:** choose supported app-local chords, disable actions or restore defaults. Duplicate chords are rejected; these are not global Windows hotkeys.
+- Home and System Monitor report battery/AC, network traffic, disk capacity/free space and I/O from Windows. A dash means unavailable. Network traffic includes active physical LAN interfaces, not just Internet usage or a billing meter. Existing widget diagnostics measure actual visible rendering time, not per-widget CPU or RAM usage.
+
+### Dock, desktop widgets and motion
+
+- In Dock Style, the **Floating capsule** option applies to the floating dock only, not Windows taskbar replacement. In Behavior, enable **Running apps** and **Group windows by app**, select a running window from its group, manage favorites and choose **Magnify on hover**. Global reduced motion and the separate dock motion preference remain supported.
+- In the full widget editor or native **Customize this widget…**, supported widget families expose button shapes (original/round/soft/outline) and desktop menu layout (full/compact/grouped), independently of workspace themes.
+- Native quick-edit/resize, supported gauges, dock hover/favorite reorder and safe owned grid-widget reflow use bounded motion. Reflow animates same-monitor, same-size safe placements only; it uses direct placement when drag, collision, display/DPI changes or reduced-motion conditions require. Gauge transitions ease actual inputs; unavailable values are not fabricated. Existing PecoFence roll/unroll motion remains available.
+- The embedded organizer has its own profile and shares the standalone-engine mutex; it is opt-in and does not run the standalone updater, independent startup or usage telemetry. Layout snapshots preserve positions/settings, not file contents. The clean view is not OS screen-sharing privacy.
+
+### File Manager: advanced filters
+
+Open **Advanced filters** within a file tab. Set item type, an optional minimum/maximum size in MiB and a modified-date period, then **Apply filters**. These conditions combine with the filename query in the current folder. Clear the name query or use **Reset advanced filters** to remove advanced conditions. Classification uses extensions, and folders with unknown byte sizes are excluded from size ranges. Bounded local-only listing, link/cloud-placeholder restrictions and the existing verified file-operation/undo protections remain. Filtering does not change files.
+
+### Thirty improvements at a glance
+
+| Functionality | Visuals | Motion |
+|---|---|---|
+| 1. Quick system controls; brightness where supported | 1. Local glass card opacity, no desktop blur | 1. Eased sidebar collapse/expand |
+| 2. Explicit text session clipboard with pins | 2. Local wallpaper color extraction | 2. Page fade and slide |
+| 3. Manual save/restore of window positions | 3. Optional floating dock capsule | 3. Native widget quick-edit opening and resize |
+| 4. Dock favorites and running-window grouping | 4. Adjustable shared icon size and color | 4. Shared dialog content rise |
+| 5. Quick notes and tasks | 5. Responsive information cards | 5. Safe owned dock favorite and widget-grid reflow |
+| 6. Local day/night wallpaper and theme schedule | 6. Compact, comfortable and wide density | 6. Truthful easing of supported gauges |
+| 7. Focus timer and Ouzen quiet; DND settings link | 7. Subtle selected outline highlight | 7. Short button press feedback |
+| 8. Actual battery/network/disk readings | 8. Live preview and named local appearance presets | 8. Safe decorative color transition and fade fallback |
+| 9. Configurable app-local shortcuts | 9. Supported widget button and menu styles | 9. Dock hover magnification |
+| 10. File filters by type, size and modification date | 10. Quiet theme gradients | 10. Existing PecoFence native roll/unroll |
+
+All earlier core features remain. Capabilities depend on Windows and hardware; these descriptions do not assert physical Windows 10/11 or complete runtime verification.
+
+### Actual 1.8.0 application screenshots
+
+These are still captures from the tested package on a hosted Windows disposable account, not mockups or evidence of physical device performance. Unavailable system readings remain unknown.
+
+![English Home; mirrored left sidebar](docs/screens/v1.8.0/home-EN.png)
+
+![Appearance settings in English; preview, apply, and named presets](docs/screens/v1.8.0/settings-appearance-EN.png)
+
+![English system monitor; unavailable values remain unknown](docs/screens/v1.8.0/monitor-EN.png)
+
+## Verification of 1.8.0
+
+The hosted Windows build, source and engine tests passed, followed by 26 runtime verification lanes on the identical tested package (25 in the [original verification](https://github.com/osama2005/Ouzen-Desktop/actions/runs/51439511197) and one in the [same-package supplemental verification](https://github.com/osama2005/Ouzen-Desktop/actions/runs/51445610866)). Checks included clean installation and upgrade from 1.7.0 with retained settings, Arabic and English navigation, File Manager, appearance presets, dock and widgets, multiline notes and task persistence, real schedule transitions, background startup and exit. The new stills were captured from this exact package.
+
+The hosted test verified rejection of elevated windows without moving them. Positive native placement of non-elevated windows was not verified on this hosted runner. Grid placement and reduced-motion behavior were checked, but intermediate motion frames were not measured. Actual Windows sign-in, physical-device performance and physical display brightness calibration were not tested.
 
 ## File Manager in 1.7.0
 
@@ -123,7 +196,7 @@ Select a card to see its settings. Press it again for a separate details view. C
 
 **From 1.4.0 onward:** in the installed full UI, use **Settings → Updates → Check now** and choose **Download update** when a newer stable version appears. After the size and GitHub SHA‑256 check, choose **Open installer**. This restores temporary Windows changes and opens the normal installer. No download or install starts automatically. The checksum is not a publisher signature.
 
-**From 1.3.0 or earlier, or if the in-app update is unavailable:** exit via **Exit and restore** in the tray and run the x64 installer from [the 1.7.0 release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.7.0) with the same Windows account and existing installation folder. The installer keeps the user data directory.
+**From 1.3.0 or earlier, or if the in-app update is unavailable:** exit via **Exit and restore** in the tray and run the x64 installer from [the 1.8.0 release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.8.0) with the same Windows account and existing installation folder. The installer keeps the user data directory.
 
 Portable and unregistered copies are updated manually: close the previous instance, extract the full portable ZIP into a separate folder and open `OuzenDesktop.exe`. Keep the application files together and do not run both versions at the same time. The daily stable-release check can be disabled under Settings → Updates; local manifest verification is separate.
 
@@ -151,7 +224,7 @@ A separate Windows Server 2025 run of the same package created the replacement D
 
 ### Actual application screenshots
 
-These are historical real English-language stills from the tested preceding 1.5.0 app, not new 1.7.0 captures.
+These are historical real English-language stills from the tested preceding 1.5.0 app, not new 1.7.0 or 1.8.0 captures.
 
 ![Home with collapsed sidebar](docs/screens/v1.5.0/home-EN.png)
 

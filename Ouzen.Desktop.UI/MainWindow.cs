@@ -349,7 +349,9 @@ internal sealed partial class MainWindow : Window
         try
         {
             polling.Stop();
+            RefreshTimedAppearanceStyle();
             MaintainAppearanceSession();
+            SyncAppShortcuts();
             liveCards.Clear();
             liveDraw.Clear();
             banner.IsOpen = false;
@@ -370,14 +372,14 @@ internal sealed partial class MainWindow : Window
             scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
             ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
             heading.FlowDirection = Reading;
-            rail.BorderBrush=Brush("#FFFFFF",31);
+            rail.BorderBrush=Brush("#000000",0);
             var workspace=Find<Grid>("WorkspacePanel");
-            workspace.Background=Brush(palette.Background);
+            workspace.Background=WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.32)):Brush(palette.Background);
             workspace.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = Brush(RailBase);
-            rail.Background = Brush(RailBase);
+            root.Background = WorkspaceGradients?WorkspaceVeil(RailBase,Tint(RailBase,"#000000",.22)):Brush(RailBase);
+            rail.Background = Brush("#000000",0);
             search.FontFamily=InterfaceFont;
             if(shell.Resources["ToggleSwitchFillOn"] is SolidColorBrush onFill)onFill.Color=Colour(WorkspaceAccent);
             if(shell.Resources["ToggleSwitchStrokeOn"] is SolidColorBrush onStroke)onStroke.Color=Colour(WorkspaceAccent);
@@ -388,6 +390,7 @@ internal sealed partial class MainWindow : Window
             inspector.Visibility = Visibility.Collapsed;
             DrawNavigation();
             DrawWorkspaceIdentity();
+            items.Spacing=WorkspaceDensity=="compact"?8:14;
             switch (vm.Page)
             {
                 case "walls":
@@ -427,7 +430,9 @@ internal sealed partial class MainWindow : Window
                 Warn(L("Safe mode is active. Use Settings to resume.", "الوضع الآمن مفعّل. يمكنك إيقافه من الإعدادات."));
             else if (vm.Warning.Length > 0)
                 Warn(vm.Warning);
+            UpdateThemeMotion();
             SchedulePolling(true);
+            SyncAppearanceClock();
             if (CheckLibrary) Program.Log("Rendered " + vm.Page);
         }
         catch (Exception e) { Program.Log(e.ToString()); if (!Program.Launched && Program.Supervised) throw; Warn(e.Message); }

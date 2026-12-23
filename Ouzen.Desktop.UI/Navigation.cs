@@ -5,13 +5,13 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    double RailWidth => collapsed ? 84 : Math.Clamp(Math.Round(root.ActualWidth * .188), 225, 272);
-    string RailBase => Contrast(Palette.Rail,"#FFFFFF")>=7 ? Palette.Rail : Tint(Palette.Rail,"#101311",.72);
+    double RailWidth => collapsed ? 64 : Math.Clamp(Math.Round(root.ActualWidth * .158), Ar ? 158 : 174, 220);
+    string RailBase => Contrast(Palette.Rail,"#FFFFFF")>=7 ? Palette.Rail : Tint(Palette.Rail,"#101311",.84);
     string RailHighlight => PaletteId=="graphite" && accent=="#2155E8"
         ? "#E9FF53" : Contrast(WorkspaceAccent,RailBase)>=4.5 ? WorkspaceAccent : Tint(WorkspaceAccent,"#FFFFFF",.63);
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
-        (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
+        (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (ContentInset*2+14));
     bool gallery;
     void SetSidebarPreference(Obj draft,bool compact)
     {
@@ -26,36 +26,35 @@ internal sealed partial class MainWindow
         else if (wallDetail && vm.Page=="walls") {wallDetail=false;JumpTop();}
         else if (backStack.Count>0) Go(backStack.Pop(),false);
     }
-    void RegisterShortcuts()
+    void RegisterShortcuts()=>SyncAppShortcuts();
+    readonly Dictionary<string,Button> railButtons=new(StringComparer.Ordinal);
+    // One definition table for label, glyph and ordering. Additional integrated
+    // page IDs remain reachable; explicit labels can be added to this table.
+    readonly record struct RailRoute(string Page,string English,string Arabic,string Glyph,bool Pinned=false);
+    static readonly RailRoute[] ReferenceRoutes=[
+        new("home","Home","الرئيسية","\uE80F"),new("dock","Dock","شريط التطبيقات","\uE7F4"),
+        new("groups","Desktop Organization","تنظيم سطح المكتب","\uE81E"),new("themes","Themes","الثيمات","\uE790"),
+        new("personal","Personalization","التخصيص","\uE771"),new("walls","Wallpapers","الخلفيات","\uEB9F"),
+        new("widgets","Widgets","الويدجت","\uECA5"),new("files","File Manager","مدير الملفات","\uE8B7"),
+        new("profiles","Smart Profiles","الأوضاع الذكية","\uE945"),new("monitor","System Monitor","مراقبة النظام","\uE9D9"),
+        new("settings","Settings","الإعدادات","\uE713",true),new("about","About","حول البرنامج","\uE946",true)];
+    static IEnumerable<RailRoute> AllRailRoutes()
     {
-        void Bind(VirtualKey key, VirtualKeyModifiers modifiers, Action invoke)
-        {
-            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-            accelerator.Invoked += (_, e) =>
-            {
-                if (modal || busy || !ready || closed) return;
-                invoke();
-                e.Handled = true;
-            };
-            root.KeyboardAccelerators.Add(accelerator);
-        }
-        void Cycle(int step)
-        {
-            var pages = Program.Pages.Where(p=>p!="about").ToArray();
-            int current = Array.IndexOf(pages,vm.Page);
-            Go(pages[(Math.Max(0,current)+step+pages.Length)%pages.Length]);
-        }
-        const VirtualKeyModifiers ctrl = VirtualKeyModifiers.Control;
-        Bind(VirtualKey.F, ctrl, () => { search.Focus(FocusState.Keyboard); search.SelectAll(); });
-        Bind(VirtualKey.K, ctrl, () => _ = OpenQuickSearch());
-        Bind(VirtualKey.Tab, ctrl, () => Cycle(1));
-        Bind(VirtualKey.Tab, ctrl | VirtualKeyModifiers.Shift, () => Cycle(-1));
-        Bind(VirtualKey.Left, VirtualKeyModifiers.Menu, GoBack);
-        Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);});
-        Bind(VirtualKey.O, ctrl, () => {if(vm.Page=="files")_=ChooseFileFolder(activeFilePane);else Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path)));});
+        // Keep any new route integrated in Program.Pages, even before its
+        // explicit bilingual label/glyph is added in the definition table.
+        var known=ReferenceRoutes.Where(x=>Program.Pages.Contains(x.Page)).ToArray();
+        foreach(var route in known.Where(x=>!x.Pinned))yield return route;
+        foreach(var page in Program.Pages.Where(p=>!known.Any(x=>x.Page==p)))
+            yield return new RailRoute(page,page,page,"\uE8A5");
+        foreach(var route in known.Where(x=>x.Pinned))yield return route;
     }
-    readonly List<Button> railButtons=new();
+    string RouteCaption(string page) {
+        var entry=AllRailRoutes().FirstOrDefault(x=>x.Page==page);
+        return entry.Page==null?page:L(entry.English,entry.Arabic);
+    }
     string railSignature="";
+    string lastFocusedRailPage="";
+    Border RailDivider()=>new(){Height=1,Margin=new Thickness(7,4,7,4),Background=Brush("#FFFFFF",39),IsHitTestVisible=false};
     void DrawNavigation()
     {
         bool library = vm.Page == "walls";
@@ -79,7 +78,7 @@ internal sealed partial class MainWindow
         shelf.Padding = new Thickness(compact ? 18 : 37, 0, 12, 0);
         quick.Spacing = library ? 24 : 6;
         var area = Find<Grid>("ContentArea");
-        area.Margin = new Thickness(compact ? 17 : 28, library ? 10 : 9, compact ? 17 : 28, 14);
+        area.Margin = new Thickness(ContentInset, library ? 10 : 8, ContentInset, 8);
         heading.Margin = library ? new Thickness(0, compact ? 5 : 12, 0, compact ? 13 : 22) : new Thickness(0, 0, 0, 14);
         inspector.Width = PanelWidth;
         inspector.Padding = compact ? new Thickness(14,15,14,18) : new Thickness(20,22,18,20);
@@ -94,144 +93,140 @@ internal sealed partial class MainWindow
         Grid.SetColumn(workspace, workspaceColumn);
         root.ColumnDefinitions[railColumn].Width = new GridLength(RailWidth);
         root.ColumnDefinitions[workspaceColumn].Width = new GridLength(1, GridUnitType.Star);
-        double outside = compact ? 8 : 12;
-        rail.Margin = Ar ? new Thickness(2,12,outside,12) : new Thickness(outside,12,2,12);
-        workspace.Margin = Ar ? new Thickness(outside,12,0,12) : new Thickness(0,12,outside,12);
+        double outside = WorkspaceDensity == "compact" ? 6 : 8;
+        rail.Margin = Ar ? new Thickness(2,3,5,6) : new Thickness(5,3,2,6);
+        workspace.Margin = Ar ? new Thickness(outside,5,2,outside) : new Thickness(2,5,outside,outside);
         var toolbar = Find<Grid>("Toolbar");
         toolbar.FlowDirection = Reading;
         toolbar.BorderBrush = Brush(border);
         UpdateRailMotion();
-        brand.Height = root.ActualHeight < 700 ? 70 : 89;
-        brand.Padding = collapsed ? new Thickness(0,5,0,0) : new Thickness(compact?7:10,5,compact?7:10,0);
-        rail.CornerRadius = new CornerRadius(collapsed ? 38 : 27);
-        nav.Spacing = collapsed ? 6 : 4;
-        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}";
-        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج", "مدير الملفات"] :
-            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About", "File Manager"];
-        if(railSignature!=signature){
-        nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
-        var name = Stack(1);
-        name.Children.Add(Txt("Ouzen Desktop",compact?17:19,true,"#F5F6F1"));
-        name.Children.Add(Txt(L("Desktop workspace","مساحة سطح المكتب"),compact?12:13,false,"#D4D8CE"));
-        var brandRow = new Grid {ColumnSpacing=8,VerticalAlignment=VerticalAlignment.Center,
-            FlowDirection=Reading,HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch};
-        if (!collapsed)
+        // The rail is a continuous chassis, not a separate chevron-shaped
+        // widget. Scroll the middle section and keep Settings/About reachable.
+        brand.Height = 48;
+        brand.Padding = new Thickness(3,4,3,5);
+        rail.CornerRadius = new CornerRadius(0);
+        rail.BorderThickness = new Thickness(0);
+        nav.Spacing = WorkspaceDensity=="compact" ? 2 : 4;
+        foot.Spacing = 2;
+        var routes=AllRailRoutes().ToArray();
+        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{root.ActualHeight>=660}|{string.Join(",",routes.Select(r=>r.Page))}";
+        if(railSignature!=signature)
         {
-            brandRow.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
-            brandRow.ColumnDefinitions.Add(new() { Width=new(1,GridUnitType.Star) });
-            brandRow.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
-            brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 34, 34));
-            Grid.SetColumn(name,1);
-            brandRow.Children.Add(name);
-        }
-        // The icon-only state makes the expand affordance unmistakable; the
-        // chevron points toward the side into which the user can expand/fold.
-        bool arrowRight = Ar ? !collapsed : collapsed;
-        var foldGlyph=Symbol(arrowRight ? "\uE76C" : "\uE76B", collapsed ? 20 : 14, RailHighlight);
-        foldGlyph.FlowDirection=FlowDirection.LeftToRight;
-        var foldBadge = new Border{Width=collapsed?40:26,Height=collapsed?40:30,
-            CornerRadius=new CornerRadius(collapsed?20:10),Background=Brush("#FFFFFF",23),Child=foldGlyph};
-        if(!collapsed)Grid.SetColumn(foldBadge,2);
-        brandRow.Children.Add(foldBadge);
-        var collapse = Act("", () => Run(async () =>
-        {
-            if(appearanceDraft!=null && OnAppearancePage)
+            nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
+            var brandRow = new Grid {ColumnSpacing=7,VerticalAlignment=VerticalAlignment.Center,
+                FlowDirection=Reading,HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch};
+            brandRow.ColumnDefinitions.Add(new() {Width=GridLength.Auto});
+            if(!collapsed)
             {
-                SetSidebarPreference(appearanceDraft,!collapsed);
-                QueueAppearancePreview();
-                return;
+                brandRow.ColumnDefinitions.Add(new() {Width=new(1,GridUnitType.Star)});
+                brandRow.ColumnDefinitions.Add(new() {Width=GridLength.Auto});
             }
-            var draft=S.Copy();
-            SetSidebarPreference(draft, !collapsed);
-            await Save(draft);
-        }));
-        collapse.Padding = new Thickness(2);
-        collapse.MinHeight = 44;
-        collapse.Background = Brush("#000000", 0);
-        collapse.BorderThickness = new Thickness(0);
-        collapse.CornerRadius = new CornerRadius(12);
-        collapse.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-        collapse.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-        collapse.Content = brandRow;
-        Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(collapse,"Ouzen.Nav.Toggle");
-        brand.Children.Add(collapse);
-        brand.Children.Add(new Border { Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,0),Background=Brush("#FFFFFF",25),IsHitTestVisible=false });
-        if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
-        string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946","\uE8B7"];
-        for(int i=0;i<labels.Length;++i)
-        {
-            string page = Program.Pages[i];
-
-            if (i == 10 && !collapsed)
+            var badge=Picture(Path.Combine(Library.Assets,"Ouzen.png"),24,24);
+            badge.Stretch=Stretch.Uniform;
+            badge.IsHitTestVisible=false;
+            brandRow.Children.Add(badge);
+            if(!collapsed)
+            {
+                var name=Txt("Ouzen Desktop",11,true,"#F5F6F1");
+                name.FontSize=Math.Clamp(13*zoom,12,16);
+                name.LineHeight=20;name.HorizontalAlignment=HorizontalAlignment.Left;
+                Grid.SetColumn(name,1);brandRow.Children.Add(name);
+                bool arrowRight=Ar;
+                var foldGlyph=Symbol(arrowRight?"\uE76C":"\uE76B",12,"#E8EBE5");
+                foldGlyph.FlowDirection=FlowDirection.LeftToRight;
+                Grid.SetColumn(foldGlyph,2);brandRow.Children.Add(foldGlyph);
+            }
+            var collapse=Act("",()=>Run(async()=>
+            {
+                if(appearanceDraft!=null&&OnAppearancePage)
+                {
+                    SetSidebarPreference(appearanceDraft,!collapsed);QueueAppearancePreview();return;
+                }
+                var draft=S.Copy();SetSidebarPreference(draft,!collapsed);await Save(draft);
+            }));
+            collapse.MinHeight=36;collapse.Padding=new Thickness(4);
+            collapse.Background=Brush("#000000",0);collapse.BorderThickness=new Thickness(0);
+            collapse.CornerRadius=new CornerRadius(10);
+            collapse.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
+            collapse.HorizontalContentAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
+            collapse.Content=brandRow;
+            Tip(collapse,collapsed?L("Expand sidebar","توسيع القائمة"):L("Collapse sidebar","طي القائمة"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(collapse,"Ouzen.Nav.Toggle");
+            brand.Children.Add(collapse);
+            brand.Children.Add(RailDivider());
+            // Reference order first: Home, Dock, Desktop Organization,
+            // Themes, Personalization. All other routes stay scrollable.
+            foot.Children.Add(RailDivider());
+            foreach(var route in routes)
+            {
+                string page=route.Page;
+                string caption=L(route.English,route.Arabic);
+                var b=Act("",()=>{if(page=="widgets"&&vm.Page==page){widgetEditor=false;Draw();}else Go(page);});
+                var inner=new Grid{ColumnSpacing=7,VerticalAlignment=VerticalAlignment.Center,FlowDirection=Reading};
+                inner.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+                if(!collapsed)inner.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+                var icon=Glyph(route.Glyph,17);icon.HorizontalAlignment=HorizontalAlignment.Center;
+                inner.Children.Add(icon);
+                if(!collapsed)
+                {
+                    var label=Txt(caption,11,false,"#F5F6F1",true);
+                    label.FontSize=Math.Clamp(13*zoom,12,17);
+                    label.LineHeight=Math.Clamp(17*zoom,16,22);
+                    label.MaxLines=2;
+                    Grid.SetColumn(label,1);inner.Children.Add(label);
+                }
+                b.Content=inner;
+                b.MinHeight=0;
+                b.Padding=collapsed?new Thickness(5):new Thickness(8,3,8,3);
+                b.HorizontalAlignment=HorizontalAlignment.Stretch;
+                b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                inner.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
+                b.BorderThickness=new Thickness(0);
+                // The full pill selection remains a pill even when the optional
+                // gallery/card button style is changed.
+                b.CornerRadius=new CornerRadius(15);
+                Tip(b,caption);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,"Ouzen.Nav."+page);
+                railButtons[route.Page]=b;
+                (route.Pinned?foot:nav).Children.Add(b);
+            }
+            if(!collapsed && root.ActualHeight>=660)
             {
                 var version=typeof(MainWindow).Assembly.GetName().Version;
-                var number = Txt(version==null?"Ouzen Desktop":"v"+version.ToString(3),13,false,"#D4D8CE");
-                number.Margin = new Thickness(20,0,0,0);
+                var number=Txt(version==null?"Ouzen Desktop":"v"+version.ToString(3),10,false,"#BAC0B8");
+                number.Margin=new Thickness(9,2,9,0);
                 foot.Children.Add(number);
             }
-            var b = Act("", () => { if(page=="widgets" && vm.Page==page){widgetEditor=false;Draw();} else Go(page); });
-            // A star-measured label can actually ellipsize at high text
-            // scale and at the user's explicit narrow expanded width.
-            // A horizontal StackPanel measured every label at infinite width.
-            var inner = new Grid {ColumnSpacing=compact?9:13,VerticalAlignment=VerticalAlignment.Center,
-                FlowDirection=Reading};
-            inner.ColumnDefinitions.Add(new() {Width=GridLength.Auto});
-            if(!collapsed)inner.ColumnDefinitions.Add(new() {Width=new(1,GridUnitType.Star)});
-            inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
-            if (!collapsed)
-            {
-                var label=Txt(labels[i],i==10?14:compact?14:15);
-                Grid.SetColumn(label,1);
-                inner.Children.Add(label);
-            }
-            var entry = new Grid { ColumnSpacing=collapsed?0:10 };
-            entry.FlowDirection=Reading;
-            entry.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
-            entry.ColumnDefinitions.Add(new() { Width=new(1,GridUnitType.Star) });
-            var marker = new Border { Width=3,Height=15,CornerRadius=new(2),Background=Brush(RailHighlight),VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed,IsHitTestVisible=false };
-            entry.Children.Add(marker);
-            Grid.SetColumn(inner,1);
-            entry.Children.Add(inner);
-            b.Content = entry;
-            b.MinHeight=35;
-            double leadingPadding = collapsed ? 4 : compact ? 10 : 13;
-            b.Padding = Ar ? new Thickness(4, 0, leadingPadding, 0) : new Thickness(leadingPadding, 0, 4, 0);
-            b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            inner.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
-            b.BorderThickness = new Thickness(1);
-            b.CornerRadius = new CornerRadius(collapsed?24:21);
-            if(i is 2 or 6 or 9)
-                nav.Children.Add(new Border{Height=1,Margin=new Thickness(9,3,9,3),Background=Brush("#FFFFFF",23),IsHitTestVisible=false});
-            Tip(b,labels[i]);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,"Ouzen.Nav."+page);
-            railButtons.Add(b);
-            (i==10?foot:nav).Children.Add(b);
+            railSignature=signature;
         }
-        railSignature=signature;
-        }
-        for(int i=0;i<railButtons.Count;i++){
-            var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
-            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/11),36,49);
-            b.Background = active ? RailSelection(Ar) : Brush("#000000",0);
-            b.BorderBrush = active ? Brush(RailHighlight,156) : Brush("#000000",0);
-            b.Foreground = Brush("#F5F6F1");
-            var entry=(Grid)b.Content;
-            var marker=(Border)entry.Children[0];
-            marker.Visibility=active?Visibility.Visible:Visibility.Collapsed;
-            marker.Background=Brush(RailHighlight);
+        foreach(var route in routes)
+        {
+            var b=railButtons[route.Page];bool active=vm.Page==route.Page;
+            b.Height=route.Pinned?36:Math.Clamp(Math.Floor((root.ActualHeight-167)/Math.Max(1,routes.Count(x=>!x.Pinned))),36,44);
+            b.Background=active?RailSelection(Ar):Brush("#000000",0);
+            b.BorderThickness=new Thickness(active&&WorkspaceGlow?1:0);
+            b.BorderBrush=Brush(active?RailHighlight:"#000000",active&&WorkspaceGlow?(byte)200:(byte)0);
+            b.Foreground=Brush(active?OnFill(RailHighlight):"#F5F6F1");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
-            foreach(var child in ((Grid)entry.Children[1]).Children)
+            foreach(var child in ((Grid)b.Content).Children)
             {
-                if(child is TextBlock label)label.Foreground=b.Foreground;
-                if(child is FontIcon icon)icon.Foreground=active?Brush(RailHighlight):b.Foreground;
+                if(child is TextBlock label){label.Foreground=b.Foreground;label.FontWeight=active?Microsoft.UI.Text.FontWeights.SemiBold:Microsoft.UI.Text.FontWeights.Normal;}
+                if(child is FontIcon icon)icon.Foreground=active?b.Foreground:Brush(RailIconInk);
             }
+        }
+        // If a shortcut opens a route below the visible rail, make its selected
+        // button reachable without changing the user’s saved navigation state.
+        if(vm.Page is not ("settings" or "about") && railButtons.TryGetValue(vm.Page,out var selected) && lastFocusedRailPage!=vm.Page)
+        {
+            lastFocusedRailPage=vm.Page;
+            DispatcherQueue.TryEnqueue(()=>{if(!closed&&railButtons.TryGetValue(vm.Page,out var current)&&ReferenceEquals(current,selected))
+                selected.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=IsMotionAllowed,VerticalAlignmentRatio=.5});});
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
         shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);}));
         shortcuts.Children.Add(QuickSearchButton());
+        shortcuts.Children.Add(QuickToolsButton());
         if (width>1000)
             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
         foreach(var shortcut in shortcuts.Children.OfType<Button>())
@@ -306,8 +301,8 @@ internal sealed partial class MainWindow
             _=>"Your Desktop, Your Rules."
         };
         string pageTitle=vm.Page=="home"?L("Welcome to Ouzen Desktop","مرحبًا بك في Ouzen Desktop"):
-            vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):labels[Math.Max(0, Array.IndexOf(Program.Pages, vm.Page))];
-        title.Children.Add(Txt(pageTitle,compact?23:28,true));
+            vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):RouteCaption(vm.Page);
+        title.Children.Add(Txt(pageTitle,compact?23:28,true,fg,true));
         if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted));
         foreach(var label in title.Children.OfType<TextBlock>()) label.HorizontalAlignment = HorizontalAlignment.Left;
         heading.Children.Add(title);

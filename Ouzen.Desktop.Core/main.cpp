@@ -14,6 +14,7 @@ UINT explorerMessage = 0;
 uint64_t wakeUntil = 0;
 bool modal = false;
 int heartbeat = 0;
+int lastTimeAppearancePhase = 0;
 bool trayInstalled = false;
 constexpr UINT_PTR TrayRetryTimer = 87;
 void installTray() {
@@ -23,7 +24,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.7.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.8.0");
     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
     if (trayInstalled)
         KillTimer(host, TrayRetryTimer);
@@ -71,6 +72,7 @@ inline void refresh(bool force) {
     if (force || before.hideIcons != policy.hideIcons)
         shell::appearance(false);
     walls::apply(force);
+    lastTimeAppearancePhase=timeAppearancePhase(state,ctx.minute,safe);
     panels::rebuild(force);
     workspace::syncKeys();
     updateTimers();
@@ -85,14 +87,15 @@ void heartbeatTick() {
         wakeUntil = 0;
     policy = workspace::policyFor();
     if (was.profile != policy.profile || was.pause != policy.pause || was.hideWidgets != policy.hideWidgets ||
-        was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons)
+        was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons ||
+        lastTimeAppearancePhase!=timeAppearancePhase(state,ctx.minute,safe))
         refresh();
     if (measuring())
         metrics.collect(false);
     panels::tick();
     updateTimers();
     int minutes = num(state, "interval", 0, 0, 10080);
-    if (!policy.pause && minutes > 0 && !get(state, "playlist").empty()) {
+    if (!policy.pause && minutes > 0 && !get(state, "playlist").empty() && walls::schedulePicture(ctx.minute).empty()) {
         if (!walls::deadline)
             walls::deadline = ticks() + minutes * 60000ull;
         if (ticks() >= walls::deadline) {
@@ -532,7 +535,9 @@ int run(PWSTR args) {
             organizer::start(false);
         }catch(const std::exception& e){logError(e.what());}
     }
-    if (!safe && flag(state, "changeStartup") && wcsstr(args, L"--startup"))
+    SYSTEMTIME startupClock{};GetLocalTime(&startupClock);
+    if (!safe && flag(state, "changeStartup") && wcsstr(args, L"--startup") &&
+        walls::schedulePicture(startupClock.wHour*60+startupClock.wMinute).empty())
         walls::advance();
     refresh(true);
     updates::init();

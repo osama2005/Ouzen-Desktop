@@ -102,6 +102,50 @@ try
     }
     using(var workspaceDb=new Library(temp))
         Verify(workspaceDb.Load(WorkspaceSnapshots.Kind).Count==2 && workspaceDb.Load(WorkspaceSnapshots.Kind)["العمل"]["settings"]!["profile"]!.GetValue<string>()=="work","named snapshots persist on reopen without overwrite");
+    // Named appearance records contain only typed display settings. The real
+    // local store uses the same SQLite paths as the UI, scoped to fixture data.
+    var rawAppearance=JsonNode.Parse("""
+    {"appearance":"dark","workspacePalette":"theme","workspaceThemeBackground":"#2A2430","workspaceThemeForeground":"#F3F2EF",
+      "accent":"#E9FF53","scale":115,"workspaceGlass":88,"workspaceIconSize":130,"workspaceIconColor":"accent",
+      "workspaceDensity":"wide","workspaceGlow":true,"workspaceButtonShape":"pill","workspaceGradients":false,
+      "widgets":[{"text":"private note"}],"clipboard":"private","quickFocus":true,"timeAppearance":{"enabled":true},"startup":true}
+    """)!.AsObject();
+    var rawBefore=rawAppearance.ToJsonString();
+    var named=AppearancePresetLogic.Capture(rawAppearance)!;
+    var namedValues=AppearancePresetLogic.Read(named)!;
+    Verify(namedValues.Count==13 && !namedValues.ContainsKey("widgets")&&!namedValues.ContainsKey("clipboard")&&
+        !namedValues.ContainsKey("quickFocus")&&!namedValues.ContainsKey("timeAppearance")&&!namedValues.ContainsKey("startup"),
+        "named appearance captures only typed display primitives");
+    Verify(rawBefore==rawAppearance.ToJsonString() && namedValues["workspaceThemeBackground"]!.GetValue<string>()=="#2A2430",
+        "appearance capture is read-only and retains exact custom theme colors");
+    namedValues["accent"]="#111111";
+    Verify(AppearancePresetLogic.Read(named)!["accent"]!.GetValue<string>()=="#E9FF53","preset preview copy cannot mutate stored record");
+    Verify(AppearancePresetLogic.ValidName("  نهاري  ")=="نهاري" && AppearancePresetLogic.ValidName(new string('x',49))==null &&
+        AppearancePresetLogic.ValidName("اسم\u202E") == null && AppearancePresetLogic.ValidName("a\nb")==null,"named appearance bounds and visible name validation");
+    var invalid=(JsonObject)rawAppearance.DeepClone();invalid["workspaceGlass"]="80";
+    Verify(AppearancePresetLogic.Capture(invalid)==null,"appearance rejects incorrect scalar types");
+    invalid=(JsonObject)rawAppearance.DeepClone();invalid["workspaceIconSize"]=999;
+    Verify(AppearancePresetLogic.Capture(invalid)==null,"appearance rejects an unsupported size");
+    invalid=(JsonObject)rawAppearance.DeepClone();invalid.Remove("workspaceThemeBackground");
+    Verify(AppearancePresetLogic.Capture(invalid)==null,"theme preset requires exact color pair");
+    var unknown=(JsonObject)named.DeepClone();unknown["values"]!.AsObject()["widgets"]=new JsonArray();
+    Verify(AppearancePresetLogic.Read(unknown)==null,"malformed record cannot stage widget data");
+    using(var presets=new Library(temp)){
+        Verify(AppearancePresetStore.Create(presets,"نهاري",named),"create named appearance");
+        Verify(AppearancePresetStore.Create(presets,"Desk",named)&&!AppearancePresetStore.Create(presets,"desk",named),"named appearance duplicate case rejected without replacement");
+        Verify(!AppearancePresetStore.Rename(presets,"نهاري","DESK",named),"rename collision rejected");
+        Verify(!AppearancePresetStore.Rename(presets,"نهاري","stale",unknown),"stale rename rejected");
+        Verify(AppearancePresetStore.Rename(presets,"نهاري","ليلي",named),"rename named appearance atomically");
+        Verify(!AppearancePresetStore.Delete(presets,"ليلي",unknown),"stale deletion rejected");
+    }
+    using(var presets=new Library(temp)){
+        var stored=presets.Load(AppearancePresetLogic.Kind);
+        Verify(stored.Count==2&&stored.ContainsKey("ليلي")&&!stored.ContainsKey("نهاري")&&JsonNode.DeepEquals(stored["ليلي"],named),"named appearance persists on database reopen");
+        Verify(AppearancePresetStore.Delete(presets,"ليلي",stored["ليلي"])&&!presets.Load(AppearancePresetLogic.Kind).ContainsKey("ليلي"),"explicit delete of named record");
+        for(int k=0;k<AppearancePresetLogic.MaximumPresets-1;k++)
+            Verify(AppearancePresetStore.Create(presets,"fixture-"+k,named),"bounded appearance insert "+k);
+        Verify(!AppearancePresetStore.Create(presets,"overflow",named),"named appearance hard count bound enforced");
+    }
     var recoveryDir = Path.Combine(temp, "corrupt");
     Directory.CreateDirectory(recoveryDir);
     var badBytes = Encoding.UTF8.GetBytes(new string('x', 4096));

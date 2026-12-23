@@ -20,6 +20,10 @@ internal sealed partial class MainWindow
         internal bool Loading;
         internal int Sort;
         internal bool Descending;
+        internal LocalFileManager.AdvancedFilter Advanced=new(),AppliedAdvanced=new();
+        internal string MinMiB="",MaxMiB="",AppliedMinMiB="",AppliedMaxMiB="";
+        internal int ModifiedPeriod,AppliedModifiedPeriod;
+        internal bool AdvancedOpen;
     }
     sealed class FilePane(string path)
     {
@@ -30,6 +34,7 @@ internal sealed partial class MainWindow
         internal TextBlock? Status;
         internal TextBox? Address, FilterInput;
         internal TextBlock? Count;
+        internal Action? SyncAdvancedControls;
     }
     public sealed record FileRow(string Icon,string Name,string Detail,LocalFileManager.Entry Entry);
     // A fixed-height native ListView keeps its default virtualizing ItemsStackPanel, even
@@ -171,8 +176,20 @@ internal sealed partial class MainWindow
         current.Status=L("Reading folder…","جارٍ قراءة المجلد…");
         RenderFilePane(index);
         string old=current.Path;
+        // Keep the exact immutable advanced request alongside the authoritative
+        // name query. Only the newest successful generation becomes applied.
+        var advanced=current.Advanced;
+        string min=current.MinMiB,max=current.MaxMiB;
+        int period=current.ModifiedPeriod;
+        void RestoreAdvanced()
+        {
+            current.Advanced=current.AppliedAdvanced;
+            current.MinMiB=current.AppliedMinMiB;current.MaxMiB=current.AppliedMaxMiB;
+            current.ModifiedPeriod=current.AppliedModifiedPeriod;
+            if(ReferenceEquals(pane.Current,current))pane.SyncAdvancedControls?.Invoke();
+        }
         try{
-            var result=await LocalFileManager.ListAsync(path,filter,cts.Token);
+            var result=await LocalFileManager.ListAsync(path,filter,cts.Token,advanced);
             if(closed||current.Generation!=generation||!ReferenceEquals(pane.Current,current))return;
             if(kind==FileNav.New&&!string.Equals(old,result.Path,StringComparison.OrdinalIgnoreCase)){
                 if(current.Back.Count>=32)current.Back.Clear();
@@ -183,17 +200,19 @@ internal sealed partial class MainWindow
                 current.Forward.Pop();current.Back.Push(old);
             }
             current.Path=result.Path;current.AppliedQuery=filter;current.Listing=result;
+            current.AppliedAdvanced=advanced;current.AppliedMinMiB=min;current.AppliedMaxMiB=max;
+            current.AppliedModifiedPeriod=period;
             current.Selection=result.Entries.FirstOrDefault(x=>x.Path==current.Selection?.Path);
             current.Status=(result.Limited?L("Limited view; filter within the first 30,000 names, or use Windows Explorer for larger folders.","النتائج محدودة؛ التصفية لأول 30,000 اسم فقط، استخدم مستكشف ويندوز للمجلدات الأكبر."):
                 L("Folder loaded.","تم تحميل المجلد.")) +(result.Skipped>0?L($" {result.Skipped} inaccessible items skipped.",$" تم تجاوز {result.Skipped} عنصرًا لا يمكن الوصول إليه."):"");
         }catch(OperationCanceledException){
             if(current.Generation==generation){
-                current.Query=current.AppliedQuery;current.Status=L("Reading cancelled.","أُلغيت القراءة.");
+                current.Query=current.AppliedQuery;RestoreAdvanced();current.Status=L("Reading cancelled.","أُلغيت القراءة.");
                 if(ReferenceEquals(pane.Current,current))SyncFileQuery(index);
             }
         }catch(Exception error){
             if(current.Generation==generation){
-                current.Query=current.AppliedQuery;current.Status=L("Folder unavailable: ","المجلد غير متاح: ")+error.Message;
+                current.Query=current.AppliedQuery;RestoreAdvanced();current.Status=L("Folder unavailable: ","المجلد غير متاح: ")+error.Message;
                 if(ReferenceEquals(pane.Current,current))SyncFileQuery(index);
             }
         }finally{
@@ -495,6 +514,7 @@ internal sealed partial class MainWindow
         filterGrid.Children.Add(filter);
         var apply=FileButton(L("Filter","تصفية"),()=>ApplyFileFilter(index,filter.Text));Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(apply,"Ouzen.Files.Filter"+(index+1));Grid.SetColumn(apply,1);filterGrid.Children.Add(apply);
         content.Children.Add(filterGrid);
+        content.Children.Add(BuildAdvancedFileFilter(index,current,filter));
         var sort=new ComboBox{ItemsSource=Ar?new[]{"الاسم","تاريخ التعديل","الحجم"}:new[]{"Name","Modified","Size"},SelectedIndex=current.Sort,MinWidth=136};
         sort.SelectionChanged+=(_,_)=>{if(sort.SelectedIndex>=0){current.Sort=sort.SelectedIndex;RenderFilePane(index);}};
         var order=FileButton(current.Descending?L("Descending","تنازلي"):L("Ascending","تصاعدي"),()=>{

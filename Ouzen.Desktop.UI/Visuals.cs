@@ -9,13 +9,13 @@ internal sealed partial class MainWindow
         fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(last) });
         return fill;
     }
-    LinearGradientBrush RailSelection(bool rtl)
+    Brush RailSelection(bool rtl)
     {
-        var fill=new LinearGradientBrush { StartPoint=new(rtl?1:0,.5),EndPoint=new(rtl?0:1,.5) };
-        string ink=RailHighlight;
-        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(Tint(RailBase,ink,.22)) });
-        fill.GradientStops.Add(new GradientStop { Offset=.62,Color=Colour(Tint(RailBase,ink,.11)) });
-        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(RailBase) });
+        if(!WorkspaceGradients)return Brush(RailHighlight);
+        var fill=new LinearGradientBrush{StartPoint=new(rtl?1:0,.35),EndPoint=new(rtl?0:1,.65)};
+        // Solid reference-like acid fill with a quiet tonal edge only.
+        fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(RailHighlight)});
+        fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(Tint(RailHighlight,"#FFFFFF",.09))});
         return fill;
     }
     void DrawWorkspaceIdentity()
@@ -35,32 +35,13 @@ internal sealed partial class MainWindow
             "about" => ("\uE946", L("About", "حول البرنامج"), L("Version and credits", "الإصدار والحقوق")),
             _ => ("\uE80F", L("Home", "الرئيسية"), L("Desktop overview", "نظرة على سطح المكتب"))
         };
-        var strip = Row(9);
-        strip.FlowDirection = Reading;
-        var badge = new Border
-        {
-            Width = 31, Height = 31, CornerRadius = new CornerRadius(16),
-            Background = Brush(WorkspacePrimaryFill), Child = Symbol(glyph, 16, OnFill(WorkspacePrimaryFill)),
-            IsHitTestVisible = false
-        };
-        strip.Children.Add(badge);
-        strip.Children.Add(Txt(name, 16, true));
-        if (WidthAvailable >= 660 && root.ActualHeight >= 740 && (vm.Page is not ("walls" or "themes") || root.ActualWidth >= 1440))
-        {
-            strip.Children.Add(Txt("·", 13, true, muted));
-            strip.Children.Add(Txt(label, 13, false, muted));
-        }
-        var hero=Stack(7);
-        var previous=heading.Children.ToArray();
-        heading.Children.Clear();
-        hero.Children.Add(strip);
-        foreach(var element in previous)hero.Children.Add(element);
-        if(previous.Length==0)hero.Children.Add(Txt(name,22,true,fg,true));
-        heading.Children.Add(new Border
-        {
-            Child=hero, Padding=root.ActualWidth<1050?new Thickness(13,8,13,9):new Thickness(20,13,20,15),
-            Background=Brush(surface),BorderBrush=Brush(border),BorderThickness=new(1),CornerRadius=new(24)
-        });
+        // Reference uses a single typographic heading and quiet divider,
+        // not two titles in a large secondary hero card.
+        if(heading.Children.Count==0)
+            heading.Children.Add(Txt(name,23,true,fg,true));
+        heading.Children.Add(new Border{Height=1,Margin=new Thickness(0,0,0,2),
+            Background=Brush(border),IsHitTestVisible=false});
+        heading.Spacing=4;
     }
 
     static Grid SplitViewColumns(FrameworkElement left, FrameworkElement right, double fraction=.64, double gap=16)
@@ -79,8 +60,8 @@ internal sealed partial class MainWindow
         b.VerticalAlignment=VerticalAlignment.Stretch;
         b.VerticalContentAlignment=VerticalAlignment.Stretch;
         b.Padding=new Thickness(pad);
-        b.CornerRadius=new(21);
-        b.Background=Brush(chosen ? elevated : surface);
+        b.CornerRadius=new(WorkspaceTileRadius);
+        b.Background=chosen?Brush(elevated):WorkspaceSurfaceBrush();
         b.BorderBrush=Brush(chosen ? WorkspaceAccent : border);
         b.BorderThickness=new Thickness(chosen?2:1);
         b.Content=content;
@@ -90,7 +71,7 @@ internal sealed partial class MainWindow
     FontIcon Symbol(string icon,double size=23,string? color=null)
     {
         var glyph=Glyph(icon,size);
-        glyph.Foreground=Brush(color??fg);
+        glyph.Foreground=Brush(color??IconInk(surface,fg));
         glyph.VerticalAlignment=VerticalAlignment.Center;
         glyph.HorizontalAlignment=HorizontalAlignment.Center;
         return glyph;
@@ -115,7 +96,8 @@ internal sealed partial class MainWindow
             if(prominent)
             {
                 button.MinHeight=45;
-                button.Padding=new Thickness(15,5,15,6);
+                button.Padding=WorkspaceDensity=="compact"?new Thickness(11,4,11,4):new Thickness(16,6,16,7);
+                button.CornerRadius=new(WorkspaceButtonRadius);
                 button.FontSize=19*zoom;
                 button.BorderThickness=new Thickness(active==i?2:1);
                 button.BorderBrush=Brush(active==i?WorkspaceAccent:border);

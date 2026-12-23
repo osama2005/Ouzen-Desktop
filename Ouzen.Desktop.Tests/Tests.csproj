@@ -6,8 +6,9 @@
   <Nullable>enable</Nullable>
  </PropertyGroup>
  <ItemGroup>
-  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs"/>
+  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs;WindowLayoutFixtures/**/*.cs;QuickToolsFixtures/**/*.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/Packages.cs"/>
+  <Compile Include="../Ouzen.Desktop.Themes/AppearancePresetLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/Backup.cs"/>
   <Compile Include="../Ouzen.Desktop.UI/LoginStartup.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/WorkspaceSnapshots.cs"/>

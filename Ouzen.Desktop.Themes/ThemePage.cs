@@ -77,6 +77,7 @@ internal sealed partial class MainWindow
         chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? BuiltInThemePreset(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
         var t = chosenTheme;
         heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(BuiltInThemePreset(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = BuiltInThemePreset(0); await ApplyTheme(chosenTheme, true, false, true, true, false, false); })));
+        heading.Children.Add(Btn(L("Create colors from wallpaper","إنشاء ألوان من الخلفية"),ThemeFromWallpaper,false,"\uE790"));
         string[] filters=Ar?["الكل","مدمجة","محفوظة","داكنة","فاتحة"]:["All","Built-in","Saved","Dark","Light"];
         heading.Children.Add(FilterBar(filters,themeFilter,i=>{themeFilter=i;Draw();}));
         var p = Inspect(t.S("name"));
@@ -117,11 +118,23 @@ internal sealed partial class MainWindow
             bool custom=saved.ContainsKey(name);
             if(!name.Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)||
                 themeFilter==1&&custom||themeFilter==2&&!custom||themeFilter==3&&item.S("appearance")!="dark"||themeFilter==4&&item.S("appearance")!="light")continue;
-            var tile=new Grid {Height=Math.Clamp(WidthAvailable*.22,133,198),Background=Brush(item.S("bg")),CornerRadius=new(9)};
+            var tile=new Grid {Height=Math.Clamp(WidthAvailable*(WorkspaceDensity=="compact"?.18:.22),126,198),Background=Brush(item.S("bg")),CornerRadius=new(12)};
             var path=item.S("file");
             if(Wall.Kind(path)=="video")path=vm.Walls.FirstOrDefault(w=>w.Path==path)?.Cover??"";
             if(File.Exists(path))tile.Children.Add(Picture(path,tile.Height));
             else {
+                var baseColor=item.S("bg");
+                var visualAccent=item.S("accent");
+                if(WorkspaceGradients && ValidColor(baseColor)&&ValidColor(visualAccent))
+                {
+                    // A calm native gradient preview, not a screenshot or
+                    // an implied wallpaper asset.
+                    tile.Background=WorkspaceVeil(Tint(baseColor,visualAccent,.20),baseColor);
+                    var band=new Border{Height=38,Margin=new Thickness(0,0,0,36),
+                        Background=WorkspaceVeil(Tint(baseColor,visualAccent,.14),Tint(baseColor,visualAccent,.52)),
+                        CornerRadius=new(2,2,8,8),VerticalAlignment=VerticalAlignment.Bottom,IsHitTestVisible=false};
+                    tile.Children.Add(band);
+                }
                 var demo=Stack(7);demo.Margin=new Thickness(18,15,18,52);
                 var line=Row(6);
                 foreach(string swatch in new[]{item.S("accent"),item.S("fg"),"#9EA6B8"})
@@ -133,8 +146,9 @@ internal sealed partial class MainWindow
             }
             bool selected=name==t.S("name");
             if(selected)tile.Children.Add(CheckMark());
-            var row=Pair(Txt(name,15,true,"#FFFFFF"),new Border{Background=Brush(item.S("accent")),Width=14,Height=14,CornerRadius=new(8)});
-            tile.Children.Add(new Border {Child=row,Background=Brush("#09101D",207),Padding=new Thickness(12,9,12,10),VerticalAlignment=VerticalAlignment.Bottom});
+            var row=Pair(Txt(name,15,true,fg),new Border{Background=Brush(item.S("accent")),Width=14,Height=14,CornerRadius=new(8)});
+            row.FlowDirection=Reading;
+            tile.Children.Add(new Border {Child=row,Background=WorkspaceSurfaceBrush(),Padding=new Thickness(12,9,12,10),CornerRadius=new(0,0,12,12),VerticalAlignment=VerticalAlignment.Bottom});
             cards.Add(Tile(name,tile,()=>{chosenTheme=item;Draw();},selected,0));
         }
         if(cards.Count==0)items.Children.Add(Hint(L("No matching themes.","لا توجد ثيمات مطابقة.")));

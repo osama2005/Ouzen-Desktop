@@ -29,7 +29,7 @@ internal static class QuickSearchLogic
         Page("groups","Desktop Organization","تنظيم سطح المكتب","fences grouping organizer pecofence مجموعات ترتيب سطح المكتب"),
         Page("themes","Themes","الثيمات","theme styles سمات قوالب"),
         Page("personal","Personalization","التخصيص","personalization icons cursor رموز مؤشر"),
-        Page("profiles","Smart Profiles","الأوضاع الذكية","profiles gaming battery focus وضع ألعاب طاقة تركيز"),
+        Page("profiles","Smart Profiles","الأوضاع الذكية","profiles gaming battery focus schedule day night wallpaper time وضع ألعاب طاقة تركيز جدول جدولة وقت خلفية نهار ليل"),
         Page("monitor","System Monitor","مراقبة النظام","cpu ram gpu network battery usage performance أداء موارد"),
         Page("settings","Settings","الإعدادات","settings preferences ضبط خيارات"),
         Page("about","About","حول البرنامج","version about details إصدار"),
@@ -41,6 +41,7 @@ internal static class QuickSearchLogic
         Settings("storage","Storage and backup","التخزين والنسخ الاحتياطي","export import restore cache files database storage استيراد تصدير نسخ احتياطي ذاكرة تخزين"),
         Settings("updates","Updates","التحديثات","github new version update installer download ترقية إصدار تحديث تنزيل"),
         Settings("advanced","Advanced and diagnostics","متقدمة وتشخيص","advanced safe mode reset restore reload logs exit وضع آمن إعادة ضبط استعادة تشخيص خروج سجل"),
+        Settings("shortcuts","Keyboard shortcuts","اختصارات لوحة المفاتيح","shortcuts hotkeys keyboard key combinations اختصار اختصارات مفاتيح كيبورد"),
         Personal("desktop","Desktop icons","أيقونات سطح المكتب","icons size desktop arrange حجم أيقونات ترتيب"),
         Personal("cursor","Cursor","المؤشر","mouse pointer cursor فأرة ماوس مؤشر"),
         Personal("windows","Windows appearance","مظهر ويندوز","windows appearance theme colors نظام ألوان مظهر")

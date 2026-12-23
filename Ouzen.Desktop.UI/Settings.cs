@@ -20,14 +20,15 @@ internal sealed partial class MainWindow
     }
     void Settings()
     {
-        string[] ids = ["general", "appearance", "performance", "displays", "storage", "updates", "advanced"];
-        string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced"];
+        string[] ids = ["general", "appearance", "performance", "displays", "storage", "updates", "advanced", "shortcuts"];
+        string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة", "الاختصارات"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced", "Shortcuts"];
         if (!ids.Contains(tab))
             tab = "general";
-        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9"]);
+        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9","\uE765"]);
         Obj draft = tab=="appearance" ? appearanceDraft??CopyAppearance(S) : S.Copy();
         bool startupTouched = false;
         var p = Section(names[Array.IndexOf(ids, tab)]);
+        if (tab == "shortcuts")ShortcutSettings(p);
         if (tab == "general")
         {
             InlineChoice(p,L("Language","اللغة"),["العربية","English"],Ar?0:1,i=>draft["lang"]=i==0?"ar":"en");
@@ -147,7 +148,7 @@ internal sealed partial class MainWindow
             var compactToggle=Toggle(p,L("Compact sidebar","قائمة جانبية مطوية"),draft.B("compact"),
                 compact=>{if(rendering)return;SetSidebarPreference(draft,compact);QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(compactToggle,"Ouzen.Appearance.Compact");
-            var motionToggle=Toggle(p,L("Reduce page motion","تقليل حركة التنقّل"),draft.B("reduceMotion"),
+            var motionToggle=Toggle(p,L("Reduce page and widget motion","تقليل حركة الصفحات والويدجت"),draft.B("reduceMotion"),
                 value=>{if(rendering)return;draft["reduceMotion"]=value;QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(motionToggle,"Ouzen.Appearance.ReduceMotion");
             var dockMotion=Toggle(p,L("Reduce dock motion (applies after saving)","تقليل حركة الشريط (بعد الاعتماد)"),draft.B("reduce"),
@@ -229,7 +230,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.7.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+            p.Children.Add(Hint("1.8.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -328,7 +329,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.7.0");
+        var p = Section("Ouzen Desktop   1.8.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

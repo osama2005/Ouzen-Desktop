@@ -134,10 +134,35 @@ inline void restore() {
     else
         logError("Restore incomplete. Original wallpaper backup retained.");
 }
+// A scheduled still image is a temporary policy override, never a saved
+// wallpaper assignment. Recheck each path component from a fixed local drive
+// and reject offline/reparse targets before any wallpaper API is called.
+inline string schedulePicture(int minute) {
+    auto candidate=timeAppearanceWallpaper(state,minute,safe);
+    if(candidate.empty())return {};
+    try{
+        fs::path target(ws(candidate));
+        if(!target.is_absolute()||target.lexically_normal()!=target||
+           GetDriveTypeW(target.root_path().c_str())!=DRIVE_FIXED)return {};
+        fs::path current=target.root_path();
+        for(const auto &part:target.relative_path()){
+            if(part==L"."||part==L"..")return {};
+            current/=part;
+            DWORD attr=GetFileAttributesW(current.c_str());
+            if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE)))return {};
+            if(current!=target&&!(attr&FILE_ATTRIBUTE_DIRECTORY))return {};
+            if(current==target&&(attr&FILE_ATTRIBUTE_DIRECTORY))return {};
+        }
+        return candidate;
+    }catch(...){return {};}
+}
 inline void apply(bool force) {
     J config = get(state, "walls");
     if (!config.is_object())
         config = J::object();
+    if(auto scheduled=schedulePicture(ctx.minute);!scheduled.empty())
+        config=J{{"*", {{"path",scheduled}}}};
+    // Existing profile-bound wallpaper keeps precedence over the clock.
     for (auto &p : get(state, "custom"))
         if (str(p, "name") == policy.profile && media(str(p, "wall")))
             config = J{{"*", {{"path", str(p, "wall")}}}};

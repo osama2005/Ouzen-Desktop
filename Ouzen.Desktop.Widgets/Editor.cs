@@ -255,6 +255,9 @@ internal sealed partial class MainWindow
             Num(placement,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
             Bool(placement,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
             Bool(appearance,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
+            if(type is "media" or "actions" or "agenda" or "pomodoro" or "stopwatch" or "focus" or "glassfocus" or "zenplayer")
+                Choice(appearance,L("Widget button shape","شكل أزرار الويدجت"),o,"controlStyle",["original","round","soft","outline"],Ar?["أصلي","دائري","ناعم","إطار"]:["Original","Rounded","Soft","Outline"],"original");
+            Choice(advanced,L("Desktop menu layout","ترتيب قائمة الزر الأيمن"),o,"menuStyle",["full","compact","grouped"],Ar?["كاملة","مختصرة","مقسمة"]:["Full","Compact","Grouped"],"full");
             placement.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
             if(LiveDesign(type)){
                 content.Children.Add(Hint(Gesture(type)));

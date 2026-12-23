@@ -182,6 +182,7 @@ internal sealed partial class MainWindow
     }
     void Monitor()
     {
+        LocalSystemOverview();
         var cards=new List<UIElement>();
         foreach(var (key,name,icon,info) in new[]{
             ("cpu",L("Processor","المعالج"),"\uE950","frequency"),("ram",L("Memory","الذاكرة"),"\uE964","ramShort"),
@@ -309,6 +310,7 @@ internal sealed partial class MainWindow
         }
         if(WidthAvailable>=780)items.Children.Add(SplitViewColumns(left,right,.65));
         else {items.Children.Add(left);items.Children.Add(right);}
+        LocalSystemOverview();
         items.Children.Add(Txt(L("Quick actions","إجراءات سريعة"),17,true));
         var tools=new List<UIElement>();
         void Add(string icon,string name,Action clicked,bool current=false)

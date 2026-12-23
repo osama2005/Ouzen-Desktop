@@ -3,6 +3,8 @@
 #include "Envelope.hpp"
 #include "Arrangement.hpp"
 #include "WidgetAppearance.hpp"
+#include "NativeMotion.hpp"
+#include "GridMotion.hpp"
 #include "QuickEdit.hpp"
 #include "AlignmentGuides.hpp"
 #include "WidgetDiagnostics.hpp"
@@ -220,6 +222,29 @@ inline bool readWidgetSystemDark() {
 }
 inline bool widgetSystemDark = readWidgetSystemDark();
 #include "Output.hpp"
+inline bool motionAllowed(bool dockMotion=false){
+    BOOL enabled=TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
+    return native_motion::allowed(reduced()||(dockMotion&&flag(state,"reduce")),policy.low,ctx.battery,ctx.full,ctx.locked,ctx.game,num(stats,"cpu",0)>=85,enabled!=FALSE);
+}
+struct DockOrderSeed {vector<wstring> favorites;int x,y,w,h,unit,page;bool vertical;};
+inline widget_grid::Area gridArea(RECT r){return {int(r.left),int(r.top),int(r.right),int(r.bottom)};}
+inline bool sameGridDisplay(const Display& a,const Display& b){
+    return !a.id.empty()&&a.id==b.id&&a.dpi==b.dpi&&grid_motion::equal(gridArea(a.bounds),gridArea(b.bounds))&&
+        grid_motion::equal(gridArea(a.work),gridArea(b.work));
+}
+inline bool gridInputIdle(){
+    GUITHREADINFO info{sizeof(info)};
+    return !GetCapture()&&GetGUIThreadInfo(0,&info)&&!info.hwndCapture&&
+        !(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_MBUTTON)&0x8000);
+}
+inline bool gridMotionAllowed(){
+    BOOL enabled=FALSE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0)&&enabled&&motionAllowed()&&
+        !policy.hideWidgets&&policy.base!="minimal"&&!organizer::active();
+}
+struct GridSeed {string id,type;J item;Display display;widget_grid::Area rect;};
+struct GridObstacle {string kind,id;widget_grid::Area rect;};
 inline bool restoreReplacement() {
     startPanel::dismiss();
     taskbar::restore();
@@ -250,6 +275,70 @@ struct Panel {
     std::unique_ptr<Canvas> canvas;
     std::optional<widget_grid::Point> gridPosition;
     uint64_t gridFadeAt = 0;
+    Display gridDisplay{};
+    std::optional<grid_motion::Slide> gridSlide;
+    widget_grid::Area layoutArea()const{return {x,y,x+w,y+h};}
+    bool gridMove(int left,int top){
+        return window&&SetWindowPos(window,nullptr,left,top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    }
+    void settleGridSlide(){
+        if(!gridSlide)return;
+        gridSlide.reset();
+        if(!gridMove(x,y))place(); // bounded normal placement fallback; no persistence
+    }
+    void stepGridSlide(uint64_t now){
+        if(!gridSlide)return;
+        POINT cursor{};
+        if(hidden||drag||!window||!IsWindowVisible(window)||!gridMotionAllowed()||!gridInputIdle()||!GetCursorPos(&cursor)||
+           !sameGridDisplay(gridDisplay,screen(str(item,"screen")))||
+           grid_motion::contains(gridSlide->path(),{int(cursor.x),int(cursor.y)})||gridSlide->ended(now)){
+            settleGridSlide();return;
+        }
+        const auto at=gridSlide->at(now);
+        if(!gridMove(at.x,at.y))settleGridSlide();
+    }
+    native_motion::Hover dockHover;
+    native_motion::Tween counterMotion;
+    vector<int> dockReorder;
+    uint64_t reorderAt=0,lastResizePaint=0;
+    bool resizeDirty=false;
+    vector<wstring> favoritePaths()const{
+        vector<wstring> paths;for(const auto& entry:get(item,"items"))if(entry.is_string())paths.push_back(ws(entry.get<string>()));return paths;
+    }
+    DockOrderSeed orderSeed()const{return {favoritePaths(),x,y,w,h,unit,page,vertical};}
+    void startReorder(const DockOrderSeed* before){
+        if(!before||!dock||replaces||!motionAllowed(true)||before->page||page||before->x!=x||before->y!=y||
+           before->w!=w||before->h!=h||before->unit!=unit||before->vertical!=vertical)return;
+        auto offsets=native_motion::reorderOffsets(before->favorites,favoritePaths());
+        if(offsets.empty()||offsets.size()>size_t(slots))return;
+        dockReorder=std::move(offsets);reorderAt=ticks();
+    }
+    float reorderOffset(int i)const{
+        if(!reorderAt||i<0||size_t(i)>=dockReorder.size())return 0.f;
+        return dockReorder[i]*unit*(1.f-native_motion::eased(ticks()-reorderAt,180));
+    }
+    void hoverTo(int next){
+        if(hover==next)return;hover=next;
+        if(dock)dockHover.set(links.size(),next,ticks(),motionAllowed(true)&&flag(item,"zoom",true));
+        paint();if(dock)pace();
+    }
+    void resizePaint(){
+        auto now=ticks();
+        const auto interval=native_motion::frameInterval(policy.frameLimit,num(stats,"cpu",0)>=85);
+        if(!motionAllowed(dock)||!lastResizePaint||now-lastResizePaint>=interval){resizeDirty=false;lastResizePaint=now;paint();}
+        else{resizeDirty=true;pace();}
+    }
+    bool nativeMotionPending()const{return dockHover.pending()||reorderAt||resizeDirty||counterMotion.pending||gridSlide.has_value();}
+    void frameNativeMotion(uint64_t now){
+        bool repaint=dockHover.pending()||reorderAt||resizeDirty||counterMotion.pending;
+        stepGridSlide(now);
+        const bool allowed=motionAllowed(dock);
+        if(!allowed)dockHover.clear();else dockHover.settle(now,true);
+        counterMotion.settle(now,allowed);
+        if(reorderAt&&(!allowed||now-reorderAt>=180)){reorderAt=0;dockReorder.clear();}
+        if(resizeDirty){resizeDirty=false;lastResizePaint=now;}
+        if(repaint)paint();
+    }
     bool autoArrange() const { return !dock && !group && index >= 0 && flag(item, "autoGrid"); }
     bool widgetDark(bool fallback) const {
         if (dock || group) return flag(item,"night",fallback);
@@ -280,6 +369,15 @@ struct Panel {
     }
     int px(int n) const {
         return int(std::round(n * scale));
+    }
+    void actionPlate(Canvas& c,float x,float y,float width,float height,float originalRadius,int tone,float alpha){
+        const auto style=str(item,"controlStyle","original");
+        float radius=style=="round"?std::min(width,height)*.5f:style=="soft"?std::min(width,height)*.21f:originalRadius;
+        auto shape=D2D1::RoundedRect(D2D1::RectF(x,y,x+width,y+height),radius,radius);
+        if(c.rt){
+            if(style=="outline")c.rt->DrawRoundedRectangle(shape,c.color(tone,std::max(.55f,alpha)),std::max(scale,1.f));
+            else c.rt->FillRoundedRectangle(shape,c.color(tone,alpha));
+        }
     }
     #include "Cards.inl"
     #include "LiveFaces.inl"
@@ -375,7 +473,7 @@ struct Panel {
         if (style == "classic")
             radius = 2;
         if(type=="analog"||type=="compass")radius=.5f*std::min(w,h);
-        if (!dock && !group && flag(item,"island")) radius=widget_appearance::corner(radius,w,h,true);
+        if ((!dock&&!group&&flag(item,"island"))||(dock&&!replaces&&flag(item,"capsule"))) radius=widget_appearance::corner(radius,w,h,true);
         int pad = std::min(w/6,px(num(item, "pad", 12, 0, 50)));
         bool outline = flag(item, "border") || style == "outline" || style == "glass",
              shadow = flag(item, "shadow", false);
@@ -410,15 +508,23 @@ struct Panel {
                 auto &link = *links[i + page];
                 bool hot = hover == i + page;
                 if (dock) {
-                    int start = (replaces?lead:px(8)) + i * unit;
-                    int sz =
-                        icon +
-                        (hot && flag(item, "zoom", true) && !flag(state, "reduce") && !policy.low ? px(7) : 0);
+                    int start=(replaces?lead:px(8))+i*unit+int(std::round(reorderOffset(i+page)));
+                    const int room=vertical?w-px(4):h-(flag(item,"labels")?px(18):0)-px(4);
+                    const int extra=std::max(0,std::min({px(8),unit-icon-2,room-icon}));
+                    int sz=icon+int(std::round(extra*dockHover.value(size_t(i+page),ticks())));
                     int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
                         up = vertical ? start + (unit - sz) / 2 : replaces
                             ? std::max(0,(h-(flag(item,"labels")?px(15):0)-sz)/2)
                             : px(10) + (icon - sz) / 2;
                     c.icon(link.icon, left, up, sz);
+                    if(link.windows.size()>1&&c.rt){
+                        float r=std::max(4.f,std::min(float(px(9)),float(icon)*.23f));
+                        float cx=left+sz-r*.6f,cy=up+r*.6f;
+                        c.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx,cy),r,r),c.color(accent));
+                        int contrast=((accent>>16&255)*3+(accent>>8&255)*6+(accent&255))>1450?0x151719:0xffffff;
+                        auto count=link.windows.size()>9?wstring(L"9+"):to_wstring(link.windows.size());
+                        c.label(count,cx-r,cy-r,r*2,r*2,std::max(7.f,r/scale),contrast,L"Segoe UI");
+                    }
                     if (flag(item, "labels") && !vertical)
                         c.label(link.label, start, replaces?h-px(15):up+sz, unit, replaces?px(12):px(18), replaces?9:10, fg);
                     if (link.running && flag(item, "indicator", true)) {
@@ -512,7 +618,7 @@ struct Panel {
         replacementPaintOk=c.present(window,replaces?255:widgetOpacity());
     }
     vector<windowsPins::Pin> importedPins;
-    void create() {
+    void create(const DockOrderSeed* oldOrder=nullptr) {
         if(replaces && flag(item,"importWindowsPins",true)) importedPins=windowsPins::read();
         if (group || dock)
             populate(links, item, dock, replaces, &importedPins);
@@ -526,6 +632,7 @@ struct Panel {
         if (group || dock)
             DragAcceptFiles(window, TRUE);
         place();
+        startReorder(oldOrder);
         if (autoArrange()) { hidden = true; return; }
         paint();
         ShowWindow(window, SW_SHOWNOACTIVATE);
@@ -564,6 +671,7 @@ struct Panel {
             if (replaces || flag(item, "running") || flag(item, "indicator", true)) {
                 SYSTEMTIME tm{};GetLocalTime(&tm);
                 if (populate(links, item, true, replaces, &importedPins) || (replaces && previousText!=two(tm.wMinute))) {
+                    dockHover.clear();hover=-1;reorderAt=0;dockReorder.clear();
                     place();
                     paint();
                 }
@@ -604,14 +712,18 @@ struct Panel {
             ReleaseCapture();
         drag = false;
         auto hitIndex = hit(a, b);
+        if(reorderAt){reorderAt=0;dockReorder.clear();paint();return;}
         HMENU menu = CreatePopupMenu();
+        if(!menu)return;
+        int favorite=hitIndex>=0?links[hitIndex]->favoriteIndex:-1;
         if (hitIndex >= 0) {
-            AppendMenuW(menu, MF_STRING, 1, tr(L"Open", L"فتح"));
-            int count = (int)get(item, "items").size();
-            if (hitIndex < count) {
-                if (hitIndex > 0)
+            AppendMenuW(menu,MF_STRING,1,dock&&links[hitIndex]->windows.size()>1?tr(L"Choose running window…",L"اختيار نافذة مفتوحة…"):tr(L"Open",L"فتح"));
+            int count=(int)get(item,"items").size();
+            if(dock&&links[hitIndex]->pinnable())AppendMenuW(menu,MF_STRING,12,tr(L"Pin to Ouzen favorites",L"تثبيت في مفضلة أوزن"));
+            if(favorite>=0&&favorite<count){
+                if(favorite>0)
                     AppendMenuW(menu, MF_STRING, 2, tr(L"Move earlier", L"نقل للخلف"));
-                if (hitIndex + 1 < count)
+                if (favorite + 1 < count)
                     AppendMenuW(menu, MF_STRING, 3, tr(L"Move later", L"نقل للأمام"));
                 AppendMenuW(menu, MF_STRING, 4, tr(L"Unpin shortcut", L"إزالة الاختصار"));
             }
@@ -622,26 +734,42 @@ struct Panel {
             AppendMenuW(menu, MF_STRING, 6, tr(L"Reset timer", L"تصفير المؤقت"));
         if(!dock&&!group&&index>=0){
             AppendMenuW(menu,MF_STRING,10,tr(L"Customize this widget…",L"تخصيص هذا الويدجت…"));
-            AppendMenuW(menu,MF_STRING,11,tr(L"Compare widget render costs (10 s)",L"مقارنة تكلفة رسم الويدجت (١٠ ثوانٍ)"));
+            if(str(item,"menuStyle","full")!="compact")AppendMenuW(menu,MF_STRING,11,tr(L"Compare widget render costs (10 s)",L"مقارنة تكلفة رسم الويدجت (١٠ ثوانٍ)"));
+            if(str(item,"menuStyle")=="grouped")AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
             AppendMenuW(menu,MF_STRING,9,tr(L"Light / dark card",L"تبديل البطاقة بين الفاتح والداكن"));
         }
         if (index >= 0 && !dock)
             AppendMenuW(menu, MF_STRING | (flag(item, "locked") ? MF_CHECKED : 0), 7,
                         tr(L"Lock position", L"تثبيت الموقع"));
-        AppendMenuW(menu, MF_STRING, 8, tr(L"Edit in Ouzen", L"تحرير في Ouzen"));
+        if(dock||group||index<0||str(item,"menuStyle","full")!="compact")AppendMenuW(menu, MF_STRING, 8, tr(L"Edit in Ouzen", L"تحرير في Ouzen"));
         POINT p;
         GetCursorPos(&p);
         SetForegroundWindow(host);
         int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | (ar ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, host, nullptr);
         DestroyMenu(menu);
-        if (cmd == 1 && hitIndex >= 0)
-            links[hitIndex]->open();
-        if (cmd >= 2 && cmd <= 4 && hitIndex >= 0) {
-            auto &arr = item["items"];
-            if (cmd == 4)
-                arr.erase(arr.begin() + hitIndex);
-            else
-                std::swap(arr[hitIndex], arr[hitIndex + (cmd == 2 ? -1 : 1)]);
+        if(cmd==1&&hitIndex>=0)links[hitIndex]->open(dock);
+        if(((cmd>=2&&cmd<=4)||cmd==12)&&hitIndex>=0){
+            // Apply only the shortcut list and only if its observed ordering
+            // still matches the engine state. Never write Windows pins.
+            auto current=source();
+            if(!current||get(*current,"items")!=get(item,"items")){requestRefresh();return;}
+            const J old=*current;
+            auto arr=get(*current,"items");
+            if(cmd==12&&dock&&links[hitIndex]->pinnable()){
+                auto file=utf(links[hitIndex]->file);
+                if(std::find(arr.begin(),arr.end(),J(file))==arr.end())arr.push_back(file);
+            }else if(cmd>=2&&cmd<=4&&favorite>=0&&favorite<(int)arr.size()){
+                if(cmd==4)arr.erase(arr.begin()+favorite);
+                else{
+                    int target=favorite+(cmd==2?-1:1);
+                    if(target<0||target>=(int)arr.size())return;
+                    std::swap(arr[favorite],arr[target]);
+                }
+            }else return;
+            (*current)["items"]=arr;
+            try{saveState();}catch(...){*current=old;throw;}
+            applied=J();requestRefresh();
+            return;
         }
         if (cmd == 5)
             item["collapsed"] = !folded;
@@ -666,7 +794,7 @@ struct Panel {
         }
         if (cmd == 8)
             launchUI(dock ? L"--full dock" : group ? L"--full groups" : L"--full widgets");
-        if ((cmd >= 2 && cmd <= 5) || cmd == 7) {
+        if (cmd == 5 || cmd == 7) {
             persist();
             requestRefresh();
         }
@@ -677,7 +805,17 @@ struct Panel {
         GetCursorPos(&p);
         if (msg == WM_MOUSEACTIVATE)
             return MA_NOACTIVATE;
+        // A pointer which reaches a transient card settles it immediately.
+        // Do not interpret an event expressed in the old moving coordinates
+        // as a click/drag at the final location.
+        if(gridSlide&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP||
+                       msg==WM_RBUTTONDOWN||msg==WM_RBUTTONUP||msg==WM_MOUSEWHEEL||msg==WM_MBUTTONDOWN)){
+            settleGridSlide();return 0;
+        }
+        if(gridSlide&&(msg==WM_DPICHANGED||msg==WM_DISPLAYCHANGE||msg==WM_CANCELMODE))settleGridSlide();
         if (msg == WM_LBUTTONDOWN) {
+            if(dock&&reorderAt){reorderAt=0;dockReorder.clear();paint();return 0;}
+            lastResizePaint=0;resizeDirty=false;
             origin = p;
             drag = true;
             moved = false;
@@ -712,9 +850,9 @@ struct Panel {
                 int grid = flag(item, "snap", true) ? px(8) : 1;
                 if (resize) {
                     guides::hide(window);
-                    w = std::clamp(snap(box.right + dx, grid), px(96), std::min(4096, px(1600)));
-                    h = std::clamp(snap(box.bottom + dy, grid), px(56), std::min(4096, px(1600)));
-                    paint();
+                    int nextW=std::clamp(snap(box.right+dx,grid),px(96),std::min(4096,px(1600)));
+                    int nextH=std::clamp(snap(box.bottom+dy,grid),px(56),std::min(4096,px(1600)));
+                    if(nextW!=w||nextH!=h){w=nextW;h=nextH;resizePaint();}
                 } else if (group) {
                     x = snap(box.left + dx, grid);
                     y = snap(box.top + dy, grid);
@@ -749,37 +887,30 @@ struct Panel {
                     if(repaint){canvas.reset();paint();}
                 }
             } else if (group || dock) {
-                int i = hit(a, b);
-                if (hover != i) {
-                    hover = i;
-                    paint();
-                }
+                int i=hit(a,b);
+                hoverTo(i);
                 TRACKMOUSEEVENT ev{sizeof(ev), TME_LEAVE, window};
                 TrackMouseEvent(&ev);
             }
             return 0;
         }
-        if (msg == WM_MOUSELEAVE) {
-            hover = -1;
-            paint();
-            return 0;
-        }
+        if(msg==WM_MOUSELEAVE){hoverTo(-1);return 0;}
         if (msg == WM_MOUSEWHEEL && (dock || group)) {
             page = std::clamp(page + (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1), 0,
                               std::max(0, (int)links.size() - slots));
-            paint();
+            dockHover.clear();hover=-1;reorderAt=0;dockReorder.clear();paint();
             return 0;
         }
         if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
             const bool restore=drag&&moved&&!dock&&!group;
-            drag=false;
+            drag=false;resizeDirty=false;
             guides::hide(window);
             if(msg==WM_CANCELMODE&&GetCapture()==window)ReleaseCapture();
             if(restore){place();paint();}
             return 0;
         }
         if (msg == WM_LBUTTONUP && drag) {
-            drag = false;
+            drag = false;resizeDirty=false;
             guides::hide(window);
             ReleaseCapture();
             if (moved) {
@@ -832,7 +963,7 @@ struct Panel {
                     case taskbar::BarHit::Ouzen: launchUI(L"--full dock"); break;
                     case taskbar::BarHit::Restore: restoreWindowsBar(); break;
                     case taskbar::BarHit::Links:
-                        if (int i=hit(a,b); i>=0) links[i]->open();
+                        if (int i=hit(a,b); i>=0) links[i]->open(true);
                         break;
                 }
             } else if (group && b < titleH()) {
@@ -841,7 +972,7 @@ struct Panel {
                 place();
                 paint();
             } else if (int i = hit(a, b); i >= 0)
-                links[i]->open();
+                links[i]->open(dock);
             else if (!dock && !group && b >= titleH()) {
                 int column = std::clamp(a * 3 / w, 0, 2);
                 if (type == "volume")
@@ -921,7 +1052,7 @@ inline void refreshWidgetTheme() {
         if (!p->dock && !p->group && str(p->item,"widgetTheme") == "system" && !p->hidden)
             p->paint();
 }
-inline void arrangeWidgets() {
+inline void arrangeWidgets(const std::map<string,GridSeed>& previous,const vector<GridObstacle>& previousVisible) {
     auto areaFor = [](const Panel& p) { return widget_grid::Area{p.x,p.y,p.x+p.w,p.y+p.h}; };
     std::vector<widget_grid::Taken> occupied;
     for (auto& p : all)
@@ -937,21 +1068,51 @@ inline void arrangeWidgets() {
                                       p->w,p->h,gap,ar,occupied);
         if (!pos) { ++parked; continue; }
         p->gridPosition = pos;
+        p->gridDisplay=d;
         p->place();
         occupied.push_back({areaFor(*p),gap});
         p->hidden = false;
-        if (flag(p->item,"gridMotion",true) && !reduced() && !policy.low && !ctx.battery &&
-            !ctx.full && !ctx.game && !ctx.locked && num(stats,"cpu",0) < 85)
+        if (flag(p->item,"gridMotion",true) && gridMotionAllowed() && !previous.contains(p->id))
             p->gridFadeAt = now;
         try {
             p->paint();
-            ShowWindow(p->window,SW_SHOWNOACTIVATE);
+
         } catch (const std::exception& e) {
             p->hidden = true;
             p->gridFadeAt = 0;
             occupied.pop_back();
             logError(e.what());
         }
+    }
+    // All final positions are computed before showing any moved card. Keep
+    // logical x/y at that final grid target throughout the brief visual move.
+    vector<widget_grid::Area> acceptedPaths;
+    for(auto& p:all){
+        if(!p->autoArrange()||p->hidden||!p->gridPosition||!p->window)continue;
+        auto prior=previous.find(p->id);
+        if(prior!=previous.end()&&flag(p->item,"gridMotion",true)&&gridMotionAllowed()&&gridInputIdle()){
+            const auto& seed=prior->second;
+            auto oldItem=seed.item,newItem=p->item;
+            oldItem.erase("gridGap");newItem.erase("gridGap");
+            const auto sameId=std::count_if(all.begin(),all.end(),[&](auto& other){
+                return other->kind==p->kind&&other->id==p->id;
+            })==1;
+            POINT cursor{};
+            if(sameId&&seed.type==p->type&&oldItem==newItem&&sameGridDisplay(seed.display,p->gridDisplay)&&
+               !p->drag&&GetCursorPos(&cursor)){
+                vector<widget_grid::Area> obstacles=acceptedPaths;
+                for(auto& ob:previousVisible)if(ob.kind!=p->kind||ob.id!=p->id)obstacles.push_back(ob.rect);
+                for(auto& other:all)if(other.get()!=p.get()&&!other->hidden)obstacles.push_back(other->layoutArea());
+                auto plan=grid_motion::plan(seed.rect,p->layoutArea(),gridArea(p->gridDisplay.work),
+                    {int(cursor.x),int(cursor.y)},obstacles,true,ticks());
+                if(plan){
+                    if(p->gridMove(plan->from.left,plan->from.top)){
+                        p->gridSlide=*plan;acceptedPaths.push_back(plan->path());p->gridFadeAt=0;
+                    }else if(!p->gridMove(p->x,p->y))p->place();
+                }
+            }
+        }
+        ShowWindow(p->window,SW_SHOWNOACTIVATE);
     }
     if (parked && parked != gridParked)
         logError(ar ? "بعض الودجت لا تتسع تلقائيًا. صغّر البطاقات أو التباعد أو اختر شاشة أخرى."
@@ -992,6 +1153,26 @@ inline void rebuild(bool force) {
         SetTimer(host, 4, 400, nullptr);
         return;
     }
+    std::map<string,DockOrderSeed> oldOrders;
+    if(motionAllowed(true))for(const auto& panel:all)if(panel->dock&&!panel->replaces&&!panel->hidden)oldOrders.emplace(panel->id,panel->orderSeed());
+    std::map<string,GridSeed> previousGrid;
+    vector<GridObstacle> previousVisible;
+    const bool maySlide=!force&&gridMotionAllowed()&&gridInputIdle()&&
+        std::none_of(all.begin(),all.end(),[](auto& panel){return panel->drag||panel->gridSlide.has_value();});
+    if(maySlide){
+        bool ambiguous=false;
+        for(auto& p:all)if(!p->hidden&&p->window&&IsWindowVisible(p->window)){
+            RECT actual{};
+            if(!GetWindowRect(p->window,&actual)||!grid_motion::valid(gridArea(actual))){ambiguous=true;break;}
+            auto rect=gridArea(actual);
+            previousVisible.push_back({p->kind,p->id,rect});
+            if(!p->autoArrange()||!p->gridPosition||!flag(p->item,"gridMotion",true)||p->id.empty()||
+               !grid_motion::equal(rect,p->layoutArea())||!sameGridDisplay(p->gridDisplay,screen(str(p->item,"screen"))))continue;
+            auto inserted=previousGrid.emplace(p->id,GridSeed{p->id,p->type,p->item,p->gridDisplay,rect});
+            if(!inserted.second){ambiguous=true;break;}
+        }
+        if(ambiguous){previousGrid.clear();previousVisible.clear();}
+    }
     applied = sig;
     all.clear();
     KillTimer(host, 5);
@@ -1006,7 +1187,8 @@ inline void rebuild(bool force) {
                 panel->item["through"]=false;panel->item["autohide"]=false;
                 panel->replaces=true;
             }
-            panel->create();
+            auto prior=oldOrders.find(panel->id);
+            panel->create(prior==oldOrders.end()?nullptr:&prior->second);
             if(panel->replaces){
                 if(!panel->replacementPaintOk||!IsWindowVisible(panel->window)||!startPanel::prepare(panel->window,restoreReplacement)||!taskbar::begin(panel->window)){
                     startPanel::destroy();panel->replaces=false;
@@ -1066,7 +1248,7 @@ inline void rebuild(bool force) {
                  {"width", 260},
                  {"height", 230}});
     }
-    arrangeWidgets();
+    arrangeWidgets(previousGrid,previousVisible);
     for (auto &p : all)
         if (p->dock && (p->replaces || flag(p->item, "autohide"))) {
             SetTimer(host, 5, 240, nullptr);

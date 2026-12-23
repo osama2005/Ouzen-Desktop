@@ -11,7 +11,7 @@ std::pair<int, int> faceSize() const {
     return {208, 208};
 }
 float reading(int i) const {
-    if (!primed || easeUntil <= ticks() || reduced())
+    if (!primed || easeUntil <= ticks() || !motionAllowed())
         return latest[i];
     auto rest = std::clamp((double(easeUntil) - double(ticks())) / 280., 0., 1.);
     return latest[i] + float(rest * rest * rest) * (prior[i] - latest[i]);
@@ -39,7 +39,7 @@ void sampleLive() {
             prior[i] = primed && next[i] >= 0 && latest[i] >= 0 ? reading(i) : next[i];
         primed = true;
         latest = next;
-        easeUntil = reduced() || ctx.full || ctx.game || ctx.locked ? 0 : ticks() + 280;
+        easeUntil = !motionAllowed() ? 0 : ticks() + 280;
     } else if (family != Kind::terminal && type != "trace" && type != "stream") {
         SYSTEMTIME tm{};
         GetLocalTime(&tm);
@@ -216,7 +216,7 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
             for (i = 0; i < 3; i++)
                 ring(.406f - i * .082f, -40.f * i, 355, a[i], .061f, colors[i]);
             label(names[unitIndex], .5f, .426f, .4f, .18f, 19, colors[unitIndex]);
-            label(pct(a[unitIndex]), .5f, .559f, .45f, .21f, 34, ink);
+            label(pct(num(stats,unitIndex==0?"cpu":unitIndex==1?"ram":"gpu",-1)/100.f), .5f, .559f, .45f, .21f, 34, ink);
         } else {
             int j = alternate ? 1 : 0;
             ring(.392f, -135, 270, a[j], .039f, alternate ? lilac : mint, .55f);
@@ -228,7 +228,7 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
             if (a[j] >= 0)
                 line(at(.5f, .55f), polar(.26f, -135 + 270 * a[j], .55f), .018f, pink);
             dot(at(.5f, .55f), .034f, pink);
-            label(pct(a[j]), .5f, .725f, .61f, .21f, 35, ink);
+            label(pct(num(stats,j?"ram":"cpu",-1)/100.f), .5f, .725f, .61f, .21f, 35, ink);
             label(alternate ? L"RAM" : L"CPU", .5f, .879f, .6f, .14f, 18, sub);
         }
     } else if (type == "trace" || type == "stream") {
@@ -319,8 +319,9 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
         ring(.397f, -145, 290, 1.f - float(elapsed) / total, .057f, lilac);
         label(tr(L"Focus", L"تركيز"), .5f, .32f, .66f, .19f, 21, lilac);
         label(two((total - elapsed) / 60) + L":" + two((total - elapsed) % 60), .5f, .505f, .75f, .26f, 38, ink);
-        dot(at(.5f, .795f), .097f, lilac);
-        label(timer.started ? L"\uE769" : L"\uE768", .5f, .795f, .28f, .20f, 16, dark ? bg : 0xffffff, true);
+        float radius=.097f*S;
+        actionPlate(c,W*.5f-radius,H*.795f-radius,2*radius,2*radius,radius,lilac,1.f);
+        label(timer.started ? L"\uE769" : L"\uE768", .5f, .795f, .28f, .20f, 16, str(item,"controlStyle")=="outline"?lilac:(dark ? bg : 0xffffff), true);
     } else if (type == "orbit") {
         ring(.39f, 0, 360, day, .065f, blue);
         ring(.301f, 0, 360, now.wMinute / 60.f, .026f, lilac);

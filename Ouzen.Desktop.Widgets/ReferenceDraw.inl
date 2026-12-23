@@ -95,8 +95,8 @@
             label(tr(L"Focus", L"تركيز"), .5f, .241f, .78f, .2f, 25, ink);
             label(two(remaining / 60) + L":" + two(remaining % 60), .5f, .422f, .83f, .29f, 42, ink);
             rail(.185f, .555f, .63f, float(remaining) / total, mint);
-            bar(.104f, .709f, .365f, .19f, .091f, blue, .29f);
-            bar(.531f, .709f, .365f, .19f, .091f, pink, .24f);
+            actionPlate(c,W*.104f,H*.709f,W*.365f,H*.19f,S*.091f,blue,.29f);
+            actionPlate(c,W*.531f,H*.709f,W*.365f,H*.19f,S*.091f,pink,.24f);
             label(timer.started ? tr(L"Pause", L"إيقاف") : tr(L"Start", L"ابدأ"), .287f, .803f, .352f, .19f, 20, ink);
             label(tr(L"Reset", L"تصفير"), .714f, .803f, .352f, .19f, 20, ink);
             break;
@@ -131,7 +131,7 @@
                 }
             for (int i = 0; i < 3; ++i) {
                 float x = (i + .5f) / 3;
-                bar(x - .127f, .665f, .254f, .252f, .099f, i == 1 ? lilac : ink, i == 1 ? .32f : .10f);
+                actionPlate(c,W*(x-.127f),H*.665f,W*.254f,H*.252f,S*.099f,i==1?lilac:ink,i==1?.32f:.10f);
                 label(i == 0 ? L"\uE892" : i == 1 ? L"\uE768" : L"\uE893", x, .794f, .244f, .23f, 18, ink, true);
             }
             break;

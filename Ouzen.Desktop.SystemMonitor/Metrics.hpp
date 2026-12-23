@@ -80,6 +80,7 @@ inline double gib(uint64_t n) {
 struct Metrics {
     uint64_t last = 0, idle = 0, total = 0, in = 0, out = 0, lastInfo = 0, networkTime = 0;
     bool sampledDetails = false;
+    std::set<uint64_t> networkInterfaces;
     PDH_HQUERY query{};
     PDH_HCOUNTER gpu{}, read{}, write{};
     void close() {
@@ -172,34 +173,45 @@ struct Metrics {
         stats["uptime"] = now / 1000;
         if (detail || want("network") || want("stream")) {
             MIB_IF_TABLE2 *table = nullptr;
-            if (!GetIfTable2(&table)) {
+            bool networkAvailable=false;
+            if (!GetIfTable2(&table) && table) {
                 uint64_t rx = 0, tx = 0;
                 string adapter;
+                std::set<uint64_t> interfaces;
+                bool overflow=false;
                 for (unsigned i = 0; i < table->NumEntries; i++) {
                     auto &row = table->Table[i];
                     if (row.OperStatus != IfOperStatusUp || row.Type == IF_TYPE_SOFTWARE_LOOPBACK ||
                         row.Type == IF_TYPE_TUNNEL || !row.InterfaceAndOperStatusFlags.HardwareInterface)
                         continue;
+                    if(!interfaces.insert(row.InterfaceLuid.Value).second)continue;
+                    if(UINT64_MAX-rx<row.InOctets||UINT64_MAX-tx<row.OutOctets){overflow=true;break;}
                     rx += row.InOctets;
                     tx += row.OutOctets;
-                    if (adapter.size())
-                        adapter += " + ";
+                    if (adapter.size())adapter += " + ";
                     adapter += utf(row.Alias);
                 }
                 FreeMibTable(table);
-                stats["adapter"] = adapter;
-                if (networkTime && now > networkTime && rx >= in && tx >= out && stats.contains("rx")) {
-                    stats["down"] = (rx - in) * 1000 / (now - networkTime);
-                    stats["up"] = (tx - out) * 1000 / (now - networkTime);
-                } else {
-                    stats.erase("up");
-                    stats.erase("down");
+                networkAvailable=!interfaces.empty()&&!overflow;
+                if(networkAvailable){
+                    stats["adapter"] = adapter;
+                    if (networkTime && now > networkTime && interfaces==networkInterfaces &&
+                        rx >= in && tx >= out && stats.contains("rx")) {
+                        double elapsed=double(now-networkTime)/1000.;
+                        stats["down"] = double(rx-in)/elapsed;
+                        stats["up"] = double(tx-out)/elapsed;
+                    } else {
+                        stats.erase("up");
+                        stats.erase("down");
+                    }
+                    stats["rx"] = rx;stats["tx"] = tx;
+                    in = rx;out = tx;networkTime = now;
+                    networkInterfaces=std::move(interfaces);
                 }
-                stats["rx"] = rx;
-                stats["tx"] = tx;
-                in = rx;
-                out = tx;
-                networkTime = now;
+            }
+            if(!networkAvailable){
+                for(auto key:{"adapter","rx","tx","down","up"})stats.erase(key);
+                networkInterfaces.clear();networkTime=0;in=out=0;
             }
         }
         if (detail || want("rings") || want("instrument") || want("gpu") || want("disk")) {

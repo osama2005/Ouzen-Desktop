@@ -1,7 +1,7 @@
 #pragma once
 #include "../Ouzen.Desktop.Profiles/Rules.hpp"
 namespace ouzen::updates {
-inline constexpr unsigned installed=1007000; // 1.7.0, each part in [0,999]
+inline constexpr unsigned installed=1008000; // 1.8.0, each part in [0,999]
 inline unsigned number(const string& tag) {
     size_t i=!tag.empty() && (tag[0]=='v'||tag[0]=='V') ? 1 : 0;
     unsigned result=0;

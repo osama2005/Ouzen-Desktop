@@ -45,8 +45,9 @@ bool drawCard(Canvas& c,int top,int pad,int ink,int accent,int bg){
     };
     auto symbol=[&](const wchar_t *s,float cx,float cy,int n,bool highlight){
         auto r=float(px(n));
-        if(c.rt)c.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx,cy),r,r),c.color(highlight?mark:ink,highlight?1.f:.1f));
-        c.label(s,cx-r,cy-r,r*2,r*2,n*.92f,highlight?(dots()?bg:0xffffff):ink,L"Segoe MDL2 Assets");
+        actionPlate(c,cx-r,cy-r,r*2,r*2,r,highlight?mark:ink,highlight?1.f:.1f);
+        const bool outline=str(item,"controlStyle")=="outline";
+        c.label(s,cx-r,cy-r,r*2,r*2,n*.92f,highlight?(outline?mark:(dots()?bg:0xffffff)):ink,L"Segoe MDL2 Assets");
     };
     if(type=="vertical"){
         dial(two(now.wHour),h*.185f,h*.30f,W*.78f,36);
@@ -147,9 +148,10 @@ bool drawCard(Canvas& c,int top,int pad,int ink,int accent,int bg){
         if(type=="clock")text(dateString(now,L"dddd، d MMMM"),0,top+H*.55f,W,H*.28f,15,ink);
         matrix(c,pad,top+H*.85f,W-2*pad,px(9),30,30,(type=="world"?now.wSecond:now.wMinute)/60.f,mark);
     }else if(contains({"cpu","gpu","battery","ram"},type)){
-        previousText=content(item);auto percent=num(stats,type,-1);
+        previousText=content(item);const auto percent=num(stats,type,-1);
+        const auto now=ticks();counterMotion.set(percent<0?-1.f:percent/100.f,now,motionAllowed(),220);
         text(previousText,0,top,W,H*.55f,29,ink);
-        if(percent>=0)matrix(c,pad,top+H*.53f,W-2*pad,H*.4f,60,20,percent/100.f,mark);
+        if(percent>=0)matrix(c,pad,top+H*.53f,W-2*pad,H*.4f,60,20,counterMotion.value(now),mark);
     }else if(type=="pomodoro"||type=="stopwatch"||type=="countdown"||type=="meeting"){
         text(content(item),0,top,W,H*.6f,24,ink);
         if(type=="meeting"||type=="countdown")text(wide(item,"text"),pad,top+H*.57f,W-2*pad,H*.38f,16,mark);

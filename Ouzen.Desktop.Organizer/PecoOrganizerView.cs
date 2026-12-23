@@ -125,6 +125,8 @@ internal sealed partial class MainWindow
             Btn(L("Show Windows desktop","إظهار سطح مكتب ويندوز"),async()=>{await OrganizerCli("windows-desktop","start");}),
             Btn(L("Return to fences","الرجوع للوحات"),async()=>{await OrganizerCli("windows-desktop","end");})));
         var panel=Section(L("Active fences","اللوحات الحالية"));
+        panel.Children.Add(Hint(L("Fold and expand use the organizer's native animated height and content transition. Windows reduced-motion preferences are respected.",
+            "يستخدم الطي والتوسيع الحركة الأصلية السلسة لارتفاع اللوحة ومحتواها. تُحترم إعدادات تقليل الحركة في ويندوز.")));
         if(organizerFences.Count==0)panel.Children.Add(Hint(L("Refresh the list after opening the organizer.","حدّث القائمة بعد فتح المنظّم.")));
         foreach(var fence in organizerFences.OfType<Obj>().Where(f=>f.S("title").Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase))){
             string id=fence.S("id"), title=fence.S("title");

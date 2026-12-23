@@ -83,7 +83,7 @@ internal sealed partial class MainWindow
         if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
         if(model.B("replaceBar")){rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));rail.Children.Add(Txt(DateTime.Now.ToString("HH:mm"),17,true,"#FFFFFF"));}
         var color=model.B("replaceBar")?"#111825":model.S("bg","#0A1426");
-        var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(model.B("replaceBar")?0:Math.Clamp(model.I("radius",17),0,90)),
+        var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(model.B("replaceBar")?0:model.B("capsule")?dim+22:Math.Clamp(model.I("radius",17),0,90)),
             Background=Brush(color,model.B("replaceBar")?(byte)255:(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
         var side=model.B("replaceBar")?"bottom":model.S("side","bottom");
         if(side is "left" or "right")rail.Orientation=Orientation.Vertical;
@@ -206,6 +206,7 @@ internal sealed partial class MainWindow
             StylesList();
             RangeControl(b,L("Opacity","نسبة الظهور"),draft,"opacity",98,12,100,"%",_=>RenderPreview());
             ColorChoices(b,L("Background","الخلفية"),draft,"bg","#20242E");
+            FloatingOption(Toggle(b,L("Floating capsule","كبسولة عائمة"),draft.B("capsule"),v=>{draft["capsule"]=v;RenderPreview();}));
         }
         if(tab=="behavior")
         {
@@ -214,6 +215,8 @@ internal sealed partial class MainWindow
             RangeControl(floating,L("Distance from edge","البعد عن الحافة"),draft,"edge",10,0,300," px");
             Choice(floating,L("Display","الشاشة"),draft,"screen",DisplayKeys(false),DisplayNames(false));
             Bool(a,L("Running apps","التطبيقات المفتوحة"),draft,"running");
+            Bool(a,L("Group windows by app","تجميع النوافذ حسب التطبيق"),draft,"groupRunning",true);
+            a.Children.Add(Hint(L("Favorites stay in their saved order. A grouped icon shows the window count and opens a list of real running windows. Right-click an unpinned running app to add it to Ouzen favorites; Windows pins remain unchanged.", "تبقى المفضلة بترتيبها المحفوظ. يظهر عدد النوافذ على الأيقونة المجمعة، وتفتح قائمة النوافذ الحقيقية. انقر بالزر الأيمن على تطبيق مفتوح غير مثبت لإضافته إلى مفضلة أوزن دون تغيير اختصارات ويندوز.")));
         }
         if(tab!="style")
         {

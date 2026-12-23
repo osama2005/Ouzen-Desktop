@@ -1,5 +1,6 @@
 #pragma once
 #include "WidgetEditModel.hpp"
+#include "NativeMotion.hpp"
 #include <cwchar>
 #include <cstdlib>
 
@@ -184,6 +185,7 @@ struct Editor {
             textField(0,"font",l(L"Font",L"الخط"),1,5,"Harmattan");
             number(0,"size",l(L"Text size",L"حجم الخط"),1,6,20,9,136);
         }
+        if(native_motion::widgetButtons(type))choice(0,"controlStyle",l(L"Button shape",L"شكل الأزرار"),1,7,{"original","round","soft","outline"},{l(L"Original",L"أصلي"),l(L"Rounded",L"دائري"),l(L"Soft",L"ناعم"),l(L"Outline",L"إطار")},"original");
         label(0,l(L"Colors: #RRGGBB or blank for the theme. Choosing a different theme resets the old custom colors.",L"الألوان: ‎#RRGGBB‎ أو فارغ للثيم. اختيار ثيم مختلف يعيد الألوان المخصّصة السابقة."),14,215,333,24);
         number(1,"width",l(L"Width (px)",L"العرض (بكسل)"),0,0,260,96,1600);
         number(1,"height",l(L"Height (px)",L"الارتفاع (بكسل)"),0,1,120,52,1600);
@@ -209,6 +211,7 @@ struct Editor {
         auto oldDisplay=str(initial,"screen");
         if(std::find(ids.begin(),ids.end(),oldDisplay)==ids.end()){ids.push_back(oldDisplay);displaysList.push_back(l(L"Saved display (offline)",L"الشاشة المحفوظة (غير متصلة)"));}
         choice(1,"screen",l(L"Display",L"الشاشة"),1,5,std::move(ids),displaysList,"");
+        choice(1,"menuStyle",l(L"Right-click menu",L"قائمة الزر الأيمن"),1,6,{"full","compact","grouped"},{l(L"Full",L"كاملة"),l(L"Compact",L"مختصرة"),l(L"Grouped",L"مقسمة")},"full");
         label(1,l(L"Manual X/Y positions apply with the automatic grid off. Drag to align; hold Alt to bypass guides.",L"الموقع اليدوي عند إيقاف الشبكة التلقائية. اسحب للمحاذاة، واضغط Alt لتجاوز الأدلة."),14,194,333,30);
         bool specific=false;
         if(auto kind=arabic_faces::kind(type);kind!=arabic_faces::Kind::none){
@@ -360,6 +363,9 @@ inline void open(const J& widget,HWND sourceWindow){
         SetWindowPos(hwnd,HWND_TOP,a.left+std::max(0L,(a.right-a.left-(w.right-w.left))/2),
                      a.top+std::max(0L,(a.bottom-a.top-(w.bottom-w.top))/2),0,0,SWP_NOSIZE|SWP_NOACTIVATE);
     }
-    ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);
+    BOOL osMotion=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&osMotion,0);
+    bool animate=native_motion::allowed(flag(state,"reduceMotion"),policy.low,ctx.battery,ctx.full,ctx.locked,ctx.game,num(stats,"cpu",0)>=85,osMotion!=FALSE);
+    if(!animate||!AnimateWindow(hwnd,120,AW_BLEND))ShowWindow(hwnd,SW_SHOW);
+    SetForegroundWindow(hwnd);
 }
 } // namespace ouzen::panels::quickedit

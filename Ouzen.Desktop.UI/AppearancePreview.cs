@@ -7,9 +7,7 @@ internal sealed partial class MainWindow
 {
     // Only local workspace choices are staged; widgets have independent
     // appearance. The native dock motion choice is staged for Apply only.
-    internal static readonly string[] AppearanceKeys =
-        ["appearance","workspacePalette","accent","scale","arabicTypeface","uiSounds",
-         "compact","expandSidebarOnNarrow","reduceMotion","reduce"];
+    internal static readonly string[] AppearanceKeys = AppearancePresetLogic.Keys.ToArray();
     const string AppearanceUndoKey="workspaceAppearanceUndo";
     Obj? appearanceDraft,appearanceBaseline;
     string? appearanceHexInput;
@@ -17,7 +15,7 @@ internal sealed partial class MainWindow
     DispatcherTimer? appearanceTimer;
     bool appearanceCommitting;
 
-    Obj AppearanceStyle => appearanceDraft ?? S;
+    Obj AppearanceStyle => appearanceDraft ?? timedAppearanceStyle ?? S;
     bool OnAppearancePage => vm.Page=="settings" && tab=="appearance";
     bool AppearanceDirty => appearanceDraft!=null && appearanceBaseline!=null &&
         ChangedAppearanceKeys(appearanceBaseline,appearanceDraft).Length!=0;
@@ -230,5 +228,6 @@ internal sealed partial class MainWindow
         panel.Children.Add(Across(new UIElement[]{apply,cancel},2,8));
         panel.Children.Add(restore);
         Line(panel);
+        AppearancePresetsPanel(panel);
     }
 }

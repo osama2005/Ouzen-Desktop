@@ -8,7 +8,9 @@ internal sealed partial class MainWindow
 {
     Button QuickSearchButton()
     {
-        var button=IconBtn("\uE721",L("Quick search (Ctrl+K)","بحث سريع (Ctrl+K)"),()=>_ = OpenQuickSearch(),root.ActualWidth>=1350);
+        var chord=AppShortcutLogic.Load(S,out _)["quick"];
+        string caption=L("Quick search","بحث سريع")+(chord.Length==0?"":" ("+chord+")");
+        var button=IconBtn("\uE721",caption,()=>_ = OpenQuickSearch(),root.ActualWidth>=1350);
         AutomationProperties.SetAutomationId(button,"Ouzen.Toolbar.QuickSearch");
         return button;
     }

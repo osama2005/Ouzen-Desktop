@@ -3,7 +3,7 @@ inline bool visibleLive(const Panel &p) {
     return p.window && !p.hidden && !p.drag && IsWindowVisible(p.window);
 }
 inline void pace() {
-    bool audio = false, moving = false;
+    bool audio=false,moving=false,nativeMoving=false;
     auto now = ticks();
     if (!ctx.locked && !ctx.game && !ctx.full && !policy.hideWidgets) {
         for (auto &p : all)
@@ -22,9 +22,15 @@ inline void pace() {
             } else
                 moving = true;
         }
+    for(auto& p:all)if(p->nativeMotionPending()){
+        if(!motionAllowed(p->dock)||p->hidden||!p->window){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
+        else nativeMoving=true;
+    }
+    moving|=nativeMoving;
     if (!audio && output.checkAt)
         output.reset();
-    int next = animationPeriod(policy, reduced(), ctx.battery, ctx.full || ctx.game || ctx.locked,
+    auto framePolicy=policy;if(nativeMoving)framePolicy.hideWidgets=false;
+    int next = animationPeriod(framePolicy, reduced(), ctx.battery, ctx.full || ctx.game || ctx.locked,
                                output.lastLoud && now - output.lastLoud < 1450, audio, moving);
     // Slow rapid drawing on a busy system, without affecting the metric collection interval.
     if (next && num(stats, "cpu", 0) >= 85)
@@ -38,13 +44,14 @@ inline void pace() {
         SetTimer(host, 86, next, nullptr);
 }
 inline void animate() {
-    if (menuDepth || ctx.full || ctx.locked || ctx.game || policy.hideWidgets)
+    if (menuDepth || ctx.full || ctx.locked || ctx.game)
         return;
     bool sampled = false, changed = false;
     auto now = ticks();
     for (auto &p : all) {
         if (p->gridFadeAt && p->canvas && visibleLive(*p)) p->canvas->presentCached(p->window,p->widgetOpacity());
-        if (liveFace(p->type) && visibleLive(*p)) {
+        if(p->nativeMotionPending()&&p->window&&!p->hidden){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
+        if (!policy.hideWidgets && liveFace(p->type) && visibleLive(*p)) {
             bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
             if (audio && !sampled) {
                 changed = output.read(now);

@@ -48,7 +48,7 @@ internal sealed partial class MainWindow
         FontFamily = ReadingFont(bold, size >= 22)
     };
     TextBlock Hint(string text) => Txt(text, 13, false, muted, true);
-    static FontIcon Glyph(string code, double size = 17) => new() { Glyph = code, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
+    FontIcon Glyph(string code, double size = 17) => new() { Glyph = code, FontSize = size * WorkspaceIconSize/100d, Foreground=Brush(IconInk(surface,fg)), FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
     static void Tip(FrameworkElement b, string title)
     {
         ToolTipService.SetToolTip(b, title);
@@ -58,17 +58,18 @@ internal sealed partial class MainWindow
     {
         string tone = primary ? WorkspacePrimaryFill : elevated;
         string ink = primary ? OnFill(tone) : fg;
-        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = 36, Padding = new Thickness(14, 3, 14, 4), CornerRadius = new CornerRadius(19), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
+        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = WorkspaceDensity=="compact"?32:36, Padding = WorkspaceDensity=="compact"?new Thickness(10,3,10,3):new Thickness(14,3,14,4), CornerRadius = new CornerRadius(WorkspaceButtonRadius), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
         if (glyph != null)
         {
             var r = Row(7);
             r.FlowDirection = Reading;
             var icon = Glyph(glyph, 15);
-            icon.Foreground = Brush(ink);
+            icon.Foreground = Brush(primary?ink:IconInk(tone,ink));
             r.Children.Add(icon);
             r.Children.Add(Txt(title, 13, true, ink));
             b.Content = r;
         }
+        AttachButtonMotion(b);
         return b;
     }
     Button Btn(string title, Func<Task> action, bool primary = false, string? glyph = null)
@@ -146,7 +147,7 @@ internal sealed partial class MainWindow
             row.Children.Add(child);
         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
     }
-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceSurfaceBrush(), CornerRadius = new CornerRadius(WorkspaceTileRadius), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(WorkspaceDensity=="compact"?Math.Max(6,padding-4):WorkspaceDensity=="wide"?padding+3:padding) };
     StackPanel Section(string title, string? note = null)
     {
         var p = Stack(12);
@@ -236,6 +237,7 @@ internal sealed partial class MainWindow
         try
         {
             var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Background=Brush(surface), Foreground=Brush(fg), BorderBrush=Brush(border), Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
+            d.Opened+=(_,_)=>AnimatePopup(d.Content as FrameworkElement);
             return await d.ShowAsync() == ContentDialogResult.Primary;
         }
         finally { modal = false; }

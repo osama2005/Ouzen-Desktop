@@ -31,6 +31,17 @@ try{
     Check((await LocalFileManager.ListAsync(source,"not-found",default)).Entries.Length==0,"empty filter");
     Check((await LocalFileManager.ListAsync(source,"Report",default)).Entries.Length==1&&
         (await LocalFileManager.ListAsync(source,"",default)).Entries.Length==3,"clearing a previously narrowed filename filter restores all entries");
+    string oldPhoto=Path.Combine(source,"archive.jpg"),newPhoto=Path.Combine(source,"fresh.jpg"),audio=Path.Combine(source,"fresh.mp3");
+    await File.WriteAllBytesAsync(oldPhoto,new byte[128]);await File.WriteAllBytesAsync(newPhoto,new byte[256]);await File.WriteAllBytesAsync(audio,new byte[256]);
+    File.SetLastWriteTimeUtc(oldPhoto,DateTime.UtcNow.AddDays(-60));
+    var range=new LocalFileManager.AdvancedFilter(LocalFileManager.ItemType.Images,200,300,DateTime.UtcNow.AddDays(-7));
+    Check((await LocalFileManager.ListAsync(source,"fresh",default,range)).Entries.Single().Name=="fresh.jpg","combined name, type, size, date filter");
+    Check((await LocalFileManager.ListAsync(source,"archive",default,new(LocalFileManager.ItemType.Images,0,128,null,DateTime.UtcNow.AddDays(-30)))).Entries.Single().Name=="archive.jpg","old date and exact size range");
+    Check((await LocalFileManager.ListAsync(source,"",default,new(LocalFileManager.ItemType.Folders))).Entries.Single().Name=="Photos","folders type classification");
+    Check((await LocalFileManager.ListAsync(source,"",default,new(LocalFileManager.ItemType.Folders,0,1024))).Entries.Length==0,"unknown folder size excluded");
+    Check((await LocalFileManager.ListAsync(source,"fresh",default,new(LocalFileManager.ItemType.Audio))).Entries.Single().Name=="fresh.mp3","audio type classification");
+    await Refused(()=>LocalFileManager.ListAsync(source,"",default,new(LocalFileManager.ItemType.All,100,9)),"inverted size range rejected");
+    await Refused(()=>LocalFileManager.ListAsync(source,"",default,new(LocalFileManager.ItemType.All,null,null,DateTime.UtcNow,DateTime.UtcNow.AddDays(-1))),"inverted date range rejected");
 
     var report=listing.Entries.Single(e=>e.Path==file);
     var first=await LocalFileManager.CopyAsync(report,target,default);
