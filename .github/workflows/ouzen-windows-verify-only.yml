@@ -30,7 +30,25 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $dockWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $fixtureWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $fixtureWorkflow.Count -ne 2){throw 'Expected the single-parent fixture verification workflow'}
+          $fixtureHead=(git rev-list --parents -n 1 $fixtureWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $fixtureHead.Count -ne 2 -or $fixtureHead[1] -cne '9fcd467a8debe2b5f0e23790e058bd31bc92a9a3'){
+            throw 'Expected exactly fixture patch and workflow atop reviewed R5'
+          }
+          $fixtureWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $fixtureWorkflow[0])
+          if($LASTEXITCODE -ne 0 -or $fixtureWorkflowPaths.Count -ne 1 -or $fixtureWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'Fixture workflow modifies only the reviewed verification workflow'
+          }
+          $fixturePaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $fixtureHead[0])
+          if($LASTEXITCODE -ne 0 -or $fixturePaths.Count -ne 1 -or $fixturePaths[0] -cne "A`t.github/qa/ouzen-desktop-1.5.0-version-fixture-fix.patch"){
+            throw 'Fixture inert commit must add only its reviewed patch'
+          }
+          $priorR5Yaml=git rev-parse "$($fixtureHead[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $priorR5Yaml -cne '55faf8af4355e0c69f99f951f710d3d1dcee2185'){
+            throw 'Previous Dock compile verification YAML did not match approved blob'
+          }
+          $dockWorkflow=(git rev-list --parents -n 1 $fixtureHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $dockWorkflow.Count -ne 2){throw 'Expected the single-parent Dock compile repair workflow'}
           $dockHead=(git rev-list --parents -n 1 $dockWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $dockHead.Count -ne 2 -or $dockHead[1] -cne 'b5bb15d683b0a6f428043acace2b3d6fe5380eca'){
@@ -116,7 +134,7 @@ jobs:
             throw 'Runner-only SDK manifest differs from pinned exact bytes'
           }
           $candidate=Join-Path $capsule 'source'
-          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $dockWorkflow[0]
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $fixtureWorkflow[0]
           if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
           Set-Location -LiteralPath $candidate
           $env:GIT_CONFIG_COUNT='2'
@@ -125,7 +143,7 @@ jobs:
           $env:GIT_CONFIG_KEY_1='core.eol'
           $env:GIT_CONFIG_VALUE_1='lf'
           $gotHead=git rev-parse HEAD
-          if($LASTEXITCODE -ne 0 -or $gotHead -cne $dockWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $fixtureWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
           $unexpected=@(git status --porcelain=v1 --untracked-files=all)
           if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
           if($unexpected.Count){
@@ -163,6 +181,13 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Dock compile correction preflight failed'}
           git apply --index --whitespace=error-all $dockCompileFix
           if($LASTEXITCODE -ne 0){throw 'Dock compile correction did not apply'}
+          $fixtureFix='.github/qa/ouzen-desktop-1.5.0-version-fixture-fix.patch'
+          if((Get-FileHash -LiteralPath $fixtureFix -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9'){throw 'Unreviewed inert version test correction'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.Tests/RulesTests.cpp' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '67f98cf8bf066cd9faa7f2e85f52752a156ede65356e93c79df22f4f68fa568b'){throw 'Version test fix requires exact prior RulesTests fixture'}
+          git apply --check --index --whitespace=error-all $fixtureFix
+          if($LASTEXITCODE -ne 0){throw 'Version fixture preflight failed'}
+          git apply --index --whitespace=error-all $fixtureFix
+          if($LASTEXITCODE -ne 0){throw 'Version fixture patch did not apply'}
           $candidateFiles=@{
             'Build.ps1' = '5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9'
             'Ouzen.Desktop.Core/Core.rc' = '9b09494e8af402b958b64715deb154d81e424330b308ccc5f40b56b87872d333'
@@ -176,7 +201,7 @@ jobs:
             'Ouzen.Desktop.Installer/Setup.nsi' = 'f7a8ec3fa58186a19f64a8a4ac4e1780b0ba8b83cacfe1f36abd2161390bb03b'
             'Ouzen.Desktop.Launcher/Launcher.rc' = '47ce01bd5b128e7f781b8c0c83dda0e62cca8f20adbeb229af1cac212cfd25f3'
             'Ouzen.Desktop.Launcher/main.cpp' = 'ddc4fb347c985e152dfbfe86e890d34da2f6c9ef7822724fc363051589c3da8a'
-            'Ouzen.Desktop.Tests/RulesTests.cpp' = '67f98cf8bf066cd9faa7f2e85f52752a156ede65356e93c79df22f4f68fa568b'
+            'Ouzen.Desktop.Tests/RulesTests.cpp' = 'e3f07ea4fd2fc024107083a080d27f6f26e1708c97066614ccf66cc1e985f16a'
             'Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp' = '6d0170c753ca253e0af16771035a141ac1fc14091c3d88bcdf792e8b0e7d411c'
             'Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md' = 'e8802898e6e28cb268c0106eeb53e420f887e84614e646f2114177b358468f2c'
             'Ouzen.Desktop.Tests/Widget-arrangement-checklist.md' = '5d1c9d2ec32219613fc76606a802c80f6aafef5e25446ed82a7937dc451a0a0e'
@@ -326,7 +351,7 @@ jobs:
           } finally { $z.Dispose() }
           @(foreach($n in @($installer,$zip)){ "$( (Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() )  $n" }) |
             Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
-          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
+          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
             Set-Content -LiteralPath (Join-Path $out 'run-provenance.txt')
       - name: Exercise real portable launcher, WinUI, and supported native UI probes
         shell: pwsh
