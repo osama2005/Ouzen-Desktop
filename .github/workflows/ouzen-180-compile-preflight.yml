@@ -1,0 +1,224 @@
+# LOCAL REVIEW TEMPLATE - NO RELEASE/INSTALLATION/OWNER DEVICE.
+# Only compile and pure fixtures against provisional 1.8 on prior 1.7 R2 product.
+name: Ouzen Desktop 1.8.0 provisional compile-only
+'on':
+  push:
+    branches: [ouzen-180-compile-preflight-r1]
+    paths: ['.github/workflows/ouzen-180-compile-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ouzen-180-compile-preflight-r1
+  cancel-in-progress: false
+env:
+  PINNED_BASE: '2aee9e5e0c000d219bb86e6eb135b9eb2b5af921'
+  BASE_TREE_SHA: '7060c0044350ccc19f7a81d06f52fd14f241feb1'
+  STAGING_COMMIT: '33113a7ca7a8581605a045246c8178163f6624a7'
+  R2_TREE_SHA: '9c09b668cec81381727ca8ae8eaf6e90f1be6a0f'
+  PRODUCT_TREE_SHA: '2b567c10c685ce00109bc57b9cdd6f63f1038ea3'
+  DOTNET_SDK: '10.0.405'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  INPUT_PINS: '{"ouzen-170-r2-base.patch":{"sha":"920c8e1d5801e57a3582530b3faa1e24e608f1b837bd613786dea50d310029ab","size":127142,"path":".github/qa/ouzen-170-r2-base.patch"},"ouzen-180-final-provisional.patch":{"sha":"079c728975963ece5147b4a20f217c2f1932cd98953f471d18aa1d72f9f323a0","size":580996,"path":".github/qa/ouzen-180-final-provisional.patch"},"Test-QuickSearchLogic.ps1":{"sha":"f3e8a4d62208fe6e32252dc0ae7c8d4fe27bb65fd65a50e32212c8e6d13fbb31","size":7332,"path":".github/qa/Test-QuickSearchLogic.ps1"},"Test-PackBLogic.ps1":{"sha":"3f878ba6d93be38c94f98f1f2fec76496e586034ee4df0c37fbb73438020b60b","size":5793,"path":".github/qa/Test-PackBLogic.ps1"},"TimeAppearanceTests.cpp":{"sha":"70295c430c79d4bb9871b149502f5385024e7c9b1fff9b824aa1c2528211beae","size":2444,"path":".github/qa/TimeAppearanceTests.cpp"}}'
+jobs:
+  compile:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-180-compile-preflight-r1'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact staged input and replay two immutable patches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted'){throw 'Refuse non-disposable runner'}
+          if($env:STAGING_COMMIT -cnotmatch '^[a-f0-9]{40}$'){throw 'Unresolved approved stage pin'}
+          $specs=$env:INPUT_PINS|ConvertFrom-Json -AsHashtable
+          if($specs.Count -ne 5){throw 'Incorrect exact input count'}
+          $head=(@(git rev-list --parents -n 1 HEAD)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA -or $head[1] -cne $env:STAGING_COMMIT){throw 'Incorrect exact workflow head'}
+          $stage=(@(git rev-list --parents -n 1 $head[1])[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $stage.Count -ne 2 -or $stage[0] -cne $env:STAGING_COMMIT -or $stage[1] -cne $env:PINNED_BASE){throw 'Incorrect exact stage ancestry'}
+          if((git rev-parse "$env:PINNED_BASE^{tree}") -cne $env:BASE_TREE_SHA -or $LASTEXITCODE -ne 0){throw 'Incorrect pinned baseline tree'}
+          # Pin old main as source, not live main: if 1.7 is published while this
+          # compile runs, it is still a provisional old-source preflight only.
+          $headPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $head[0])
+          if($LASTEXITCODE -ne 0 -or $headPaths.Count -ne 1 -or $headPaths[0] -cne "A`t.github/workflows/ouzen-180-compile-preflight.yml"){throw 'Workflow change out of scope'}
+          $stagedPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $stage[0])
+          $allow=@(foreach($name in $specs.Keys){"A`t.github/qa/$name"})
+          if($LASTEXITCODE -ne 0 -or $stagedPaths.Count -ne $allow.Count -or @(Compare-Object $allow $stagedPaths -CaseSensitive).Count){throw 'Inert stage out of scope'}
+          $capsule=Join-Path $env:RUNNER_TEMP "ouzen-180-compile-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $capsule){throw 'Refuse reuse'}
+          New-Item -Path $capsule -ItemType Directory | Out-Null
+          $env:GIT_CONFIG_COUNT='2'
+          $env:GIT_CONFIG_KEY_0='core.autocrlf';$env:GIT_CONFIG_VALUE_0='false'
+          $env:GIT_CONFIG_KEY_1='core.eol';$env:GIT_CONFIG_VALUE_1='lf'
+          $staging=Join-Path $capsule 'staging'
+          git worktree add --detach -- $staging $head[0]
+          if($LASTEXITCODE -ne 0){throw 'Cannot materialize stage'}
+          $tests=Join-Path $capsule 'tests'
+          New-Item -Path $tests -ItemType Directory|Out-Null
+          foreach($name in $specs.Keys){
+            $spec=$specs[$name]
+            if($name -cnotmatch '^[A-Za-z][A-Za-z0-9.-]+[.](patch|ps1|cpp)$' -or $spec.path -cne ".github/qa/$name" -or $spec.sha -cnotmatch '^[a-f0-9]{64}$' -or [string]$spec.size -cnotmatch '^[1-9][0-9]*$'){throw "Invalid spec $name"}
+            $file=Get-Item -LiteralPath (Join-Path $staging $spec.path)
+            if($file.Length -ne [long]$spec.size -or (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() -cne $spec.sha){throw "Reviewed input mismatch: $name"}
+            if($file.Extension -ceq '.ps1'){
+              $tokens=$null;$parseErrors=$null
+              [System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$parseErrors)|Out-Null
+              if(@($parseErrors|Where-Object {$_}).Count){throw "Fixture parse failed: $name"}
+            }
+            Copy-Item -LiteralPath $file.FullName -Destination $tests
+          }
+          $sdkPin=Join-Path $capsule 'global.json'
+          Set-Content -LiteralPath $sdkPin -NoNewline -Encoding utf8NoBOM -Value '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}'
+          if((Get-FileHash -LiteralPath $sdkPin).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e'){throw 'SDK pin mismatch'}
+          $product=Join-Path $capsule 'product'
+          git worktree add --detach -- $product $env:PINNED_BASE
+          if($LASTEXITCODE -ne 0){throw 'Cannot materialize source'}
+          Set-Location -LiteralPath $product
+          if((git write-tree) -cne $env:BASE_TREE_SHA -or @(git status --porcelain=v1 --untracked-files=all).Count){throw 'Source preimage differs'}
+          $pairs=@(
+            @{Name='ouzen-170-r2-base.patch';Before=$env:BASE_TREE_SHA;After=$env:R2_TREE_SHA;Count=26},
+            @{Name='ouzen-180-final-provisional.patch';Before=$env:R2_TREE_SHA;After=$env:PRODUCT_TREE_SHA;Count=75}
+          )
+          foreach($pair in $pairs){
+            $patch=Join-Path $tests $pair.Name
+            if((git write-tree) -cne $pair.Before){throw 'Unexpected patch preimage'}
+            git apply --check --index --whitespace=error-all $patch
+            if($LASTEXITCODE -ne 0){throw "Patch preflight failed: $($pair.Name)"}
+            git apply --index --whitespace=error-all $patch
+            if($LASTEXITCODE -ne 0){throw "Patch apply failed: $($pair.Name)"}
+            if((git write-tree) -cne $pair.After){throw "Unexpected tree after $($pair.Name)"}
+            $paths=@(git diff-tree --no-commit-id --no-renames --name-only -r $pair.Before $pair.After)
+            if($LASTEXITCODE -ne 0 -or $paths.Count -ne $pair.Count){throw 'Changed path count differs'}
+            foreach($p in $paths){
+              if($p -cnotmatch '^(?:Ouzen[.]Desktop[.][A-Za-z]+/|ThirdParty/|Notices/|Assets/|build/|docs/|Build[.]ps1$|README(?:[.]ar|[.]en)?[.]md$)'){throw "Out of scope source path $p"}
+            }
+            git diff --exit-code
+            if($LASTEXITCODE -ne 0){throw 'Unstaged source diff'}
+            Write-Host "Verified exact $($pair.Name) => $($pair.After)"
+          }
+          "OUZEN_PRODUCT=$product" >> $env:GITHUB_ENV
+          "OUZEN_TESTS=$tests" >> $env:GITHUB_ENV
+          "OUZEN_CAPSULE=$capsule" >> $env:GITHUB_ENV
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - id: mingw
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: MINGW64
+          update: false
+          cache: false
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+      - name: Validate pinned compiler and SDK
+        shell: pwsh
+        env:
+          MSYS2_BASE: ${{ steps.mingw.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:OUZEN_PRODUCT
+          if((git write-tree) -cne $env:PRODUCT_TREE_SHA){throw 'Product tree changed'}
+          if((Get-FileHash -LiteralPath (Join-Path $env:OUZEN_CAPSULE 'global.json')).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e' -or (Test-Path -LiteralPath global.json)){throw 'SDK capsule override'}
+          $gccDir=Join-Path $env:MSYS2_BASE 'mingw64\bin'
+          $gxx=Join-Path $gccDir 'g++.exe'
+          $env:PATH="$gccDir;$env:PATH"
+          $gccDir >> $env:GITHUB_PATH
+          if((& $gxx -dumpmachine) -cne 'x86_64-w64-mingw32' -or $LASTEXITCODE -ne 0){throw 'Wrong MinGW target'}
+          $info=& $gxx -v 2>&1 | Out-String
+          Write-Host $info
+          if($info -notmatch 'Thread model: posix'){throw 'POSIX thread model required'}
+          if((dotnet --version) -cne $env:DOTNET_SDK -or $LASTEXITCODE -ne 0){throw 'Wrong .NET SDK'}
+      - name: Run pure fixtures (diagnostic lane, failure retained)
+        id: fixtures
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:OUZEN_PRODUCT
+          $gxx=(Get-Command 'g++' -ErrorAction Stop).Source
+          $nativeTests=@(Get-ChildItem -LiteralPath 'Ouzen.Desktop.Tests' -Filter '*Tests.cpp' -File | Sort-Object Name)
+          foreach($required in @('RulesTests.cpp','ReplacementOptionsTests.cpp','PowerTelemetryTests.cpp','ReferenceFacesTests.cpp','WidgetArrangementTests.cpp','TaskbarReplacementSafetyTests.cpp','WidgetQuickEditTests.cpp','WidgetRenderStatsTests.cpp','WidgetSnapTests.cpp','WorkspacePolicyTests.cpp','ArabicWidgetFacesTests.cpp','NativeMotionTests.cpp','DockIntelligenceTests.cpp','GridMotionTests.cpp')){
+            if($required -cnotin $nativeTests.Name){throw "Mandatory native fixture missing: $required"}
+          }
+          foreach($test in $nativeTests){
+            $exe=Join-Path $env:OUZEN_CAPSULE "$($test.BaseName).exe"
+            & $gxx -std=c++20 -Wall -Wextra -Werror -pedantic -Wno-dangling-reference -IThirdParty -static $test.FullName -o $exe
+            if($LASTEXITCODE -ne 0){throw "$($test.Name) compile failed"}
+            & $exe
+            if($LASTEXITCODE -ne 0){throw "$($test.Name) failed"}
+          }
+          $externalTest=Join-Path $env:OUZEN_TESTS 'TimeAppearanceTests.cpp'
+          $externalExe=Join-Path $env:OUZEN_CAPSULE 'TimeAppearanceTests.exe'
+          & $gxx -std=c++20 -Wall -Wextra -Werror -pedantic -Wno-dangling-reference -IThirdParty -I"$env:OUZEN_PRODUCT/Ouzen.Desktop.Tests" -static $externalTest -o $externalExe
+          if($LASTEXITCODE -ne 0){throw 'External reviewed time appearance C++ fixture compile failed'}
+          & $externalExe
+          if($LASTEXITCODE -ne 0){throw 'Time appearance native fixture failed'}
+          foreach($project in @('Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj','Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj','Ouzen.Desktop.Tests/QuickToolsFixtures/QuickToolsFixtures.csproj','Ouzen.Desktop.Tests/WindowLayoutFixtures/WindowLayoutFixtures.csproj')){
+            if(!(Test-Path -LiteralPath $project)){throw "Required managed fixture missing: $project"}
+            dotnet run --project $project -c Release
+            if($LASTEXITCODE -ne 0){throw "Managed fixture failed $project"}
+          }
+          & (Join-Path $env:OUZEN_TESTS 'Test-PackBLogic.ps1') -SourceRoot $env:OUZEN_PRODUCT
+          if(-not $?){throw 'TimeAppearance and AppShortcut pure fixtures failed'}
+          & (Join-Path $env:OUZEN_TESTS 'Test-QuickSearchLogic.ps1') -SourceRoot $env:OUZEN_PRODUCT
+          if(-not $?){throw 'QuickSearchLogic fixtures failed'}
+          # Build.ps1 must execute the reviewed FileManagerFixtures together with
+          # managed data/lifecycle/workspace and pinned Rust organizer fixtures.
+          if(!(Test-Path -LiteralPath 'Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj') -or !(Select-String -LiteralPath 'Build.ps1' -SimpleMatch 'Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj' -Quiet)){throw 'File-manager pure fixtures not wired into the real build'}
+
+          # Actual aggregate SQLite and named appearance fixture used by production Build.ps1.
+          dotnet run --project Ouzen.Desktop.Tests/Tests.csproj -c Release -- Assets/Ouzen.png
+          if($LASTEXITCODE -ne 0){throw 'Actual aggregate managed fixture failed'}
+      - name: Compile and link actual managed WinUI and native product entrypoints without packaging
+        id: compile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:OUZEN_PRODUCT
+          if((git write-tree) -cne $env:PRODUCT_TREE_SHA -or (dotnet --version) -cne $env:DOTNET_SDK){throw 'Source or SDK changed'}
+          function Invoke-Checked {
+            param([string]$Program,[string[]]$Arguments)
+            & $Program @Arguments
+            if($LASTEXITCODE -ne 0){throw "Compile or fixture failed: $Program"}
+          }
+          $output=Join-Path $env:OUZEN_CAPSULE 'compile-only'
+          if(Test-Path -LiteralPath $output){throw 'Refuse reuse'}
+          New-Item -ItemType Directory -Path $output|Out-Null
+          Invoke-Checked 'dotnet' @('publish','Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj','-c','Release','-r','win-x64','--self-contained','true','-o',$output)
+          # Exact production resource and linker options from pinned Build.ps1.
+          $CoreRes=Join-Path $output 'core.res'
+          $LauncherRes=Join-Path $output 'launcher.res'
+          $CoreExe=Join-Path $output 'Ouzen.Desktop.Core.exe'
+          $LauncherExe=Join-Path $output 'OuzenDesktop.exe'
+          Invoke-Checked 'windres' @('-I.','-i','Ouzen.Desktop.Core/Core.rc','-O','coff','-o',$CoreRes)
+          $Libs='user32 gdi32 shell32 ole32 oleaut32 uuid advapi32 comctl32 shlwapi wtsapi32 iphlpapi pdh dwmapi d2d1 dwrite d3d11 dxgi dcomp windowscodecs gdiplus mfuuid psapi shcore propsys winmm winhttp'
+          $Options=@('-std=c++20','-O1','-s','-static','-municode','-mwindows','-DUNICODE','-D_UNICODE','-IThirdParty','-I.','Ouzen.Desktop.Core/main.cpp',$CoreRes,'-o',$CoreExe)
+          $Options+=$Libs.Split(' ')|ForEach-Object {"-l$_"}
+          Invoke-Checked 'g++' $Options
+          Invoke-Checked 'windres' @('-I.','-i','Ouzen.Desktop.Launcher/Launcher.rc','-O','coff','-o',$LauncherRes)
+          Invoke-Checked 'g++' @('-std=c++20','-O1','-s','-static','-municode','-mwindows','-DUNICODE','-D_UNICODE','-IThirdParty','-I.','Ouzen.Desktop.Launcher/main.cpp',$LauncherRes,'-o',$LauncherExe,'-luser32','-lgdi32','-lshell32','-lole32','-ladvapi32','-lcomdlg32','-luuid')
+          foreach($name in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.exe','Microsoft.WindowsAppRuntime.dll','coreclr.dll','Assets\Ouzen.ico')){
+            $file=Get-Item -LiteralPath (Join-Path $output $name)
+            if($file.Length -le 0){throw "Empty compile output: $name"}
+          }
+          $packages=@(Get-ChildItem -Path $output -Filter *.pri|Where-Object {$_.Name -match '^(Ouzen.*|resources)[.]pri$'})
+          if(!$packages.Count){throw 'Missing actual application PRI'}
+          git diff --exit-code
+          if($LASTEXITCODE -ne 0 -or (git write-tree) -cne $env:PRODUCT_TREE_SHA){throw 'Tracked source changed'}
+          Write-Host 'Actual provisional managed/native entrypoints compiled and linked; separate fixture outcome still required.'
+      - name: Final strict compile-only outcome
+        if: always()
+        shell: pwsh
+        env:
+          FIXTURE_RESULT: ${{ steps.fixtures.outcome }}
+          COMPILE_RESULT: ${{ steps.compile.outcome }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:FIXTURE_RESULT -cne 'success' -or $env:COMPILE_RESULT -cne 'success'){throw "Provisional preflight failed: fixtures=$env:FIXTURE_RESULT compile=$env:COMPILE_RESULT"}
+          Write-Host 'PASS PROVISIONAL COMPILE ONLY: actual managed/native entrypoints linked, pure fixtures passed; Rust package, installer, runtime, final rebased product and release NOT tested.'
