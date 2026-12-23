@@ -163,8 +163,8 @@ inline Policy compute(const J &s, const Context &c, bool safe) {
 inline bool periodicPanel(const J &item) {
     const auto type = str(item, "type");
     if (type == "dock")
-        return flag(item, "indicator", true) || flag(item, "running");
-    static const std::set<string> fixed = {"group",    "text",    "notes", "todo", "photo",      "weather",
+        return flag(item, "replaceBar") || flag(item, "indicator", true) || flag(item, "running");
+    static const std::set<string> fixed = {"compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
                                            "launcher", "actions", "media", "fps",  "temperature"};
     return !fixed.count(type);
 }

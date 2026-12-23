@@ -5,6 +5,8 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
+    readonly FontFamily InterfaceFont=new("ms-appx:///Assets/Fonts/Harmattan-Regular.ttf#Harmattan, Segoe UI");
+    readonly FontFamily StrongFont=new("ms-appx:///Assets/Fonts/Harmattan-Bold.ttf#Harmattan, Segoe UI");
     static bool ValidColor(string s) => s.Length == 7 && s[0] == '#' && uint.TryParse(s[1..], NumberStyles.HexNumber, null, out _);
     static Color Colour(string s, byte a = 255)
     {
@@ -20,13 +22,14 @@ internal sealed partial class MainWindow
     {
         Text = s,
         FlowDirection = Ar && s.Any(c => c >= 0x0600 && c <= 0x06FF) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-        FontSize = size * zoom,
+        FontSize = size * zoom * (size<22?1.22:1.12),
+        LineStackingStrategy=LineStackingStrategy.BlockLineHeight,LineHeight=size * zoom * 1.46,
         Foreground = Brush(colour ?? fg),
         FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
         TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center,
-        FontFamily = new FontFamily(Ar ? "Segoe UI" : "Segoe UI Variable Text, Segoe UI")
+        FontFamily = bold?StrongFont:InterfaceFont
     };
     TextBlock Hint(string text) => Txt(text, 13, false, muted, true);
     static FontIcon Glyph(string code, double size = 17) => new() { Glyph = code, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
@@ -37,7 +40,7 @@ internal sealed partial class MainWindow
     }
     Button MakeButton(string title, bool primary, string? glyph)
     {
-        var b = new Button { Content = title, FontSize = 13 * zoom, MinHeight = 34, Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(8), Background = Brush(primary ? accent : elevated), BorderBrush = Brush(primary ? accent : border), Foreground = Brush(primary ? "#FFFFFF" : fg) };
+        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = 34, Padding = new Thickness(14, 3, 14, 4), CornerRadius = new CornerRadius(22), Background = Brush(primary ? accent : elevated), BorderBrush = Brush(primary ? accent : border), Foreground = Brush(primary ? "#FFFFFF" : fg) };
         if (glyph != null)
         {
             var r = Row(8);
@@ -122,7 +125,7 @@ internal sealed partial class MainWindow
             row.Children.Add(child);
         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
     }
-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
     StackPanel Section(string title, string? note = null)
     {
         var p = Stack(12);
@@ -159,7 +162,7 @@ internal sealed partial class MainWindow
     static Border Round(UIElement content, double radius = 8) => new() { Child = content, CornerRadius = new CornerRadius(radius) };
     TextBox Field(StackPanel parent, string label, string text = "", bool multiline = false)
     {
-        var t = new TextBox { Header = label, Text = text, CornerRadius = new CornerRadius(6), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
+        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17,Header = label, Text = text, CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
         parent.Children.Add(t);
         return t;
     }
@@ -173,7 +176,7 @@ internal sealed partial class MainWindow
     }
     ComboBox Select(StackPanel parent, string label, IList<string> labels, int index, Action<int>? change = null)
     {
-        var c = new ComboBox { ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(6) };
+        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(13) };
         if (label.Length != 0)
             c.Header = label;
         c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && !rendering) change?.Invoke(c.SelectedIndex); };

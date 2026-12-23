@@ -11,33 +11,6 @@ internal sealed partial class MainWindow
     Obj wallOptions = new();
     string optionsId = "";
     string TypeName(string t) => t switch { "image" => L("Image", "صورة"), "video" => L("Video", "فيديو"), _ => "GIF" };
-    static readonly string[] CollectionFiles = ["Mountain Lake.png", "Night City.mp4", "Forest River.jpg",
-        "Aurora.mp4", "Abstract Waves.gif", "Cherry Blossom.jpg", "Space Nebula.mp4", "Rainy Window.mp4", "Ocean Sunset.jpg", "Blue Current.mp4"];
-    static IEnumerable<Wall> Collection()
-    {
-        foreach (var file in CollectionFiles)
-        {
-            string name = Path.GetFileNameWithoutExtension(file);
-            string path = Path.Combine(Library.Assets, "Wallpapers", file);
-            if (!File.Exists(path)) continue;
-            string resolution = file switch
-            {
-                "Mountain Lake.png" => "1672 × 941",
-                "Abstract Waves.gif" => "544 × 306",
-                "Blue Current.mp4" => "1600 × 900",
-                _ => Wall.Kind(file) == "video" ? "1920 × 1080" : "3840 × 2160"
-            };
-            string cover = Path.Combine(Library.Assets,"Covers",name + ".jpg");
-            yield return new Wall(path, name, Wall.Kind(file), resolution, cover, false, 0, "");
-        }
-    }
-    void SeedCollection()
-    {
-        var key = "collection-102-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Library.Assets)))[..16];
-        if (db.Load("system").ContainsKey(key)) return;
-        foreach (var w in Collection().Take(9)) db.Add(w);
-        db.Save("system", key, new Obj { { "v", 1 } });
-    }
     static string QualityLabel(Wall w) => w.Resolution switch {
         "3840 × 2160" => "4K", "1920 × 1080" => "1080p", "1280 × 720" => "720p",
         _ => w.Type == "gif" ? "" : w.Resolution
@@ -214,12 +187,7 @@ internal sealed partial class MainWindow
         Tip(b,label);
         return b;
     }
-    IEnumerable<Wall> GalleryItems()
-    {
-        var library = vm.Walls.ToDictionary(w => w.Path,StringComparer.OrdinalIgnoreCase);
-        foreach (var item in Collection())
-            yield return library.GetValueOrDefault(item.Path, item);
-    }
+    IEnumerable<Wall> GalleryItems() => vm.Walls.Where(w=>w.Star);
     void WallPage()
     {
         var list = vm.Filtered(gallery ? GalleryItems() : null).ToList();
@@ -286,7 +254,14 @@ internal sealed partial class MainWindow
             heading.Children.Add(Act(L("Favorites only  ×","المفضلة فقط  ×"), () => FilterWalls("all"),true,"\uE735"));
         if (list.Count == 0)
         {
-            items.Children.Add(Box(Hint(L("Drop images, GIFs, MP4, WebM or MKV here, or change the current filter.", "اسحب صورًا أو ملفات GIF أو MP4 أو WebM أو MKV إلى هنا، أو غيّر الفلتر.")), 28));
+            var empty=Stack(16);empty.Margin=new Thickness(8,50,8,50);
+            empty.Children.Add(Symbol(gallery?"\uEB51":"\uEB9F",43,accent));
+            empty.Children.Add(CenterLabel(gallery?L("No matching favorites","لا توجد مفضلات مطابقة"):vm.Walls.Count==0?L("Your wallpapers","خلفياتك"):L("No matches","لا توجد نتائج"),24,true));
+            empty.Children.Add(CenterLabel(gallery?L("Mark a wallpaper with a star","أضف نجمة لإحدى خلفياتك"):L("Drop a photo, video or GIF here","اسحب صورة أو فيديو أو ملف GIF إلى هنا"),16,false,muted));
+            var pick=Btn(L("Choose files","اختيار ملفات"),async()=>await AddFiles((await Pick(true,Extensions)).Select(x=>x.Path)),true,"\uE8E5");
+            pick.HorizontalAlignment=HorizontalAlignment.Center;
+            empty.Children.Add(pick);
+            items.Children.Add(Box(empty,22));
             return;
         }
         vm.Selected = list.FirstOrDefault(w => w.Path == vm.Selected?.Path) ?? list[0];

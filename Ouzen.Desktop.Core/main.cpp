@@ -19,7 +19,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.1.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.2.0");
     Shell_NotifyIconW(NIM_ADD, &tray);
 }
 inline bool measuring() {
@@ -325,6 +325,9 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MEASUREITEM:
             if (trayStyle::measure(reinterpret_cast<MEASUREITEMSTRUCT*>(lp))) return TRUE;
             break;
+        case WM_APP+733:
+            menu();
+            return 0;
         case TrayMsg:
             if(lp==NIN_BALLOONUSERCLICK && updates::enabled() && updates::newest>updates::installed) {
                 launch(L"https://github.com/osama2005/Ouzen-Desktop/releases/latest");
@@ -457,6 +460,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int) {
     using namespace ouzen;
     instance = h;
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+    if(!wcsncmp(args,L"--watch-bar ",12))return taskbar::watch(args);
     if(!wcscmp(args,L"--release-check")) {
         try{return static_cast<int>(updates::query());}catch(...){return 1;}
     }

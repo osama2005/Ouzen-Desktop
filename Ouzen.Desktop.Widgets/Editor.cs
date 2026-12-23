@@ -6,6 +6,11 @@ internal sealed partial class MainWindow
     string selectedId = "";
     string Kind => vm.Page == "dock" ? "docks" : vm.Page;
     static readonly (string id, string en, string ar, string glyph)[] Widgets = [
+    ("dayprogress","Day progress","تقدّم اليوم","\uE916"),("yearprogress","Year progress","تقدّم السنة","\uE787"),
+    ("vertical","Vertical clock","ساعة عمودية","\uE823"),("compass","Pointer compass","بوصلة المؤشر","\uE707"),
+    ("week","Week planner","تقويم الأسبوع","\uE8BF"),("planner","Date and month","تاريخ وتقويم","\uE787"),
+    ("forecast","Hourly forecast","توقّعات الساعات","\uE753"),("steps","Steps · manual","الخطوات · يدوي","\uE7FC"),
+    ("meeting","Next appointment","الموعد القادم","\uE823"),("agenda","Today’s agenda","جدول اليوم","\uE9D5"),
     ("clock","Digital clock","ساعة رقمية","\uE823"),("analog","Analog clock","ساعة عقارب","\uE121"),("date","Date","التاريخ","\uE787"),("calendar","Calendar","التقويم","\uE8BF"),
  ("weather","Weather","الطقس","\uE706"),("cpu","CPU usage","المعالج","\uE950"),("gpu","GPU usage","معالج الرسوميات","\uE7F4"),("ram","Memory","الذاكرة","\uE964"),
  ("storage","Storage","التخزين","\uEDA2"),("network","Network speed","سرعة الشبكة","\uE968"),("battery","Battery","البطارية","\uE850"),
@@ -45,6 +50,26 @@ internal sealed partial class MainWindow
         var v = new Obj{{"id",Access.Id()},{"type",type},{"name",name},{"enabled",true},{"x",32+n%4*32},{"y",40+n%6*50},
    {"size",type switch{"calendar"=>15,"clock"=>36,"notes" or "todo" or "storage" or "clipboard" or "weather"=>15,_=>21}},
    {"width",type=="calendar"?280:292},{"height",type switch{"calendar"=>236,"notes" or "todo" or "group" or "photo" or "analog"=>246,_=>120}},{"items",new Arr()}};
+        if(Kind=="widgets"){
+            v["face"]=dotFace?"dots":"studio"; v["night"]=cardDark??!light;
+            if(type is "clock" or "world")v["seconds"]=false;
+            v["radius"]=22;v["font"]="Harmattan";v["opacity"]=100;
+            v["title"]=type is not ("vertical" or "clock" or "analog" or "compass" or "dayprogress" or "yearprogress" or "date" or "planner" or "calendar" or "week");
+            (int cw,int ch)=type switch{
+                "dayprogress"=>(188,156),"yearprogress"=>(244,244),"steps"=>(184,160),"vertical"=>(104,208),
+                "analog" or "compass"=>(184,184),"date"=>(150,154),"agenda"=>(334,222),
+                "clock"=>(310,153),"week"=>(332,146),"planner"=>(405,214),"calendar"=>(280,248),
+                "forecast"=>(385,163),"weather"=>(246,160),_=>(v.I("width"),Math.Max(v.I("height"),146))};
+            v["width"]=cw;v["height"]=ch;
+            if(type is "dayprogress" or "yearprogress" or "calendar" or "week" or "planner" or "date")v["refresh"]=45;
+            if(type=="steps"){v["count"]=0;v["goal"]=10000;}
+            if(type=="meeting"){
+                var what=await Prompt(L("Appointment title","عنوان الموعد"));
+                if(what==null)return;
+                v["text"]=what;
+                v["until"]=DateTimeOffset.Now.AddHours(1).ToUnixTimeSeconds().ToString();
+            }
+        }
         if (type == "clipboard" && !await Confirm(L("Show the first 160 characters of your clipboard on the desktop? Anyone looking at the screen can see it.", "عرض أول 160 حرفًا من الحافظة على سطح المكتب؟ قد يراها أي شخص ينظر للشاشة.")))
             return;
         if (type is "photo" or "music" or "launcher")
@@ -57,9 +82,9 @@ internal sealed partial class MainWindow
         }
         if (type == "countdown")
             v["until"] = DateTimeOffset.Now.AddHours(1).ToUnixTimeSeconds().ToString();
-        if (type == "weather" && !await Weather(v))
+        if ((type is "weather" or "forecast") && !await Weather(v))
             return;
-        if (type is "text" or "notes" or "todo")
+        if (type is "text" or "notes" or "todo" or "agenda")
         {
             var p = Stack();
             var t = Field(p, L("Text · one task per line", "النص، كل مهمة في سطر"), "", true);
@@ -102,9 +127,12 @@ internal sealed partial class MainWindow
         var a = Parse(lat.Text, 90);
         var b = Parse(lon.Text, 180);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        var url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={a:F3}&longitude={b:F3}&current=temperature_2m");
+        var url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={a:F3}&longitude={b:F3}&current=temperature_2m,weather_code&hourly=temperature_2m&forecast_hours=6&timezone=auto");
         var data = Node.Parse(await http.GetStringAsync(url))!;
         obj["text"] = $"{data["current"]!["temperature_2m"]} °C   ·   {DateTime.Now:g}\nOpen-Meteo";
+        obj["code"]=data["current"]?["weather_code"]?.GetValue<int>()??-1;
+        var hourly=data["hourly"]!;
+        obj["hours"]=string.Join("    ",Enumerable.Range(0,Math.Min(6,hourly["time"]!.AsArray().Count)).Select(n=>$"{hourly["time"]![n]!.ToString()[11..13]}h {hourly["temperature_2m"]![n]}°"));
         obj["lat"] = lat.Text;
         obj["lon"] = lon.Text;
         return true;
@@ -173,9 +201,23 @@ internal sealed partial class MainWindow
         int i = S.A(Kind).IndexOf(v);
         string type = o.S("type");
         ButtonFull(p, L("Apply changes", "تطبيق التغييرات"), () => Mutate(arr => arr[i] = o.Copy()), true, "\uE73E");
+        if(widget){
+            var dark=o.B("night",true);
+            Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن"]:["Light","Dark"],dark?1:0,k=>{
+                o["night"]=k==1;o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
+            });
+            Choice(p,L("Design","التصميم"),o,"face",["studio","dots"],Ar?["ناعم","منقّط"]:["Studio","Dots"],"studio");
+            if(type=="steps"){
+                Num(p,L("Steps entered manually","الخطوات المدخلة يدويًا"),o,"count",0,0,999999);
+                Num(p,L("Goal","الهدف"),o,"goal",10000,1,999999);
+            }
+            if(type is "dayprogress" or "yearprogress")p.Children.Add(Hint(L("Click the card to switch between day and year.","انقر على البطاقة للتبديل بين اليوم والسنة.")));
+            if(type is "calendar" or "week" or "planner")p.Children.Add(Hint(L("Scroll to browse. Click the center for today.","مرّر للتنقّل وانقر في الوسط للعودة لليوم.")));
+            if(type=="compass")p.Children.Add(Hint(L("Follows your pointer, not magnetic north. Click to freeze.","يتبع السهم مؤشر الماوس. انقر لتثبيته.")));
+        }
         RangeControl(p,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
-        ColorChoices(p,L("Background","الخلفية"),o,"bg","#20242E");
-        if(widget)ColorChoices(p,L("Text","النص"),o,"fg","#F4F5F7");
+        ColorChoices(p,L("Background","الخلفية"),o,"bg",widget&&!o.B("night",true)?"#FFFFFF":"#20242E");
+        if(widget)ColorChoices(p,L("Text","النص"),o,"fg",!o.B("night",true)?"#111217":"#F4F5F7");
         RangeControl(p,L("Corners","الزوايا"),o,"radius",14,0,90," px");
         SetText(p, L("Name", "الاسم"), o, "name");
         Choice(p, L("Display", "الشاشة"), o, "screen", DisplayKeys(false), DisplayNames(false));
@@ -195,11 +237,11 @@ internal sealed partial class MainWindow
         }
         else
         {
-            if (type is "notes" or "todo" or "text")
+            if (type is "notes" or "todo" or "text" or "agenda" or "meeting")
                 SetText(p, L("Content", "المحتوى"), o, "text", "", true);
             if (type == "pomodoro")
                 Num(p, L("Minutes", "الدقائق"), o, "minutes", 25, 1, 180);
-            if (type == "countdown")
+            if (type is "countdown" or "meeting")
             {
                 var target = DateTimeOffset.FromUnixTimeSeconds(long.TryParse(o.S("until"), out long t) ? t : 0).ToLocalTime();
                 var pick = new CalendarDatePicker { Date = target };
@@ -216,7 +258,7 @@ internal sealed partial class MainWindow
             }
             if (type == "world")
                 Num(p, L("UTC offset in minutes", "فرق التوقيت بالدقائق"), o, "offset", 0, -720, 840);
-            if (type == "weather")
+            if (type is "weather" or "forecast")
                 ButtonFull(p, L("Refresh weather", "تحديث الطقس"), async () => { if (await Weather(o)) await Mutate(arr => arr[i] = o.Copy()); });
             if (type is "clock" or "world")
                 Bool(p, L("Show seconds", "عرض الثواني"), o, "seconds", true);
@@ -267,7 +309,7 @@ internal sealed partial class MainWindow
         SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
         if (widget)
         {
-            SetText(p, L("Font", "الخط"), o, "font", "Segoe UI");
+            SetText(p, L("Font", "الخط"), o, "font", "Harmattan");
             Num(p, L("Font size", "حجم الخط"), o, "size", 20, 9, 136);
         }
         if (!dock)

@@ -3,7 +3,8 @@
 param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Portable, [string]$PreviousInstaller)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'This integration check requires a clean GitHub-hosted runner.'}
-$installation = "$env:LOCALAPPDATA\Programs\OuzenDesktop"
+$defaultInstall = "$env:LOCALAPPDATA\Programs\OuzenDesktop"
+$installation = "$env:RUNNER_TEMP\Ouzen custom path"
 $state = "$env:LOCALAPPDATA\OuzenDesktop"
 if ((Test-Path $state) -or (Test-Path $installation)) {throw 'Expected an unused Windows user profile'}
 $exe = 'OuzenDesktop.exe'
@@ -17,6 +18,7 @@ public static class OuzenWindow {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out System.Drawing.Rectangle r);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
@@ -64,7 +66,7 @@ function Save-QuickView($ui,$file) {
 }
 $os=Get-CimInstance Win32_OperatingSystem
 Write-Host "Environment $($os.Caption) build $($os.BuildNumber)"
-$installerProcess=Start-Process $Installer -ArgumentList '/S' -PassThru
+$installerProcess=Start-Process $Installer -ArgumentList "/S /D=$installation" -PassThru
 if (!$installerProcess.WaitForExit(120000) -or $installerProcess.ExitCode -ne 0) {throw 'Setup failed'}
 $portableDir=Join-Path $env:RUNNER_TEMP 'Ouzen portable'
 [IO.Compression.ZipFile]::ExtractToDirectory($Portable,$portableDir)
@@ -75,26 +77,30 @@ foreach ($entry in Get-ChildItem $portableApp -File -Recurse -Force) {
     if ((Get-FileHash $entry.FullName).Hash -ne (Get-FileHash $dest).Hash) {throw "Installation mismatch $dest"}
     $count++
 }
+if ((Test-Path "$portableApp\Assets\Wallpapers") -or (Test-Path "$portableApp\Assets\Covers") -or (Test-Path "$portableApp\Assets\Themes") -or !(Test-Path "$portableApp\Assets\Fonts\Harmattan-Regular.ttf")) {throw 'Asset mismatch'}
+Write-Host "PASS custom installation path, Harmattan and clean assets"
 Write-Host "PASS installer and all $count portable files match"
 $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Ouzen Desktop.lnk'
 $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne "$installation\$exe") {throw 'Incorrect desktop shortcut'}
 # Seed a private local fixture for the notice. This never creates a public release.
 New-Item -ItemType Directory -Path $state -Force | Out-Null
-@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.2.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
+@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.3.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $env:OUZEN_CHECK_UI='1'
 $env:OUZEN_CHECK_NOTICE='1'
 function Check-Library($language) {
     $file="$state\Library-$language.png"
-    Wait-For { (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 260
+    Wait-For {
+        if ((Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern 'System.InvalidOperationException:|Transition unavailable')) {throw 'UI interaction or animation failed'}
+        (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 260
     if (!(Select-String -Path "$state\ui.log" -Pattern "Release notification passed $language")) {throw 'Release notice missing'}
-    if ((Get-Item $file).Length -lt 170000) {throw "Empty capture $language"}
-    foreach ($screen in @('Home','Library','Details','Widgets','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance','Updates')) {
+    if ((Get-Item $file).Length -lt 10000) {throw "Empty capture $language"}
+    foreach ($screen in @('Home','Library','Details','Widgets','Widgets-Dark','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance','Updates')) {
         $img="$state\$screen-$language.png"
         if (!(Test-Path $img) -or (Get-Item $img).Length -lt 10000) {throw "Missing $screen $language"}
         Copy-Item $img "$PSScriptRoot\Screens\" -Force
     }
-    Write-Host "PASS $language 15 views, 9 images, filters, search, gallery, details, widget creation, duplication, groups, undo and redo"
+    Write-Host "PASS $language 16 views, empty library, local import, search, favorites, details, widget creation, duplication, groups, undo and redo"
 }
 $launcher=Start-Process $shortcut.TargetPath -PassThru
 if (!$launcher.WaitForExit(30000)) {throw 'Default shortcut did not open the full editor'}
@@ -142,8 +148,8 @@ foreach ($idx in 0..10) {
     $full.Refresh()
     if ($full.HasExited -or !$full.Responding) {throw "Editor stopped at page $idx"}
 }
-if (!(Select-String -Path "$state\ui.log" -Pattern 'Library ready, [1-9]') -or (Select-String -Path "$state\ui.log" -Pattern 'Exception:|Fatal ')) {throw 'Editor logged a failure or the library is empty'}
-Write-Host 'PASS full editor, built-in library and all navigation requests'
+if (!(Select-String -Path "$state\ui.log" -Pattern 'Library ready, [0-9]') -or (Select-String -Path "$state\ui.log" -Pattern 'Exception:|Fatal ')) {throw 'Editor logged a failure or the library is empty'}
+Write-Host 'PASS full editor, local library and all navigation requests'
 Close-UI $full
 Close-Engine
 $un=Start-Process "$installation\Uninstall.exe" -ArgumentList '/S' -PassThru
@@ -153,7 +159,7 @@ if (!(Test-Path "$state\settings.json")) {throw 'Uninstaller removed personal se
 Write-Host 'PASS clean shutdown and uninstall with preserved user data'
 Remove-Item Env:\OUZEN_CHECK_UI
 Remove-Item Env:\OUZEN_CHECK_NOTICE
-@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.0.2'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
+@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.1.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $q=Get-Quick "$portableApp\$exe"
 Close-UI $q
 Close-Engine
@@ -161,8 +167,9 @@ Write-Host 'PASS extracted portable program started, connected and exited'
 
 # Exercise the real upgrade path only against the previously verified Ouzen release.
 if ($PreviousInstaller) {
-    $oldHash='d61ea95ecbc37aeab67bc880522e8a02507ac9b335601e451b9f889fa42fe4e2'
-    if ((Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne $oldHash) {throw 'Unexpected 1.0.2 installer hash'}
+    $installation=$defaultInstall
+    $oldHash='7da0956b3836c24a72915315081dc7a8ddbd478ebc087ad8fd5f025cc0688d3e'
+    if ((Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne $oldHash) {throw 'Unexpected 1.1.0 installer hash'}
     $old=Start-Process $PreviousInstaller -ArgumentList '/S' -PassThru
     if (!$old.WaitForExit(120000) -or $old.ExitCode -ne 0) {throw 'Old installer did not finish'}
     $previous=Get-Quick "$installation\$exe"
@@ -183,10 +190,48 @@ if ($PreviousInstaller) {
     if ($retained.lang -ne 'ar' -or $retained.limit -ne 15) {throw 'Upgraded app lost preferences'}
     Close-UI $after
     Close-Engine
-    Write-Host 'PASS in-place update from 1.0.2 and desktop link, Arabic and low power preference retained'
+    Write-Host 'PASS in-place update from 1.1.0 and desktop link, Arabic and low power preference retained'
 }
 $check=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--release-check' -PassThru
 if (!$check.WaitForExit(22000)) {throw 'Online check timeout'}
 if ($check.ExitCode -gt 1073741824) {
     Write-Host "PASS live GitHub Releases endpoint, numeric version $($check.ExitCode - 1073741824)"
 } else { Write-Warning "GitHub metadata unavailable. Offline behavior applied, code $($check.ExitCode)" }
+
+# Only the disposable test account is used. Exercise real layered windows.
+$settingsFile="$state\settings.json"
+$settings=[IO.File]::ReadAllBytes($settingsFile)
+try {
+    $data=@{schema=1;lang='ar';profile='desktop';githubUpdates=$false;groups=@();docks=@();walls=@{};rules=@();widgets=@(
+        @{id='steps-test';type='steps';face='dots';night=$true;name='الخطوات';enabled=$true;count=40;width=214;height=152}
+    )}
+    $data|ConvertTo-Json -Depth 7|Set-Content $settingsFile -Encoding utf8NoBOM
+    $app=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--background' -PassThru
+    Wait-For { [OuzenWindow]::IsWindowVisible([OuzenWindow]::FindWindow('OuzenPanel','Ouzen Panel')) } 'Missing manual step widget'
+    $hw=[OuzenWindow]::FindWindow('OuzenPanel','Ouzen Panel')
+    $pos=130*65536+188
+    [void][OuzenWindow]::PostMessage($hw,513,1,$pos)
+    [void][OuzenWindow]::PostMessage($hw,514,0,$pos)
+    Wait-For { (Get-Content $settingsFile -Raw|ConvertFrom-Json).widgets[0].count -eq 140 } 'Widget click was not saved'
+    Close-Engine
+    Write-Host 'PASS native card click increased the manual step counter and persisted'
+    $data.widgets=@()
+    $tray=[OuzenWindow]::FindWindow('Shell_TrayWnd','')
+    if($tray -and [OuzenWindow]::IsWindowVisible($tray)){
+        $data.docks=@(@{type='dock';id='bar1';enabled=$true;replaceBar=$true;running=$true;items=@()})
+        $data|ConvertTo-Json -Depth 7|Set-Content $settingsFile -Encoding utf8NoBOM
+        $app=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--background' -PassThru
+        Wait-For { ![OuzenWindow]::IsWindowVisible($tray) -and [OuzenWindow]::IsWindowVisible([OuzenWindow]::FindWindow('OuzenPanel','Ouzen Panel')) } 'Taskbar swap unavailable'
+        [void][OuzenWindow]::PostMessage([OuzenWindow]::FindWindow('Ouzen.Desktop.Engine','Ouzen Engine'),16,0,0)
+        if(!$app.WaitForExit(15000)){throw 'Normal exit failed'}
+        Wait-For { [OuzenWindow]::IsWindowVisible($tray) } 'Taskbar did not return'
+        $app=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--background' -PassThru
+        Wait-For { ![OuzenWindow]::IsWindowVisible($tray) } 'Second taskbar swap failed'
+        Stop-Process -Id $app.Id -Force
+        Wait-For { [OuzenWindow]::IsWindowVisible($tray) } 'Taskbar crash recovery failed'
+        Write-Host 'PASS taskbar replacement, normal restore and crash restore'
+    }else {Write-Host 'SKIP Explorer taskbar unavailable in this Windows session'}
+}finally{
+    if($app -and !$app.HasExited){Stop-Process -Id $app.Id -Force}
+    [IO.File]::WriteAllBytes($settingsFile,$settings)
+}

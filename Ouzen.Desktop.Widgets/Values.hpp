@@ -130,7 +130,7 @@ inline wstring content(const J &item) {
         }
         return duration(elapsed);
     }
-    if (type == "countdown") {
+    if (type == "countdown" || type=="meeting") {
         int64_t t = _wtoi64(wide(item, "until").c_str());
         return duration(std::max<int64_t>(0, t - time(nullptr)));
     }
@@ -210,7 +210,7 @@ inline void press(J &item, int column, int line) {
         clocks[str(item, "id")].toggle();
     else if (type == "recycle")
         ShellExecuteW(nullptr, L"open", L"shell:RecycleBinFolder", nullptr, nullptr, SW_SHOW);
-    else if (type == "todo") {
+    else if (type == "todo" || type=="agenda") {
         string text = str(item, "text");
         size_t p = 0;
         for (int n = 0; n < line; n++) {

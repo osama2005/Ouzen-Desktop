@@ -2,17 +2,34 @@
 #include "Values.hpp"
 #include "../Ouzen.Desktop.Dock/Launch.hpp"
 #include <windowsx.h>
+#include <dwrite_3.h>
+#include "../Ouzen.Desktop.Dock/Taskbar.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
 inline ComPtr<IDWriteFactory> fonts;
 inline ComPtr<IWICImagingFactory> wic;
+inline ComPtr<IDWriteFontCollection1> harmattan;
+inline void localFonts(){
+    ComPtr<IDWriteFactory5> factory;
+    ComPtr<IDWriteFontSetBuilder1> builder;
+    if(FAILED(fonts.As(&factory))||FAILED(factory->CreateFontSetBuilder(&builder)))return;
+    for(auto face:{L"Harmattan-Regular.ttf",L"Harmattan-Bold.ttf"}){
+        ComPtr<IDWriteFontFile> fontFile;
+        if(FAILED(fonts->CreateFontFileReference((folder/L"Assets"/L"Fonts"/face).c_str(),nullptr,&fontFile))
+            ||FAILED(builder->AddFontFile(fontFile.Get())))return;
+    }
+    ComPtr<IDWriteFontSet> set;
+    if(SUCCEEDED(builder->CreateFontSet(&set)))factory->CreateFontCollectionFromFontSet(set.Get(),&harmattan);
+}
 inline void resources() {
     if (!d2d)
         check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), "Direct2D");
-    if (!fonts)
+    if (!fonts){
         check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                   reinterpret_cast<IUnknown **>(fonts.GetAddressOf())),
               "DirectWrite");
+        localFonts();
+    }
     if (!wic)
         check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)),
               "Windows Imaging");
@@ -92,7 +109,7 @@ struct Canvas {
         return brush.Get();
     }
     void label(const wstring &s, float x, float y, float width, float height, float sz, int fg,
-               wstring family = L"Segoe UI", bool start = false) {
+               wstring family = L"Harmattan", bool start = false) {
         if (width <= 0 || height <= 0 || s.empty())
             return;
         if (!rt) {
@@ -113,7 +130,8 @@ struct Canvas {
             return;
         }
         ComPtr<IDWriteTextFormat> f;
-        if (FAILED(fonts->CreateTextFormat(family.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        if(family==L"Harmattan" && !harmattan)family=L"Segoe UI";
+        if (FAILED(fonts->CreateTextFormat(family.c_str(), family==L"Harmattan"?harmattan.Get():nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * scale,
                                            ar ? L"ar-EG" : L"en-US", &f)))
             return;
@@ -178,6 +196,8 @@ struct Panel {
     bool dock, group, vertical = false, drag = false, moved = false, resize = false, folded = false,
                       hidden = false;
     HWND window = nullptr;
+    bool replaces=false;
+    int lead=0;
     RECT box{};
     POINT origin{};
     int x = 0, y = 0, w = 0, h = 0, unit = 0, icon = 36, hover = -1, page = 0, slots = 1;
@@ -202,6 +222,7 @@ struct Panel {
     int px(int n) const {
         return int(std::round(n * scale));
     }
+    #include "Cards.inl"
     int titleH() const {
         return px(group ? 36 : flag(item, "title", true) ? 28 : 0);
     }
@@ -234,7 +255,15 @@ struct Panel {
             unit = px(num(item, "row", 36, 28, 80));
             slots = std::max(1, (h - titleH()) / unit);
         }
-        w = std::min({w, aw, 4096});
+        if(replaces){
+            a=display.bounds;aw=a.right-a.left;ah=a.bottom-a.top;
+            h=std::clamp(int(a.bottom-display.work.bottom),px(38),px(76));
+            w=aw;x=a.left;y=a.bottom-h;vertical=false;
+            icon=std::min(h-px(10),px(num(item,"icon",34,16,128)));unit=icon+px(num(item,"spacing",14,6,40));
+            slots=std::max(1,(w-px(246))/unit);
+            lead=(w-std::min(slots,(int)links.size())*unit)/2;
+        }
+        w = std::min({w, aw, replaces?16384:4096});
         h = std::min({h, ah, 4096});
         x = std::clamp(x, int(a.left), int(a.right) - w);
         y = std::clamp(y, int(a.top), int(a.bottom) - h);
@@ -272,10 +301,18 @@ struct Panel {
         int fg = rgb(item, "fg", 0xf4f5f7), bg = rgb(item, "bg", 0x20242e),
             accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
         auto style = str(item, "style", "modern");
+        if(card() && item.contains("face")){
+            bool dark=flag(item,"night");
+            bg=rgb(item,"bg",dark?0x0b0b0d:0xffffff);
+            fg=rgb(item,"fg",dark?0xffffff:0x111217);
+            if(!item.contains("accent"))accent=dark?0x6594ff:0x2557de;
+        }
         float radius = (float)px(num(item, "radius", 14, 0, 90));
+        if(replaces){bg=0x111825;fg=0xffffff;radius=0;style="solid";}
         if (style == "classic")
             radius = 2;
-        int pad = px(num(item, "pad", 12, 0, 50));
+        if(type=="analog"||type=="compass")radius=.5f*std::min(w,h);
+        int pad = std::min(w/6,px(num(item, "pad", 12, 0, 50)));
         bool outline = flag(item, "border") || style == "outline" || style == "glass",
              shadow = flag(item, "shadow", false);
         float inset = shadow ? 4.f : 1.f;
@@ -287,6 +324,7 @@ struct Panel {
                       : style == "outline"                         ? .18f
                       : style == "solid"                           ? 1.f
                                                                    : .9f;
+        if(card()&&item.contains("face")&&style=="modern")alpha=.98f;
         if (!c.rt)
             c.fill({0, 0, w, h}, bg);
         else
@@ -296,7 +334,14 @@ struct Panel {
         int top = titleH();
         if (!dock && top)
             c.label(wide(item, "name") + (group ? (folded ? L"   +" : L"   −") : L""), pad, px(5), w - 2 * pad,
-                    top, 13, fg, L"Segoe UI", true);
+                    top, 16, fg, L"Harmattan", true);
+        if(replaces){
+            c.label(L"\uE782",0,0,px(53),h,19,fg,L"Segoe MDL2 Assets");
+            c.label(L"Ouzen",px(53),0,px(63),h,15,fg);
+            SYSTEMTIME tm{};GetLocalTime(&tm);
+            c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  ↩",w-px(112),0,px(110),h,15,fg);
+            previousText=two(tm.wMinute);
+        }
         if (dock || group) {
             if (links.empty() && !folded)
                 c.label(tr(L"Drop files here", L"اسحب الملفات هنا"), 0, top, w, h - top, 12, fg);
@@ -304,14 +349,14 @@ struct Panel {
                 auto &link = *links[i + page];
                 bool hot = hover == i + page;
                 if (dock) {
-                    int start = px(8) + i * unit;
+                    int start = (replaces?lead:px(8)) + i * unit;
                     int sz =
                         icon +
                         (hot && flag(item, "zoom", true) && !flag(state, "reduce") && !policy.low ? px(7) : 0);
                     int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
-                        up = vertical ? start + (unit - sz) / 2 : px(10) + (icon - sz) / 2;
+                        up = vertical ? start + (unit - sz) / 2 : replaces?(h-sz)/2:px(10) + (icon - sz) / 2;
                     c.icon(link.icon, left, up, sz);
-                    if (flag(item, "labels") && !vertical)
+                    if (!replaces && flag(item, "labels") && !vertical)
                         c.label(link.label, start, up + sz, unit, px(18), 10, fg);
                     if (link.running && flag(item, "indicator", true)) {
                         auto pos = vertical ? D2D1::Point2F(float(w - 5), float(up + sz / 2))
@@ -335,6 +380,8 @@ struct Panel {
                             L"Segoe UI", true);
                 }
             }
+        } else if((card()||contains({"vertical","meeting","planner","week","forecast","compass","agenda","steps","dayprogress","yearprogress"},type))
+                && drawCard(c,top,pad,fg,accent,bg)){
         } else if (type == "analog") {
             float r = .41f * std::min(w, h - top), cx = w * .5f, cy = top + (h - top) * .5f;
             auto spot = [&](float v, float k) {
@@ -358,9 +405,16 @@ struct Panel {
                 hand(i, .87, 1, fg, 1.6);
             SYSTEMTIME now;
             GetLocalTime(&now);
+            if(dots()&&c.rt){
+                for(int n=0;n<=9;n++){
+                    c.rt->FillEllipse(D2D1::Ellipse(spot(now.wMinute,.083f*n),r*.035f,r*.035f),c.color(fg));
+                    if(n<7)c.rt->FillEllipse(D2D1::Ellipse(spot(now.wHour*5+now.wMinute/12.f,.08f*n),r*.042f,r*.042f),c.color(fg));
+                }
+            }else{
             hand(now.wHour * 5 + now.wMinute / 12.f, 0, .51f, fg, 4);
             hand(now.wMinute, 0, .8f, fg, 2.6f);
-            hand(now.wSecond, 0, .9f, accent, 1.3f);
+            }
+            if(!alternate)hand(now.wSecond, 0, .9f, 0xf5414e, 1.3f);
         } else if (type == "photo") {
             ComPtr<IWICBitmapDecoder> decoder;
             ComPtr<IWICBitmapFrameDecode> image;
@@ -372,7 +426,7 @@ struct Panel {
                 c.label(tr(L"Image missing", L"الصورة غير متاحة"), 0, top, w, h - top, 14, fg);
         } else {
             int size = num(item, "size", 20, 9, 136);
-            auto family = wide(item, "font", "Segoe UI");
+            auto family = wide(item, "font", "Harmattan");
             if (type == "media" || type == "actions")
                 family = L"Segoe MDL2 Assets";
             if (type == "calendar")
@@ -392,7 +446,7 @@ struct Panel {
         if (c.rt && !dock && !folded && !flag(item, "locked"))
             c.rt->DrawLine(D2D1::Point2F(w - 14.f, h - 6.f), D2D1::Point2F(w - 6.f, h - 14.f), c.color(fg, .45f),
                            1.7f);
-        c.present(window, (BYTE)(255 * num(item, "opacity", 98, 12, 100) / 100));
+        c.present(window, replaces?255:(BYTE)(255 * num(item, "opacity", 98, 12, 100) / 100));
     }
     void create() {
         if (group || dock)
@@ -414,6 +468,12 @@ struct Panel {
     }
     void tick() {
         auto now = ticks();
+        if(replaces && taskbar::original){
+            if(!taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT){
+                taskbar::restore();SetTimer(host,3,500,nullptr);return;
+            }
+            if(IsWindowVisible(taskbar::original))ShowWindowAsync(taskbar::original,SW_HIDE);
+        }
         if (dock && flag(item, "autohide")) {
             POINT p;
             GetCursorPos(&p);
@@ -434,8 +494,9 @@ struct Panel {
             return;
         due = now + 1000 * std::max(policy.low ? 5 : 1, num(item, "refresh", dock ? 4 : 1, 1, 3600));
         if (dock) {
-            if (flag(item, "running") || flag(item, "indicator", true)) {
-                if (populate(links, item, true)) {
+            if (replaces || flag(item, "running") || flag(item, "indicator", true)) {
+                SYSTEMTIME tm{};GetLocalTime(&tm);
+                if (populate(links, item, true) || (replaces && previousText!=two(tm.wMinute))) {
                     place();
                     paint();
                 }
@@ -451,7 +512,7 @@ struct Panel {
     int hit(int a, int b) {
         if (!group && !dock)
             return -1;
-        int t = dock ? (vertical ? b : a) - px(8) : b - titleH();
+        int t = dock ? (vertical ? b : a) - (replaces?lead:px(8)) : b - titleH();
         if (t < 0 || t / unit >= slots || t / unit + page >= (int)links.size())
             return -1;
         return t / unit + page;
@@ -491,6 +552,7 @@ struct Panel {
             AppendMenuW(menu, MF_STRING, 5, tr(L"Collapse / expand", L"طي أو توسيع"));
         if (type == "pomodoro" || type == "stopwatch")
             AppendMenuW(menu, MF_STRING, 6, tr(L"Reset timer", L"تصفير المؤقت"));
+        if(!dock&&!group&&index>=0)AppendMenuW(menu,MF_STRING,9,tr(L"Light / dark card",L"تبديل البطاقة بين الفاتح والداكن"));
         if (index >= 0 && !dock)
             AppendMenuW(menu, MF_STRING | (flag(item, "locked") ? MF_CHECKED : 0), 7,
                         tr(L"Lock position", L"تثبيت الموقع"));
@@ -517,6 +579,11 @@ struct Panel {
         }
         if (cmd == 7)
             item["locked"] = !flag(item, "locked");
+        if(cmd==9){
+            item["night"]=!flag(item,"night",true);
+            if(!item.contains("face"))item["face"]="studio";
+            item.erase("bg");item.erase("fg");persist();paint();
+        }
         if (cmd == 8)
             launchUI(dock ? L"--full dock" : group ? L"--full groups" : L"--full widgets");
         if ((cmd >= 2 && cmd <= 5) || cmd == 7) {
@@ -539,7 +606,20 @@ struct Panel {
             SetCapture(window);
             return 0;
         }
+        if(msg==WM_MOUSEWHEEL && (type=="calendar"||type=="week"||type=="planner")){
+            shift=std::clamp(shift+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),-1200,1200);
+            paint();return 0;
+        }
         if (msg == WM_MOUSEMOVE) {
+            if(!drag && type=="compass" && !alternate){
+                float angle=std::atan2(float(a-w/2),float(h/2-b));
+                if(std::abs(angle-pointerAngle)>.04f){pointerAngle=angle;paint();}
+            }
+            if(!drag&&(type=="media"||type=="actions")){
+                int k=std::clamp(a*3/w,0,2);
+                if(k!=hover){hover=k;paint();}
+                TRACKMOUSEEVENT ev{sizeof(ev),TME_LEAVE,window};TrackMouseEvent(&ev);
+            }
             if (drag && !dock && !flag(item, "locked") && index >= 0) {
                 int dx = p.x - origin.x, dy = p.y - origin.y;
                 if (!moved && abs(dx) + abs(dy) < 5)
@@ -598,6 +678,12 @@ struct Panel {
                 persist();
                 place();
                 paint();
+            } else if(replaces && a<px(53))taskbar::startMenu();
+            else if(replaces && a<px(116))launchUI(L"--full dock");
+            else if(replaces && a>=w-px(112)){
+                taskbar::restore();
+                if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
+                requestRefresh();
             } else if (group && b < titleH()) {
                 item["collapsed"] = !folded;
                 persist();
@@ -610,7 +696,16 @@ struct Panel {
                 if (type == "volume")
                     column = a < w / 2 ? 0 : 2;
                 int line = int((b - titleH()) / (num(item, "size", 20, 9, 136) * 1.4f * scale));
-                press(item, column, line);
+                if(type=="dayprogress"||type=="yearprogress"||type=="date"||type=="vertical"||type=="analog"||type=="compass"||type=="weather"||type=="forecast")alternate=!alternate;
+                else if(type=="calendar"||type=="week"||type=="planner"){
+                    int off=type=="planner"?int(w*.35):0;
+                    shift=std::clamp(a<off+(w-off)/4?shift-1:a>off+3*(w-off)/4?shift+1:0,-1200,1200);
+                }else if(type=="clock"||type=="world"){item["seconds"]=!flag(item,"seconds",true);persist();}
+                else if(type=="steps"){item["count"]=std::clamp(num(item,"count",0,0,999999)+(a<w/2?-100:100),0,999999);persist();}
+                else if(type=="agenda"){press(item,column,(b-titleH())/px(36));persist();}
+                else if(contains({"cpu","ram","gpu","battery","network","storage","disk","uptime"},type))launchUI(L"--full monitor");
+                else if(type=="meeting"||type=="countdown")launchUI(L"--full widgets");
+                else press(item, column, line);
                 if (type == "todo") {
                     persist();
                 }
@@ -632,7 +727,8 @@ struct Panel {
             return 0;
         }
         if (msg == WM_RBUTTONUP) {
-            menu(a, b);
+            if(replaces && hit(a,b)<0)PostMessageW(host,WM_APP+733,0,0);
+            else menu(a, b);
             return 0;
         }
         if (msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE) {
@@ -682,10 +778,22 @@ inline void rebuild(bool force) {
     KillTimer(host, 5);
     if (policy.hideWidgets || !want("music"))
         mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);
-    auto add = [](string kind, int index, J entry) {
+    bool replaced=false;
+    auto add = [&](string kind, int index, J entry) {
         try {
             auto panel = std::make_unique<Panel>(kind, index, entry);
+            if(!replaced && panel->dock && flag(entry,"replaceBar")){
+                panel->item["side"]="bottom";panel->item["screen"]="";panel->item["running"]=true;
+                panel->item["through"]=false;panel->item["autohide"]=false;
+                panel->replaces=true;
+            }
             panel->create();
+            if(panel->replaces){
+                if(!IsWindowVisible(panel->window)||!taskbar::begin()){
+                    panel->replaces=false;panel->place();panel->paint();
+                    logError(ar?"تعذر استبدال شريط المهام، تم إبقاء شريط ويندوز.":"Windows taskbar replacement unavailable");
+                }else replaced=true;
+            }
             all.push_back(std::move(panel));
         } catch (std::exception &e) {
             logError(e.what());
@@ -718,6 +826,7 @@ inline void rebuild(bool force) {
                 add(k, i, entry);
             }
         }
+    if(!replaced)taskbar::restore();
     if (!policy.hideWidgets) {
         if (policy.base == "minimal")
             add("widgets", -1,
@@ -755,10 +864,11 @@ inline void tick(bool dockOnly = false) {
             }
 }
 inline void clear() {
+    taskbar::restore();
     all.clear();
     mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);
     wic.Reset();
-    fonts.Reset();
+    harmattan.Reset();fonts.Reset();
     d2d.Reset();
 }
 } // namespace ouzen::panels

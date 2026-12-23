@@ -7,7 +7,7 @@ Unicode true
 !endif
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
 !define APPNAME "Ouzen Desktop"
-Name "Ouzen Desktop 1.1.0"
+Name "Ouzen Desktop 1.2.0"
 OutFile "${OUTPUT}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
@@ -16,11 +16,11 @@ SetCompressorDictSize 8
 ShowInstDetails show
 ShowUninstDetails show
 ManifestDPIAware true
-VIProductVersion "1.1.0.0"
+VIProductVersion "1.2.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
-VIAddVersionKey /LANG=1033 "ProductVersion" "1.1.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "1.2.0"
 VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.1.0.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "1.2.0.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
 !define MUI_ICON "..\Assets\Ouzen.ico"
 !define MUI_UNICON "..\Assets\Ouzen.ico"
@@ -28,6 +28,8 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\OuzenDesktop.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(NotEmpty)"
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -40,6 +42,25 @@ LangString Unsupported ${LANG_ENGLISH} "Windows 10 22H2 or Windows 11, x64, is r
 LangString Unsupported ${LANG_ARABIC} "يتطلب البرنامج ويندوز 10 إصدار 22H2 أو ويندوز 11 بمعمارية x64."
 LangString Incomplete ${LANG_ENGLISH} "Ouzen Desktop could not install all required files. Check disk space and try again."
 LangString Incomplete ${LANG_ARABIC} "تعذّر تثبيت ملفات البرنامج كاملة. تحقق من المساحة ثم أعد المحاولة."
+LangString NotEmpty ${LANG_ENGLISH} "Select an empty folder or your existing Ouzen Desktop installation."
+LangString NotEmpty ${LANG_ARABIC} "اختر مجلدًا فارغًا أو مجلد تثبيت أوزن السابق."
+Function .onVerifyInstDir
+  ${If} ${FileExists} "$INSTDIR\OuzenDesktop.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\Ouzen.Desktop.Core.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\Uninstall.exe"
+    Return
+  ${EndIf}
+  FindFirst $0 $1 "$INSTDIR\*.*"
+  ${DoWhile} $1 != ""
+    ${If} $1 != "."
+    ${AndIf} $1 != ".."
+      FindClose $0
+      Abort
+    ${EndIf}
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+FunctionEnd
 !macro CheckRunning
   FindWindow $1 "Ouzen.Desktop.Engine"
   FindWindow $2 "" "Ouzen Desktop"
@@ -56,6 +77,11 @@ Function .onInit
  SetRegView 64
  ${IfNot} ${Silent}
    !insertmacro MUI_LANGDLL_DISPLAY
+   ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+   ${If} $0 != ""
+   ${AndIf} ${FileExists} "$0\OuzenDesktop.exe"
+      StrCpy $INSTDIR "$0"
+   ${EndIf}
  ${EndIf}
  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
  ${IfNot} ${RunningX64}
@@ -87,7 +113,7 @@ Section "Ouzen Desktop"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Full.lnk" "$INSTDIR\OuzenDesktop.exe" "--full" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.1.0"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.2.0"
  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

@@ -5,7 +5,7 @@ files={f.relative_to(p).as_posix():f for f in p.rglob('*') if f.is_file()}
 names={s.lower() for s in files}
 assert len(names)==len(files)
 assert all(len(f)<180 and ".." not in Path(f).parts and not Path(f).is_absolute() for f in files)
-for f in ['OuzenDesktop.exe','Ouzen.Desktop.UI.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.dll','coreclr.dll','Microsoft.WinUI.dll','e_sqlite3.dll','Microsoft.UI.Xaml.Controls.pri','Microsoft.ui.xaml.dll','WinRT.Runtime.dll','Microsoft.Data.Sqlite.dll','CommunityToolkit.Mvvm.dll','Assets/Ouzen.ico','Assets/Ouzen.png','Assets/Ouzen.svg','Assets/Wallpapers/Mountain Lake.png','Assets/Wallpapers/Blue Current.mp4','README.ar.md','README.md']:
+for f in ['OuzenDesktop.exe','Ouzen.Desktop.UI.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.dll','coreclr.dll','Microsoft.WinUI.dll','e_sqlite3.dll','Microsoft.UI.Xaml.Controls.pri','Microsoft.ui.xaml.dll','WinRT.Runtime.dll','Microsoft.Data.Sqlite.dll','CommunityToolkit.Mvvm.dll','Assets/Ouzen.ico','Assets/Ouzen.png','Assets/Ouzen.svg','Assets/Fonts/Harmattan-Regular.ttf','Assets/Fonts/Harmattan-Bold.ttf','Assets/Fonts/OFL.txt']:
  assert f in files and files[f].stat().st_size>0,f
 for f in ['OuzenDesktop.exe','Ouzen.Desktop.UI.exe','Ouzen.Desktop.Core.exe']:
  pe=pefile.PE(str(files[f]),fast_load=True)
@@ -43,11 +43,8 @@ refs=re.findall(r'Find<\w+>\("(\w+)"\)',Path("Ouzen.Desktop.UI/MainWindow.cs").r
 namesX={e.attrib.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name') for e in shell.iter()}
 assert not set(refs)-namesX,set(refs)-namesX
 print('XAML structure and',len(refs),'view lookups verified in source, compiled XAML resource index present.')
-video=files['Assets/Wallpapers/Blue Current.mp4']
-props=json.loads(subprocess.check_output(['ffprobe','-loglevel','error','-show_streams','-of','json',video]))['streams'][0]
-assert props['codec_name']=='h264' and int(props['nb_frames'])==240 and float(props['duration'])==8
-subprocess.run(['ffmpeg','-v','error','-xerror','-i',video,'-f','null','-'],check=True)
-print('H.264 playback asset successfully decoded. 240 frames in 8 seconds.')
+assert not any(name.startswith(('assets/covers/', 'assets/themes/', 'assets/wallpapers/', 'ouzen.desktop.tests/screens/')) for name in names)
+print('Verified local fonts, no sample media')
 icons=subprocess.check_output(['identify','-format','%w ',files['Assets/Ouzen.ico']]).decode().split()
 assert '16' in icons and '256' in icons
 print('ICO sizes',icons)

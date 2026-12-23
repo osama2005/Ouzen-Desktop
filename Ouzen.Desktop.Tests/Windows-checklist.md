@@ -4,7 +4,7 @@ Use a clean local Windows profile. The automated Server checks cover launch, UI 
 
 ## Automated Windows integration
 
-Run `WindowsIntegration.ps1` only on a disposable GitHub-hosted Windows worker with an unused user profile. It verifies the silent installer against every file in the portable archive and starts the default shortcut target without arguments. The hosted check captures the actual WinUI client area at 1536 × 864, including loaded thumbnails, in both languages. Native window caption buttons are drawn separately by Windows. It checks 15 screens in each language, starting at Home. The test invokes the card and filter controls, searches, switches tabs, opens wallpaper details, adds and duplicates a clock, creates a desktop group and undoes those changes. It also verifies each navigation route, native Quick settings, single-engine reconnection and uninstall with retained data. The optional PreviousInstaller parameter checks the pinned 1.0.2 release, exercises a per-user upgrade, verifies the saved settings and starts Home using the desktop link. The hosted script also seeds an isolated cached version to verify notification text and the action button in both languages. It measures navigation to the next composition callback and separately checks the public GitHub endpoint. It never publishes a test version. The environment flag and hosted-runner guard keep these captures and sample actions out of ordinary sessions.
+Run WindowsIntegration.ps1 only in a fresh disposable Windows GitHub-hosted VM. It checks a custom folder, clean library, local import, window navigation, upgrade, manual step widget interaction and taskbar recovery when Explorer is available.
 
 ## Setup and IPC
 
@@ -17,8 +17,8 @@ Run `WindowsIntegration.ps1` only on a disposable GitHub-hosted Windows worker w
 ## Display, media and power
 
 - [ ] Try Arabic RTL and English LTR at 100%, 125%, 150% and 200% DPI. Include 1280 × 720, 1920 × 1080, 2560 × 1440, ultrawide and 3840 × 2160. Check for clipped controls and focus order.
-- [ ] Confirm that Mountain Lake restores to the previous wallpaper. Test different images on two monitors, one to the left of the primary. Check span, monitor disconnect and return.
-- [ ] Test Blue Current at all four frame caps, then a silent GIF, a video with audio, an unsupported codec and a damaged file. Verify no top-level window obscures the icons. Check mouse and output-volume response.
+- [ ] Confirm that an imported photo restores to the previous wallpaper. Test different images on two monitors, one to the left of the primary. Check span, monitor disconnect and return.
+- [ ] Test a local MP4 at all four frame caps, then a silent GIF, a video with audio, an unsupported codec and a damaged file. Verify no top-level window obscures the icons. Check mouse and output-volume response.
 - [ ] Change Explorer, DPI and display configuration during playback. Lock and unlock, sleep and resume, unplug and reconnect AC, and verify automatic recovery.
 - [ ] Check full-screen detection and game mode with a borderless game and a Direct3D exclusive game. Compare the selected manual profile and post-game state.
 
@@ -43,4 +43,4 @@ Record the Windows build, GPU driver, monitor setup and video codec. Warm each s
 
 ## Artifact checks
 
-After the cross-build, use python3 Ouzen.Desktop.Tests/verify_build.py from the project root with pefile, FFmpeg, ffprobe and ImageMagick installed. To check the installer file payload as well, extract it with 7-Zip into an empty directory and supply that directory as the script's argument. This checks the manifests, binary type, declared WinRT libraries, embedded XAML, uninstall allowlist, bundled video decoding and application icons. It does not run any Windows binaries.
+After the cross-build, use python3 Ouzen.Desktop.Tests/verify_build.py from the project root with pefile and ImageMagick installed. To check the installer file payload as well, extract it with 7-Zip into an empty directory and supply that directory as the script's argument. This checks the manifests, binary type, declared WinRT libraries, embedded XAML, uninstall allowlist, font resources and absence of bundled wallpapers and application icons. It does not run any Windows binaries.

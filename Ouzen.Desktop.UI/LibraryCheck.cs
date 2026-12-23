@@ -17,7 +17,7 @@ internal sealed partial class MainWindow
     {
         await Task.Delay(460);
         if(closed)return;
-        if (name is "Library" or "Themes")
+        if (name is "Themes")
         {
             var grid = items.Children.OfType<Grid>().First();
             foreach (var card in grid.Children.OfType<FrameworkElement>())
@@ -53,7 +53,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains("1.2.0"))
+            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains("1.3.0"))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
             Notice.IsOpen=false;
@@ -61,10 +61,7 @@ internal sealed partial class MainWindow
         await Capture("Home");
         await Press(L("Wallpapers","الخلفيات"));
         await Task.Delay(800);
-        if (vm.Walls.Count != 9 || vm.Selected?.Name != "Mountain Lake" ||
-            items.Children.FirstOrDefault() is not Grid grid || grid.Children.Count != 9 ||
-            inspector.Visibility != Visibility.Visible || coverImages.Values.Count(b=>b.PixelWidth>0)<9)
-            throw new InvalidOperationException($"Library not rendered. {vm.Walls.Count} records, {coverImages.Values.Count(b=>b.PixelWidth>0)} images");
+        if(vm.Walls.Count!=0 || inspector.Visibility==Visibility.Visible) throw new InvalidOperationException("Expected an empty collection");
         await Capture("Library");
         static Button? FindButton(DependencyObject node, string name)
         {
@@ -75,33 +72,34 @@ internal sealed partial class MainWindow
         }
         async Task Press(string name)
         {
-            var b = FindButton(root,name) ?? throw new InvalidOperationException("Missing button " + name);
+            var b=FindButton(root,name);
+            for(int attempt=0;b==null && attempt<15;attempt++){await Task.Delay(120);b=FindButton(root,name);}
+            if(b==null)throw new InvalidOperationException("Missing button " + name);
             var provider = (IInvokeProvider)new ButtonAutomationPeer(b).GetPattern(PatternInterface.Invoke);
             provider.Invoke();
             await Task.Delay(360);
         }
-        await Press("Forest River");
-        if (vm.Selected?.Name != "Forest River" || !optionsId.StartsWith(vm.Selected.Path))
-            throw new InvalidOperationException("Selection did not update the inspector");
+        var fixture=Path.Combine(Library.Assets,"Ouzen.png");
+        await AddFiles([fixture]);
+        if(vm.Walls.Count!=1 || vm.Selected?.Name!="Ouzen")throw new InvalidOperationException("Local import");
         await Press(L("Video","فيديو"));
-        if (vm.Filter != "video" || vm.Selected?.Name != "Night City" || vm.Filtered().Count() != 4)
-            throw new InvalidOperationException("Video filter");
-        search.Text = "rainy";
-        await Task.Delay(670);
-        if (vm.Selected?.Name != "Rainy Window" || vm.Filtered().Count() != 1)
-            throw new InvalidOperationException("Search and filter");
-        await Press(L("Gallery","المعرض"));
-        if (!gallery || vm.Filter != "all" || vm.Query.Length != 0 || GalleryItems().Count() != 10)
-            throw new InvalidOperationException("Gallery");
+        if(vm.Filter!="video"||vm.Filtered().Any())throw new InvalidOperationException("Video filter");
+        await Press(L("Starred","المفضّلة"));
+        if(!gallery || GalleryItems().Any())throw new InvalidOperationException("Favorites");
         await Press(L("Library","المكتبة"));
-        if (gallery || vm.Selected?.Name!="Mountain Lake")
-            throw new InvalidOperationException("Library tab");
-        await Press("Mountain Lake");
+        search.Text="ouze";await Task.Delay(650);
+        if(vm.Filtered().Count()!=1)throw new InvalidOperationException("Search");
+        search.Text="";await Task.Delay(650);
+        await Press("Ouzen");
         if(!wallDetail)throw new InvalidOperationException("No wallpaper details");
         await Capture("Details");
         await Press(L("Back to library","العودة إلى المكتبة"));
+        db.Exec("DELETE FROM media WHERE path=$p0",fixture);vm.Selected=null;
         await Press(L("Widgets","الويدجت"));
         await Capture("Widgets");
+        cardDark=true;dotFace=true;Draw();
+        await Task.Delay(550);await Capture("Widgets-Dark");
+        cardDark=false;dotFace=false;Draw();await Task.Delay(450);
         int widgets=S.A("widgets").Count;
         await Press(L("Digital clock","ساعة رقمية"));
         await Task.Delay(530);

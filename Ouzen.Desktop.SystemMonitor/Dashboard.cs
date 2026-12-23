@@ -103,8 +103,8 @@ internal sealed partial class MainWindow
     FrameworkElement Gauge(string key)
     {
         var field=new Grid {Width=98,Height=91,FlowDirection=FlowDirection.LeftToRight};
-        var bg=new Polyline { Points=new PointCollection(), Stroke=Brush(light?"#E5EAF3":"#303D54"),StrokeThickness=7 };
-        var line=new Polyline { Points=new PointCollection(), Stroke=Brush(MetricColor(key)),StrokeThickness=7 };
+        var bg=new Polyline { Points=new PointCollection(), Stroke=Brush(light?"#E5EAF3":"#303D54"),StrokeThickness=9,StrokeDashArray=new DoubleCollection{.34,.19} };
+        var line=new Polyline { Points=new PointCollection(), Stroke=Brush(MetricColor(key)),StrokeThickness=9,StrokeDashArray=new DoubleCollection{.34,.19} };
         Point At(double value)
         {
             double angle=(142+value*2.56)*Math.PI/180;
@@ -219,23 +219,60 @@ internal sealed partial class MainWindow
         double height=Math.Clamp(root.ActualHeight*.424,240,445);
         var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"));
         var preview=new Grid{Height=height,Background=Brush(surface),CornerRadius=new(13),FlowDirection=FlowDirection.LeftToRight};
-        var img=Picture(DesktopImage(display),height);
-        preview.Children.Add(img);
-        preview.Children.Add(new Border {Background=Brush("#061023",47)});
+        string imagePath=DesktopImage(display);
+        bool photo=imagePath.Length>0;
+        if(photo)
+        {
+            preview.Children.Add(Picture(imagePath,height));
+            preview.Children.Add(new Border {Background=Brush("#061023",75)});
+        }
+        else preview.CornerRadius=new(24);
         var clock=Stack(3);
         clock.HorizontalAlignment=HorizontalAlignment.Center;
         clock.VerticalAlignment=VerticalAlignment.Center;
-        var time=CenterLabel(DateTime.Now.ToString("HH:mm"),Math.Clamp(height*.14,35,58),false,"#FFFFFF");
-        var date=CenterLabel(DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US")),16,false,"#F4F6FE");
+        var time=CenterLabel(DateTime.Now.ToString("HH:mm"),Math.Clamp(height*.14,35,58),false,photo?"#FFFFFF":fg);
+        var date=CenterLabel(DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US")),16,false,photo?"#F4F6FE":muted);
         clock.Children.Add(time);
         clock.Children.Add(date);
+        if(!photo && !S.A("widgets").OfType<Obj>().Any(w=>w.B("enabled",true)) && WidthAvailable>=510)
+        {
+            var week=Stack(6);
+            week.Margin=new Thickness(0,12,0,0);
+            week.Width=Math.Clamp(WidthAvailable*.51,327,510);
+            var culture=new CultureInfo(Ar?"ar-EG":"en-US");
+            var today=DateTime.Today;
+            int shift=0;
+            void ShowWeek()
+            {
+                week.Children.Clear();
+                var start=today.AddDays(shift*7-(int)today.DayOfWeek);
+                var days=Enumerable.Range(0,7).Select(i=>{
+                    var day=start.AddDays(i);
+                    bool active=day==today;
+                    var col=Stack(3);
+                    col.Children.Add(CenterLabel(day.ToString("ddd",culture),12,false,active?"#FFFFFF":muted));
+                    col.Children.Add(CenterLabel(day.Day.ToString(),17,true,active?"#FFFFFF":fg));
+                    return new Border{CornerRadius=new(22),Padding=new(0,7,0,7),Child=col,Background=Brush(active?accent:light?"#F2F5FB":"#222D40")};
+                });
+                week.Children.Add(Across(days,7,5));
+                var nav=Row(8);
+                nav.HorizontalAlignment=HorizontalAlignment.Center;
+                nav.Children.Add(IconBtn("",L("Previous week","الأسبوع السابق"),()=>{if(shift> -520)shift--;ShowWeek();}));
+                nav.Children.Add(Act(shift==0?L("This week","هذا الأسبوع"):start.ToString("MMM yyyy",culture)+" · "+L("Today","اليوم"),()=>{shift=0;ShowWeek();}));
+                nav.Children.Add(IconBtn("",L("Next week","الأسبوع التالي"),()=>{if(shift<520)shift++;ShowWeek();}));
+                week.Children.Add(nav);
+            }
+            ShowWeek();
+            liveDraw.Add(_=>{if(today!=DateTime.Today){today=DateTime.Today;ShowWeek();}});
+            clock.Children.Add(week);
+        }
         if(!S.A("widgets").OfType<Obj>().Any(w=>w.B("enabled",true) && w.S("type")=="clock"))preview.Children.Add(clock);
         liveDraw.Add(_=>{time.Text=DateTime.Now.ToString("HH:mm"); date.Text=DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US"));});
         DesktopPanels(preview,display);
         var change=IconBtn("\uEB9F",L("Change wallpaper","تغيير الخلفية"),()=>Go("walls"));
         change.HorizontalAlignment=HorizontalAlignment.Left;change.VerticalAlignment=VerticalAlignment.Bottom;
         change.Margin=new Thickness(12);change.Foreground=Brush("#FFFFFF");
-        change.Background=Brush("#091424",158);
+        change.Background=photo?Brush("#091424",158):Brush(accent);
         preview.Children.Add(change);
         var right=Stack(12);
         right.FlowDirection=Reading;

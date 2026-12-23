@@ -18,7 +18,7 @@ internal sealed partial class MainWindow
         b.VerticalAlignment=VerticalAlignment.Stretch;
         b.VerticalContentAlignment=VerticalAlignment.Stretch;
         b.Padding=new Thickness(pad);
-        b.CornerRadius=new(11);
+        b.CornerRadius=new(21);
         b.Background=Brush(chosen ? (light?"#DEEBFF":"#172C4F") : surface);
         b.BorderBrush=Brush(chosen?accent:border);
         b.BorderThickness=new Thickness(chosen?2:1);
@@ -94,15 +94,13 @@ internal sealed partial class MainWindow
         var walls=S.O("walls");
         var current=walls.O(display.S("id"));
         if(current.Count==0) current=walls.O("*");
-        var path=current.S("source",current.S("path",display.S("current")));
+        var path=current.S("source",current.S("path"));
         var media=vm.Walls.FirstOrDefault(x=>x.Path==path);
         if(media!=null && media.Type!="image" && File.Exists(media.Cover)) return media.Cover;
         if(File.Exists(path)&&Wall.Kind(path)=="image")return path;
-        return Path.Combine(Library.Assets,"Wallpapers","Mountain Lake.png");
+        return "";
     }
-    static string CoverPath(string name) => Path.Combine(Library.Assets,"Covers",name+".jpg");
-    static string Artwork(string name) => Path.Combine(Library.Assets,"Themes",name+".jpg");
-    void JumpTop(){scroll.ChangeView(null,0,null,true);Draw();}
+    void JumpTop(){var started=Stopwatch.GetTimestamp();scroll.ChangeView(null,0,null,true);Draw();Transition(started);}
     void SideMenu(string[] ids, string[] names, string[] glyphs)
     {
         var menu=Find<StackPanel>("Subnav");

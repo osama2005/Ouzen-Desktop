@@ -86,6 +86,9 @@ internal sealed class Library : IDisposable
         var result = new List<Wall>();
         while (r.Read())
             result.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetInt64(6), r.GetString(7)));
+        // Match the old bundled path and thumbnail together. Never delete a user's file.
+        result.RemoveAll(w => w.Path.EndsWith(@"\Assets\Wallpapers\"+Path.GetFileName(w.Path),StringComparison.OrdinalIgnoreCase)
+            && w.Cover.EndsWith(@"\Assets\Covers\"+Path.GetFileNameWithoutExtension(w.Path)+".jpg",StringComparison.OrdinalIgnoreCase));
         return result;
     }
     public void Add(Wall w) => Exec("INSERT INTO media(path,name,kind,res,cover) VALUES($p0,$p1,$p2,$p3,$p4) ON CONFLICT(path) DO UPDATE SET res=$p3, cover=$p4", w.Path, w.Name, w.Type, w.Resolution, w.Cover);

@@ -12,14 +12,6 @@ internal sealed partial class MainWindow
     {
         var x = Palettes[i];
         var value = new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
-        var art = i switch
-        {
-            0=>Artwork("Blue"),1=>Artwork("Black"),2=>Artwork("Fluent"),3=>Artwork("White"),4=>CoverPath("Rainy Window"),
-            5=>Artwork("Midnight"),6=>Artwork("Ocean"),7=>Path.Combine(Library.Assets,"Wallpapers","Forest River.jpg"),
-            8=>Path.Combine(Library.Assets,"Wallpapers","Ocean Sunset.jpg"),9=>Artwork("Anime"),10=>Artwork("Gaming"),
-            11=>CoverPath("Night City"),12=>CoverPath("Space Nebula"),13=>Artwork("Nordic"),_=>CoverPath("Blue Current")
-        };
-        if(File.Exists(art))value["file"]=art;
         return value;
     }
     int themeFilter;
@@ -129,7 +121,16 @@ internal sealed partial class MainWindow
             var path=item.S("file");
             if(Wall.Kind(path)=="video")path=vm.Walls.FirstOrDefault(w=>w.Path==path)?.Cover??"";
             if(File.Exists(path))tile.Children.Add(Picture(path,tile.Height));
-            else tile.Children.Add(Symbol("\uE790",36,item.S("accent")));
+            else {
+                var demo=Stack(7);demo.Margin=new Thickness(18,15,18,52);
+                var line=Row(6);
+                foreach(string swatch in new[]{item.S("accent"),item.S("fg"),"#9EA6B8"})
+                    line.Children.Add(new Border{Width=14,Height=14,CornerRadius=new(9),Background=Brush(swatch)});
+                demo.Children.Add(line);
+                demo.Children.Add(Txt("Ouzen",21,true,item.S("fg")));
+                demo.Children.Add(new Border{Height=6,Width=72,CornerRadius=new(6),HorizontalAlignment=HorizontalAlignment.Left,Background=Brush(item.S("accent"))});
+                tile.Children.Add(demo);
+            }
             bool selected=name==t.S("name");
             if(selected)tile.Children.Add(CheckMark());
             var row=Pair(Txt(name,15,true,"#FFFFFF"),new Border{Background=Brush(item.S("accent")),Width=14,Height=14,CornerRadius=new(8)});

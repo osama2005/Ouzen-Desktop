@@ -194,7 +194,7 @@ internal sealed partial class MainWindow : Window
             await vm.Read(true);
             if (closed)
                 return;
-            SeedCollection();
+
             ready = true;
             Draw();
             if (!Program.Ready())
@@ -213,7 +213,7 @@ internal sealed partial class MainWindow : Window
             if (S.B("autoUpdates") && S.S("feed").Length > 0)
                 await CheckUpdate(false);
         }
-        catch (Exception e) { Program.Log(e.ToString()); if (closed) return; if (!Program.Launched && Program.Supervised) { willExit = true; Close(); return; } Warn(e.Message); if (!ready) { items.Children.Clear(); items.Children.Add(Btn(L("Reconnect", "إعادة الاتصال"), async () => { await vm.Read(true); SeedCollection(); ready = true; Draw(); }, true)); } }
+        catch (Exception e) { Program.Log(e.ToString()); if (closed) return; if (!Program.Launched && Program.Supervised) { willExit = true; Close(); return; } Warn(e.Message); if (!ready) { items.Children.Clear(); items.Children.Add(Btn(L("Reconnect", "إعادة الاتصال"), async () => { await vm.Read(true);  ready = true; Draw(); }, true)); } }
     }
     async Task ExitAll()
     {
@@ -320,19 +320,20 @@ internal sealed partial class MainWindow : Window
             liveCards.Clear();
             liveDraw.Clear();
             banner.IsOpen = false;
-            foreach (var p in new[] { nav, foot, heading, items, details, quick })
+            foreach (var p in new[] { heading, items, details, quick })
                 p.Children.Clear();
-            brand.Children.Clear();
+
             if (root.ActualWidth >= 1040) expandNarrow=false;
             collapsed = S.B("compact") || (root.ActualWidth < 1040 && !expandNarrow);
-            light = S.S("appearance") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
+            light = S.S("appearance","light") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
+            if(accent=="#287EFF")accent="#2155E8";
             surface = light ? "#FFFFFF" : "#171F2E";
-            border = light ? "#D5D9E2" : "#2A3549";
+            border = light ? "#E9EAF0" : "#2A3549";
             muted = light ? "#545C6B" : "#ADBBD0";
             fg = light ? "#181B21" : "#F4F5F7";
-            elevated = light ? "#E7EDF8" : "#202A3B";
+            elevated = light ? "#F4F5F9" : "#202A3B";
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
             root.FlowDirection = FlowDirection.LeftToRight;
             // Mirror the scrolling viewport and its content together. Mirroring just
@@ -340,10 +341,11 @@ internal sealed partial class MainWindow : Window
             scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
             ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
             heading.FlowDirection = FlowDirection.LeftToRight;
+            rail.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = Brush(light ? "#F3F5F9" : "#0D131F");
-            rail.Background = Brush(light ? "#E9EDF4" : "#141C2A");
+            root.Background = Brush(light ? "#F1F2F6" : "#0D131F");
+            rail.Background = Brush(light ? "#FFFFFF" : "#141C2A");
             try
             {
                 if (AppWindowTitleBar.IsCustomizationSupported())

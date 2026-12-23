@@ -10,9 +10,9 @@ int main() {
         ++checked;
         std::cout << "PASS " << name << '\n';
     };
-    J release={{"tag_name","v1.2.0"},{"draft",false},{"prerelease",false}};
+    J release={{"tag_name","v1.3.0"},{"draft",false},{"prerelease",false}};
     expect(updates::stable(release)>updates::installed,"new stable release");
-    expect(updates::number("v1.1.0")==updates::installed,"installed version is current");
+    expect(updates::number("v1.2.0")==updates::installed,"installed version is current");
     expect(updates::number("1.10.0")>updates::number("1.9.12"),"numeric version ordering");
     expect(updates::number("v1.0.2")<updates::installed,"older release");
     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
@@ -20,7 +20,7 @@ int main() {
     expect(!updates::stable(release),"ignore unpublished drafts");
     release["draft"]=false;release["prerelease"]=true;
     expect(!updates::stable(release),"ignore previews");
-    expect(!updates::number("v1.2.0-beta")&&!updates::number("v1.2.0/shell")&&!updates::number("999999.0.0"),"ignore invalid release tags");
+    expect(!updates::number("v1.3.0-beta")&&!updates::number("v1.3.0/shell")&&!updates::number("999999.0.0"),"ignore invalid release tags");
     J settings = {
         {"schema", 1},
         {"profile", "work"},

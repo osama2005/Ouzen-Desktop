@@ -31,6 +31,7 @@ internal static class Backup
                         continue;
                     }
                     var panel = entry!.AsObject();
+                    if(key=="docks")panel.Remove("replaceBar"); // require local opt-in
                     if (panel.ContainsKey("items"))
                         foreach (var link in panel["items"]!.AsArray())
                         {

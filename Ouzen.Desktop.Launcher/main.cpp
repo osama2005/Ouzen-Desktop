@@ -327,7 +327,7 @@ void build() {
 }
 void fonts() {
     auto make = [](int points, int weight) {
-        for (auto family : {L"Segoe UI", L"Tahoma", L"DejaVu Sans", L"Arial"}) {
+        for (auto family : {L"Harmattan", L"Segoe UI", L"Tahoma", L"DejaVu Sans", L"Arial"}) {
             auto f =
                 CreateFontW(-px(points), 0, 0, 0, weight, 0, 0, 0, ar ? ARABIC_CHARSET : DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, family);
@@ -351,8 +351,8 @@ void fonts() {
     DeleteObject(regular);
     DeleteObject(bold);
     DeleteObject(title);
-    regular = make(16, FW_NORMAL);
-    bold = make(16, FW_SEMIBOLD);
+    regular = make(19, FW_NORMAL);
+    bold = make(19, FW_SEMIBOLD);
     title = make(27, FW_SEMIBOLD);
 }
 constexpr COLORREF bg = RGB(25, 28, 36), side = RGB(34, 38, 48), surface = RGB(37, 41, 50),
@@ -386,7 +386,7 @@ void paint(HDC dc) {
     auto ir = rect(17, 24, 34, 34);
     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, fg);
-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.1.0", L"واجهة خفيفة  ·  1.1.0"), regular, muted);
+    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.2.0", L"واجهة خفيفة  ·  1.2.0"), regular, muted);
     drawText(dc, rect(235, 20, 402, 45), label(page), title, fg);
     auto c = connected ? RGB(54, 179, 126) : RGB(240, 180, 76);
     drawText(dc, rect(622, 26, 142, 34),
@@ -742,6 +742,8 @@ int launch() {
     wchar_t file[32768];
     GetModuleFileNameW(nullptr, file, 32768);
     folder = fs::path(file).parent_path();
+    for(auto face:{L"Harmattan-Regular.ttf",L"Harmattan-Bold.ttf"})
+        AddFontResourceExW((folder/L"Assets"/L"Fonts"/face).c_str(),FR_PRIVATE,nullptr);
     ar = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC;
     PWSTR path = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path))) {
@@ -797,7 +799,7 @@ int launch() {
     modern = fullOnly || !quickOnly;
     if (modern && route < 0)
         page = 0;
-    record("1.1.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+    record("1.2.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW wc{};
     wc.hInstance = instance;

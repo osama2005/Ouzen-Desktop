@@ -41,12 +41,9 @@ if (!$packages.Count) {
 }
 $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length) bytes"}
 Copy-Item Notices -Destination $App -Recurse -Force
-New-Item -ItemType Directory -Path "$App\Ouzen.Desktop.Tests\Screens" -Force | Out-Null
-Copy-Item Ouzen.Desktop.Tests/Screens/*.png -Destination "$App\Ouzen.Desktop.Tests\Screens" -Force
-Copy-Item README*.md -Destination $App -Force
 Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
 if (-not $SkipInstaller) {
-    $Setup=Join-Path $Build 'OuzenDesktop-1.1.0-x64-Setup.exe'
+    $Setup=Join-Path $Build 'OuzenDesktop-1.2.0-x64-Setup.exe'
     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }

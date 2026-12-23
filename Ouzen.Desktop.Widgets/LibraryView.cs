@@ -5,14 +5,14 @@ internal sealed partial class MainWindow
 {
     int WidgetCategory(string type) => type switch
     {
-        "clock" or "analog" or "date" or "world" or "calendar" => 1,
+        "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
         "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
         "media" or "volume" or "music" => 3,
-        "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
+        "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
         "text" or "photo" => 6,
         _ => 5
     };
-    FrameworkElement ClockFace()
+    FrameworkElement ClockFace(string ink,bool dots=false)
     {
         var clock=new Canvas { Width=100,Height=100,FlowDirection=FlowDirection.LeftToRight };
         clock.Children.Add(new Ellipse {Width=100,Height=100,Stroke=Brush(muted),StrokeThickness=1});
@@ -20,57 +20,120 @@ internal sealed partial class MainWindow
         {
             var x=Math.Sin(angle*Math.PI*2);
             var y=-Math.Cos(angle*Math.PI*2);
-            clock.Children.Add(new Line {X1=50+x*start,Y1=50+y*start,X2=50+x*end,Y2=50+y*end,Stroke=Brush(color),StrokeThickness=thickness});
+            clock.Children.Add(new Line {X1=50+x*start,Y1=50+y*start,X2=50+x*end,Y2=50+y*end,Stroke=Brush(color),StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeThickness=thickness});
         }
-        for(int k=0;k<12;k++) Stroke(k/12d,41,45,fg,1.4);
+        for(int k=0;k<12;k++) Stroke(k/12d,41,45,ink,1.4);
         var now=DateTime.Now;
-        Stroke((now.Hour+now.Minute/60d)/12,-4,25,fg,3);
-        Stroke(now.Minute/60d,-5,36,fg,2);
+        if(dots){
+            void Hand(double value,int n){
+                for(int k=0;k<=n;k++)Stroke(value,4*k,4*k+.01,ink,3.2);
+            }
+            Hand((now.Hour+now.Minute/60d)/12,6);
+            Hand(now.Minute/60d,9);
+        }else{
+            Stroke((now.Hour+now.Minute/60d)/12,-4,25,ink,3);
+            Stroke(now.Minute/60d,-5,36,ink,2);
+        }
         Stroke(now.Second/60d,-8,40,accent,1.5);
         return new Viewbox{Child=clock,Height=86};
     }
-    FrameworkElement WidgetArt(string type,string icon, Obj? value=null)
+    bool? cardDark;
+    bool dotFace;
+    int galleryGeneration;
+    static string CardBackground(Obj o) => o.S("bg",o.B("night",true)?"#0B0B0D":"#FFFFFF");
+    FrameworkElement WidgetArt(string type,string icon,Obj? value=null)
     {
-        var textColor=value?.S("fg","#FFFFFF")??fg;
-        if(type=="analog") return ClockFace();
-        var stack=Stack(6);
-        stack.VerticalAlignment=VerticalAlignment.Center;
-        if(type is "clock" or "world" or "date")
-        {
-            var now=type=="world"?DateTime.UtcNow.AddMinutes(value.I("offset",0)):DateTime.Now;
-            if(type!="date") stack.Children.Add(CenterLabel(now.ToString(value.B("seconds")?"HH:mm:ss":"HH:mm"),33,false,textColor));
-            stack.Children.Add(CenterLabel(now.ToString(Ar?"dddd، d MMMM":"ddd, MMM d",new CultureInfo(Ar?"ar-EG":"en-US")),13,false,value!=null?textColor:muted));
+        bool dark=value?.B("night",true)??cardDark??!light;
+        bool dots=value==null?dotFace:value.S("face")=="dots";
+        string ink=value.S("fg",dark?"#FFFFFF":"#131623"), subdued=dark?"#A7ABB6":"#616677";
+        string mark=dots?ink:dark?"#92B5FF":"#184FE5";
+        var now=DateTime.Now;var culture=new CultureInfo(Ar?"ar-EG":"en-US");
+        if(type=="analog")return ClockFace(ink,dots);
+        var p=Stack(2);p.VerticalAlignment=VerticalAlignment.Center;
+        void Label(string t,int size,bool strong=false,string? tone=null)=>p.Children.Add(CenterLabel(t,size,strong,tone??ink));
+        // One path per number keeps the visual tree small.
+        void Dial(string digits,int font,double height){
+            if(!dots){Label(digits,font);return;}
+            ReadOnlySpan<byte> rows=[14,17,17,17,17,17,14,4,12,4,4,4,4,14,14,17,1,2,4,8,31,30,1,1,14,1,1,30,2,6,10,18,31,2,2,31,16,16,30,1,1,30,14,16,16,30,17,17,14,31,1,2,4,8,8,8,14,17,17,14,17,17,14,14,17,17,15,1,1,14,0,0,4,0,4,0,0];
+            var shape=new GeometryGroup();
+            int offset=0;
+            foreach(char ch in digits){
+                int d=ch>='0'&&ch<='9'?ch-'0':10;
+                for(int j=0;j<7;j++)for(int i=0;i<5;i++){
+                    if((rows[d*7+j]&(16>>i))==0)continue;
+                    shape.Children.Add(new EllipseGeometry{Center=new Windows.Foundation.Point(offset+i-(d==10?1:0)+.5,j+.5),RadiusX=.36,RadiusY=.36});
+                }
+                offset+=d==10?3:6;
+            }
+            var canvas=new Canvas{Width=offset-1,Height=7,FlowDirection=FlowDirection.LeftToRight};
+            canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path{Data=shape,Fill=Brush(ink)});
+            p.Children.Add(new Viewbox{Child=canvas,Margin=new Thickness(0,5,0,5),Height=height,MaxWidth=194,HorizontalAlignment=HorizontalAlignment.Center});
         }
-        else if(type=="calendar")
-        {
-            DateTime today=DateTime.Today;
-            var days=new List<UIElement>();
-            for(int i=0;i<(int)new DateTime(today.Year,today.Month,1).DayOfWeek;i++)days.Add(new Border());
-            for(int i=1;i<=DateTime.DaysInMonth(today.Year,today.Month);i++)
-                days.Add(CenterLabel(i.ToString(),10,i==today.Day,i==today.Day?accent:textColor));
-            stack.Children.Add(CenterLabel(today.ToString("MMMM yyyy",new CultureInfo(Ar?"ar-EG":"en-US")),13,true,textColor));
-            stack.Children.Add(Across(days,7,0));
-            stack.Width=151;
-            return new Viewbox{Child=stack,Height=97};
+        void Meter(double part,int cols,int rows,double step){
+            var canvas=new Canvas{Width=step*cols,Height=step*rows,HorizontalAlignment=HorizontalAlignment.Center,FlowDirection=FlowDirection.LeftToRight};
+            var bright=Brush(mark);var faint=Brush(ink,38);
+            for(int i=0;i<cols*rows;i++){
+                var point=new Ellipse{Width=step*.61,Height=step*.61,Fill=i<cols*rows*part?bright:faint};
+                Canvas.SetLeft(point,(i%cols+.18)*step);Canvas.SetTop(point,(i/cols+.18)*step);canvas.Children.Add(point);
+            }
+            p.Children.Add(canvas);
         }
-        else if(type=="music"||type=="media")
-        {
-            stack.Children.Add(Symbol("\uE8D6",31,"#D77DDC"));
-            var symbols=Row(20);
-            symbols.HorizontalAlignment=HorizontalAlignment.Center;
-            foreach(string key in new[]{"\uE892","\uE768","\uE893"})symbols.Children.Add(Symbol(key,16,textColor));
-            stack.Children.Add(symbols);
+        if(type is "vertical" or "world" or "clock"){
+            if(type=="world")now=DateTime.UtcNow.AddMinutes(value.I("offset",0));
+            if(type=="vertical"){Dial(now.ToString("HH"),26,27);Meter(1,3,1,6);Dial(now.ToString("mm"),26,27);}
+            else{
+                Dial(now.ToString(value.B("seconds")?"HH:mm:ss":"HH:mm"),36,39);
+                Label(now.ToString("dddd d MMM",culture),14,false,subdued);
+                Meter(now.Minute/60d,24,1,6);
+            }
+        }else if(type is "dayprogress" or "yearprogress"){
+            bool day=type=="dayprogress";
+            double part=day?now.TimeOfDay.TotalDays:(now.DayOfYear-1+now.TimeOfDay.TotalDays)/(DateTime.IsLeapYear(now.Year)?366:365);
+            Label((day?L("Day","اليوم"):L("Year","السنة"))+"    "+(int)(part*100)+"%",15,true);
+            Meter(part,day?6:10,day?4:10,day?16:7.6);
+        }else if(type=="date"){
+            Label(now.ToString("ddd MMM",culture),16,false,subdued);Dial(now.ToString("dd"),42,49);
+        }else if(type is "calendar" or "week" or "planner"){
+            var today=now.Date;bool week=type=="week";
+            var d=week?today.AddDays(-(int)today.DayOfWeek):new DateTime(today.Year,today.Month,1);
+            Label(today.ToString("MMMM yyyy",culture),15,true);
+            var grid=new List<UIElement>();
+            for(int i=0;i<(int)d.DayOfWeek;i++)grid.Add(new Border());
+            for(int i=0;i<(week?7:DateTime.DaysInMonth(d.Year,d.Month));i++){
+                var date=d.AddDays(i);
+                grid.Add(new Border{Width=23,Height=23,CornerRadius=new(12),Background=Brush(date==today?mark:ink,date==today?(byte)255:(byte)0),
+                    Child=CenterLabel(date.Day.ToString(),14,date==today,date==today?(dots&&dark?"#111217":"#FFFFFF"):ink)});
+            }
+            p.Children.Add(Across(grid,7,1));p.Width=171;
+            if(type=="planner")return SplitViewColumns(CenterLabel(today.ToString("dd"),28,true,ink),new Viewbox{Child=p,Height=86},.32,5);
+            return new Viewbox{Child=p,Height=week?62:102,MaxWidth=185};
+        }else if(type is "media" or "music" or "actions"){
+            var buttons=Row(14);buttons.HorizontalAlignment=HorizontalAlignment.Center;
+            if(type=="music")p.Children.Add(Symbol("\uE8D6",25,mark));
+            int i=0;
+            foreach(var glyph in type=="actions"?new[]{"\uE72E","\uE713","\uE8B7"}:new[]{"\uE892","\uE768","\uE893"}){
+                bool middle=i++==1;
+                buttons.Children.Add(new Border{CornerRadius=new(20),Width=35,Height=35,Background=Brush(middle?mark:ink,middle?(byte)255:(byte)25),Child=Symbol(glyph,15,middle?(dots&&dark?"#111217":"#FFFFFF"):ink)});
+            }
+            p.Children.Add(buttons);
+        }else if(type is "agenda" or "todo"){
+            var tasks=value.S("text");
+            if(tasks=="")tasks=L("Today\nAdd an item","اليوم\nإضافة بند");
+            foreach(string line in tasks.Split('\n').Take(3))p.Children.Add(Pair(Txt(line,14,true,ink),Symbol(line.StartsWith("[x]")?"\uE73E":"\uEA3A",15,mark)));
+        }else if(type is "stopwatch" or "pomodoro"){
+            Label(type=="stopwatch"?"00:00:00":value.I("minutes",25)+":00",26);p.Children.Add(Symbol("\uE768",18,mark));
+        }else if(type is "notes" or "text" && value!=null)Label(value.S("text").Split('\n')[0],16);
+        else{
+            p.Children.Add(Symbol(icon,type=="compass"?48:30,mark));
+            if(type is "cpu" or "ram" or "gpu" or "battery"){
+                var level=recent.LastOrDefault().I(type,-1);
+                Label(level<0?"—":level+"%",18,true);Meter(level/100d,18,2,7);
+            }
+            if(type=="steps")Label("−   "+value.I("count",0)+"   +",21,true);
+            if(type is "weather" or "forecast")Label(value.S("text",L("Choose location","اختيار الموقع")).Split('·')[0],15);
+            if(type=="meeting")Label(value.S("text",L("Set a time","تحديد الموعد")),15);
         }
-        else if(type is "notes" or "todo" or "text" && !string.IsNullOrEmpty(value.S("text")))
-            stack.Children.Add(CenterLabel(value.S("text").Split('\n')[0],16,true,textColor));
-        else
-        {
-            string ink=type switch{"weather"=>"#F4B742","battery" or "network"=>"#46CCAD","volume" or "notes"=>"#AE95FF",_=>textColor};
-            stack.Children.Add(Symbol(icon,37,ink));
-            if(type is "cpu" or "gpu" or "ram")stack.Children.Add(CenterLabel(type.ToUpperInvariant(),13,true,textColor));
-            if(type=="weather" && value!=null)stack.Children.Add(CenterLabel(value.S("text").Split('·')[0],14,true,textColor));
-        }
-        return stack;
+        return p;
     }
     void WidgetLibrary()
     {
@@ -86,22 +149,33 @@ internal sealed partial class MainWindow
             actions.Children.Add(Act(L("Edit widgets","تعديل الويدجت"),()=>{widgetEditor=true;JumpTop();},true,"\uE70F"));
         if(actions.Children.Count>0)heading.Children.Add(Pair(filters,actions));
         else heading.Children.Add(filters);
-        int cols=WidthAvailable>=770?4:WidthAvailable>=525?3:2;
+        bool dark=cardDark??!light;
+        var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
+        var faces=FilterBar(Ar?["ناعم","منقّط"]:["Studio","Dots"],dotFace?1:0,i=>{dotFace=i==1;JumpTop();});
+        heading.Children.Add(Pair(modes,faces));
+        int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
         var tiles=new List<UIElement>();
-        string[] order=["clock","analog","calendar","weather","cpu","gpu","ram","battery","notes","todo","music","network"];
-        foreach(var (id,en,ar,icon) in Widgets.OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length))
-        {
-            if(which!=0 && WidgetCategory(id)!=which || !(en+" "+ar+" "+id).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase))continue;
+        string[] order=["clock","calendar","dayprogress","yearprogress","agenda","week","date","steps","analog","vertical","media","battery","planner","forecast","weather","meeting","compass","volume","cpu","ram","gpu","pomodoro"];
+        var generation=++galleryGeneration;
+        var matches=Widgets.OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
+            .Where(x=>(which==0||WidgetCategory(x.id)==which)&&(x.en+" "+x.ar+" "+x.id).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        if(matches.Length==0){items.Children.Add(Hint(L("No widgets match the current filter.","لا يوجد ويدجت يطابق البحث.")));return;}
+        int next=0;
+        void AddRow(){
+            if(generation!=galleryGeneration||closed||vm.Page!="widgets"||widgetEditor||next>=matches.Length)return;
+            tiles.Clear();
+            foreach(var (id,en,ar,icon) in matches.Skip(next).Take(cols)){
             string name=L(en,ar);
-            var col=Stack(7);
-            var art=new Grid { Height=Math.Clamp((root.ActualHeight-472)/3,98,136) };
+            var col=Stack(5);
+            var art=new Grid { Height=Math.Clamp((root.ActualHeight-472)/3,108,138) };
             art.Children.Add(WidgetArt(id,icon));
             col.Children.Add(art);
-            Line(col);
-            var plus=new Border { Width=24, Height=24, CornerRadius=new(7),Background=Brush(accent),
+
+            var plus=new Border { Width=26, Height=26, CornerRadius=new(14),Background=Brush(dotFace?(dark?"#35363A":"#1B1C21"):accent),
                 Child=Symbol("\uE710",13,"#FFFFFF") };
-            col.Children.Add(Pair(Txt(name,14,true),plus));
+            col.Children.Add(Pair(Txt(name,15,true,dark?"#FFFFFF":"#111217"),plus));
             var tile=Tile(name,col,()=>Run(()=>CreatePanel(id,name)),false,14);
+            tile.Background=Brush(dark?"#0B0B0D":"#FFFFFF");tile.BorderBrush=Brush(dark?"#21242B":"#E9EBF0");
             if(id is "temperature" or "fps")
             {
                 tile.IsEnabled=false;
@@ -111,9 +185,11 @@ internal sealed partial class MainWindow
             }
             tiles.Add(tile);
         }
-        if(tiles.Count==0)items.Children.Add(Hint(L("No widgets match the current filter.","لا يوجد ويدجت يطابق البحث.")));
-        items.Children.Add(Across(tiles,cols,14));
-        if(which is 0 or 2)items.Children.Add(Hint(L("Temperature and game FPS need a supported data source.","تحتاج الحرارة وإطارات الألعاب إلى مصدر بيانات مدعوم.")));
+            next+=cols;
+            items.Children.Add(Across(tiles,cols,14));
+            if(next<matches.Length)DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,AddRow);
+        }
+        AddRow();
     }
     FrameworkElement WidgetStage(Obj selected)
     {
@@ -139,7 +215,7 @@ internal sealed partial class MainWindow
                 var icon=Widgets.FirstOrDefault(x=>x.id==type).glyph??"\uECA5";
                 var block=new Grid { Width=Math.Min(layer.ActualWidth,Math.Max(62,v.I("width",260)*sx)), Height=Math.Min(height,Math.Max(36,v.I("height",120)*sy)),
                     CornerRadius=new(Math.Clamp(v.I("radius",14)*sx,0,40)),BorderBrush=Brush(current?accent:"#8198BC"),
-                    BorderThickness=new(current?2.5:1),Background=Brush(v.S("bg","#152540"),(byte)Math.Clamp(v.I("opacity",96)*2.25,20,255)),
+                    BorderThickness=new(current?2.5:1),Background=Brush(CardBackground(v),(byte)Math.Clamp(v.I("opacity",96)*2.25,20,255)),
                     Opacity=v.B("enabled",true)?1:.58 };
                 var drawing=WidgetArt(type,icon,v);
                 drawing.MaxWidth=280;

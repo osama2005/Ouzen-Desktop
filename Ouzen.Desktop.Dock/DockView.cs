@@ -63,12 +63,13 @@ internal sealed partial class MainWindow
     Grid DockPreview(Obj model, double height)
     {
         var stage=new Grid { Height=height,CornerRadius=new(12),Background=Brush(surface),FlowDirection=FlowDirection.LeftToRight };
-        stage.Children.Add(Picture(Artwork("Blue"),height));
+        stage.Background=Brush(light?"#DFE7FB":"#232F49");
         var rail=Row(Math.Clamp(model.I("spacing",14),4,30));
         int dim=Math.Clamp(model.I("icon",42),20,68);
         foreach(var item in model.A("items").Take(10))
             if(item!=null)rail.Children.Add(ItemIcon(item.ToString(),dim));
         if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
+        if(model.B("replaceBar")){rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));rail.Children.Add(Txt(DateTime.Now.ToString("HH:mm"),17,true,"#FFFFFF"));}
         var color=model.S("bg","#0A1426");
         var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(Math.Clamp(model.I("radius",17),0,90)),
             Background=Brush(color,(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
@@ -90,16 +91,29 @@ internal sealed partial class MainWindow
         Task CommitDock()
         {
             selectedId=draft.S("id");
-            return Mutate(a=>{if(index<0)a.Add(draft.Copy());else a[index]=draft.Copy();});
+            return Mutate(a=>{
+                if(draft.B("replaceBar")){
+                    foreach(var d in a.OfType<Obj>())d.Remove("replaceBar");
+                    draft["side"]="bottom";draft["screen"]="";draft["edge"]=0;
+                    draft["running"]=true;draft["autohide"]=false;draft["through"]=false;
+                }
+                if(index<0)a.Add(draft.Copy());else a[index]=draft.Copy();});
         }
+        var mount=new Grid();
         var top=Stack(0);
         Toggle(top,empty?L("Enable dock with the shortcuts shown","تفعيل الشريط بالاختصارات المعروضة"):L("Enable dock","تفعيل شريط التطبيقات"),!empty&&draft.B("enabled",true),v=>Run(async()=>{
             draft["enabled"]=v;
             if(v&&S.B("hideDock"))S["hideDock"]=false;
             await CommitDock();
         }));
-        items.Children.Add(top);
-        var mount=new Grid();
+        Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
+            draft["replaceBar"]=v;
+            if(v){draft["side"]="bottom";draft["screen"]="";draft["edge"]=0;draft["running"]=true;draft["autohide"]=false;}
+            RenderPreview();
+        });
+        top.Children.Add(Hint(L("Apply to use the bottom edge of the main screen. Click the clock to restore Windows, or right-click for the Ouzen menu.","طبّق التغيير لاستخدام أسفل الشاشة الرئيسية. انقر على الساعة لاستعادة شريط ويندوز، أو انقر بالزر الأيمن لقائمة أوزن.")));
+        items.Children.Add(Box(top,12));
+
         void RenderPreview()
         {
             mount.Children.Clear();

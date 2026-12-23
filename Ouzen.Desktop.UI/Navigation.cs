@@ -44,6 +44,8 @@ internal sealed partial class MainWindow
         Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => Run(Refresh));
         Bind(VirtualKey.O, ctrl, () => Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path))));
     }
+    readonly List<Button> railButtons=new();
+    string railSignature="";
     void DrawNavigation()
     {
         bool library = vm.Page == "walls";
@@ -69,7 +71,12 @@ internal sealed partial class MainWindow
         root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
         brand.Height = root.ActualHeight < 700 ? 70 : 89;
         brand.Padding = new Thickness(collapsed ? 12 : compact ? 12 : 20, 5, 6, 0);
-        var name = Stack(2);
+        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{root.ActualHeight}";
+        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
+            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
+        if(railSignature!=signature){
+        nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
+        var name = Stack(1);
         name.Children.Add(Txt("Ouzen Desktop", compact ? 17 : 19, true));
         name.Children.Add(Txt("Your Desktop, Your Rules.", compact ? 12 : 14, false, muted));
         var brandRow = Row(13);
@@ -85,16 +92,14 @@ internal sealed partial class MainWindow
         Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
         brand.Children.Add(collapse);
         if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
-        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
-            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
         string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946"];
         for(int i=0;i<labels.Length;++i)
         {
             string page = Program.Pages[i];
-            bool selected = vm.Page == page;
+
             if (i == 10 && !collapsed)
             {
-                var number = Txt("v1.1.0",13,false,muted);
+                var number = Txt("v1.2.0",13,false,muted);
                 number.Margin = new Thickness(20,0,0,0);
                 foot.Children.Add(number);
             }
@@ -103,22 +108,24 @@ internal sealed partial class MainWindow
             inner.VerticalAlignment = VerticalAlignment.Center;
             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
             if (!collapsed)
-                inner.Children.Add(Txt(labels[i], i == 10 ? 15 : compact ? 15 : 16));
+                inner.Children.Add(Txt(labels[i], i == 10 ? 14 : compact ? 14 : 15));
             b.Content = inner;
             b.Height = i==10 ? 35 : Math.Clamp(Math.Floor((root.ActualHeight-208)/10),36,49);
             b.Padding = new Thickness(collapsed ? 4 : compact ? 12 : 17, 0, 4, 0);
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            b.Background = selected ? Brush(light ? "#CFE1FF" : "#204E9D") : Brush("#000000",0);
-            b.BorderBrush = selected ? Brush(light ? "#A4C6F5" : "#3978CA") : Brush("#000000",0);
-            b.BorderThickness = new Thickness(1);
-            Tip(b, labels[i]);
-            var panel = new Grid();
-            panel.Children.Add(b);
-            if (selected) panel.Children.Add(new Border { Background = Brush(accent), Height = 23, Width = 4,
-                CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
-            (i == 10 ? foot : nav).Children.Add(panel);
+            b.BorderThickness = new Thickness(0);
+            b.CornerRadius=new(24);
+            Tip(b,labels[i]);railButtons.Add(b);
+            (i==10?foot:nav).Children.Add(b);
+        }
+        railSignature=signature;
+        }
+        for(int i=0;i<railButtons.Count;i++){
+            var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
+            b.Background=active?Brush(accent):Brush("#000000",0);
+            b.Foreground=Brush(active?"#FFFFFF":fg);
+            foreach(var label in ((StackPanel)b.Content).Children.OfType<TextBlock>())label.Foreground=b.Foreground;
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
@@ -138,7 +145,7 @@ internal sealed partial class MainWindow
             foreach (bool isGallery in new[] {false, true})
             {
                 bool isActive = gallery == isGallery;
-                string caption = isGallery ? L("Gallery","المعرض") : L("Library","المكتبة");
+                string caption = isGallery ? L("Starred","المفضّلة") : L("Library","المكتبة");
                 var b = Act("", () => {
                     if(wallDetail){wallDetail=false;if(gallery==isGallery){JumpTop();return;}}
                     if (gallery == isGallery) return;
@@ -151,7 +158,7 @@ internal sealed partial class MainWindow
                     Draw();
                 });
                 var row = Row(11);
-                row.Children.Add(Glyph(isGallery ? "\uE774" : "\uEB9F", 20));
+                row.Children.Add(Glyph(isGallery ? "\uE735" : "\uEB9F", 20));
                 row.Children.Add(Txt(caption, 17, isActive));
                 b.Content = row;
                 b.Background = Brush("#000000",0);

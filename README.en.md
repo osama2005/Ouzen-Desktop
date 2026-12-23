@@ -6,7 +6,7 @@ A Windows x64 desktop customization app by أسامة محمد الحاج. The d
 
 ## Install
 
-On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the portable archive in full and open `OuzenDesktop.exe`. Exit the previous installation before updating. The installer is unsigned. Check the published sums after downloading. The desktop application, the full editor and the engine must stay together.
+On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the portable archive in full and open `OuzenDesktop.exe`. Exit the previous installation before updating and select its folder. New installs can use any empty writable folder. The installer is unsigned. Check the published sums after downloading. The desktop application, the full editor and the engine must stay together.
 
 ![Home with desktop preview and quick actions](Ouzen.Desktop.Tests/Screens/Home-EN.png)
 
@@ -14,11 +14,18 @@ On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the 
 
 In Widgets, select a card to add it. Drag a widget in the editor or resize it from the lower-right corner. Position changes save on release. Use Apply changes to save property edits. Review the sample dock before enabling it, or create a dock and pin your own shortcuts. Desktop Organization creates virtual groups and leaves the source files in place.
 
+The widget gallery supports Studio and Dots designs in both light and dark. Right-click a desktop card to change its colors. Scroll through the calendar, click agenda entries to mark them done and toggle day/year progress with a click. Steps use a manually entered total. Forecasts are snapshots from Open-Meteo.
+
+![Light widgets](Ouzen.Desktop.Tests/Screens/Widgets-EN.png)
+![Dark widgets](Ouzen.Desktop.Tests/Screens/Widgets-Dark-EN.png)
+
+The optional desktop dock can hide the primary Explorer taskbar temporarily. Click the clock to restore it. A separate recovery process watches for unexpected engine termination. The Windows notification area is unavailable while hidden. Check compatibility on your Windows build.
+
 ## Wallpapers
 
 ![The Windows wallpaper library](Ouzen.Desktop.Tests/Screens/Library-EN.png)
 
-Select a card to see its settings. Press it again for a separate details view. Click the large preview to view the file, then choose a display and apply. The blue check marks your selection. A green screen identifies the active wallpaper. Drop a file or folder onto the window, or use the arrow beside Add Wallpaper. The local Gallery lets you restore removed built-ins. The sort menu also contains favorites, list view and the slideshow editor.
+Select a card to see its settings. Press it again for a separate details view. Click the large preview to view the file, then choose a display and apply. The blue check marks your selection. A green screen identifies the active wallpaper. Drop a file or folder onto the window, or use the arrow beside Add Wallpaper. Your library starts empty. Starred shows your favorites. The sort menu also contains favorites, list view and the slideshow editor.
 
 ## Updates and motion
 
@@ -35,3 +42,7 @@ For a split build run `bash build/native.sh` with a Debian MinGW-w64 POSIX toolc
 ## Privacy and limitations
 
 Application state is stored in `%LOCALAPPDATA%\OuzenDesktop`. Logs and backups may include private paths, notes and other personal data. Review before sharing. Optional weather lookups send supplied coordinates to Open-Meteo. Video playback relies on Windows codecs. Windows handles taskbar styling and system color settings. Sensor data and game FPS are only available when a supported source exists. Automatic installer execution is disabled.
+
+## Typography
+
+Ouzen includes [Harmattan](https://fonts.google.com/specimen/Harmattan) Regular and Bold for local use under the [SIL Open Font License](Assets/Fonts/OFL.txt).
