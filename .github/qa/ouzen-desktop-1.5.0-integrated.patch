@@ -1,0 +1,1972 @@
+diff --git a/Build.ps1 b/Build.ps1
+index fcbd981ce8d3cc4fec5ad305e63f06629b99df05..caf55b0767b5f8f2a6503f4ac783aaeb039ca3ea 100644
+--- a/Build.ps1
++++ b/Build.ps1
+@@ -43,7 +43,7 @@ $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length)
+ Copy-Item Notices -Destination $App -Recurse -Force
+ Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
+ if (-not $SkipInstaller) {
+-    $Setup=Join-Path $Build 'OuzenDesktop-1.4.0-x64-Setup.exe'
++    $Setup=Join-Path $Build 'OuzenDesktop-1.5.0-x64-Setup.exe'
+     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
+     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+diff --git a/Ouzen.Desktop.Core/Core.rc b/Ouzen.Desktop.Core/Core.rc
+index bbd4b2ad71494ce09be91a8df35bbe46e1d24331..ef0e43ca85e1c5708f13c29422cd8154fcf7786b 100644
+--- a/Ouzen.Desktop.Core/Core.rc
++++ b/Ouzen.Desktop.Core/Core.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,4,0,0
+-PRODUCTVERSION 1,4,0,0
++FILEVERSION 1,5,0,0
++PRODUCTVERSION 1,5,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@ BEGIN
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop • Core"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.4.0"
++ VALUE "ProductVersion", "1.5.0"
+  END
+  END
+ END
+diff --git a/Ouzen.Desktop.Core/main.cpp b/Ouzen.Desktop.Core/main.cpp
+index ee559e1a333b875159901d3a5c16b6b10ef6567b..6d412d9a87a4b9d25f54afae09bcde870b64f148 100644
+--- a/Ouzen.Desktop.Core/main.cpp
++++ b/Ouzen.Desktop.Core/main.cpp
+@@ -19,7 +19,7 @@ void installTray() {
+     tray.uCallbackMessage = TrayMsg;
+     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.4.0");
++    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.5.0");
+     Shell_NotifyIconW(NIM_ADD, &tray);
+ }
+ inline bool measuring() {
+@@ -384,6 +384,12 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+         case WM_SETTINGCHANGE:
+             if (wp == SPI_SETWORKAREA)
+                 SetTimer(hwnd, 3, 500, nullptr);
++            else
++                panels::refreshWidgetTheme();
++            return 0;
++        case WM_THEMECHANGED:
++        case WM_SYSCOLORCHANGE:
++            panels::refreshWidgetTheme();
+             return 0;
+         case WM_POWERBROADCAST:
+             if (wp == PBT_APMSUSPEND) {
+diff --git a/Ouzen.Desktop.Dock/DockView.cs b/Ouzen.Desktop.Dock/DockView.cs
+index 1a0477b76152f014d13feebcf0b107c6968759ca..56a2b7d98ad87ea2eb31132660b68a03fa9d0900 100644
+--- a/Ouzen.Desktop.Dock/DockView.cs
++++ b/Ouzen.Desktop.Dock/DockView.cs
+@@ -121,13 +121,19 @@ internal sealed partial class MainWindow
+         }));
+         Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
+             draft["replaceBar"]=v;
++            if(v && !draft.ContainsKey("running"))draft["running"]=true;
+             RenderPreview();
+         });
+-        top.Children.Add(Hint(L("Replacement uses the bottom of the main screen and a solid bar. The Start button opens Windows Start; click the clock to restore the Windows taskbar.","الاستبدال يستخدم أسفل الشاشة الرئيسية وشريطًا ثابت المظهر. زر ابدأ يفتح قائمة ويندوز؛ انقر على الساعة لاستعادة شريط ويندوز.")));
++        var replacementOnly=Stack(6);
++        Bool(replacementOnly,L("Bring compatible Windows taskbar pins","إظهار اختصارات شريط ويندوز المتوافقة"),draft,"importWindowsPins",true);
++        replacementOnly.Children.Add(Hint(L("Ouzen Start searches installed apps. The Windows key stays with Windows. Only the visible main bottom taskbar can be replaced; secondary taskbars, system tray and notifications are not copied. Use Restore on the bar to switch back.","قائمة أوزن تبحث في التطبيقات المثبتة. مفتاح ويندوز يضل يفتح قائمة ويندوز. الاستبدال للشريط الرئيسي الظاهر أسفل الشاشة فقط؛ أشرطة الشاشات الثانية ومنطقة الساعة والإشعارات ما بتنتقل. اضغط استعادة على الشريط للرجوع.")));
++        replacementOnly.Children.Add(Hint(L("Compatible shortcut files are read when the dock loads. Some Microsoft Store, system and policy pins are not exposed by Windows; the original pins and ordering are never changed.","بيقرأ الشريط الاختصارات المتوافقة وقت التحميل. ويندوز ما بيوفّر بعض اختصارات المتجر والنظام والسياسات، وترتيب اختصاراتك الأصلية ما بيتغيّر.")));
++        top.Children.Add(replacementOnly);
+         items.Children.Add(Box(top,12));
+ 
+         void RenderPreview()
+         {
++            replacementOnly.Visibility=draft.B("replaceBar")?Visibility.Visible:Visibility.Collapsed;
+             foreach(var element in floatingOnly) element.Visibility=draft.B("replaceBar")?Visibility.Collapsed:Visibility.Visible;
+             mount.Children.Clear();
+             mount.Children.Add(DockPreview(draft,Math.Clamp(root.ActualHeight*.265,146,268)));
+diff --git a/Ouzen.Desktop.Dock/Launch.hpp b/Ouzen.Desktop.Dock/Launch.hpp
+index 44d0eb0a30155410394978be9e346173d16f4e3a..2da518dec216c7576af247dcb0ca2e2f49482e40 100644
+--- a/Ouzen.Desktop.Dock/Launch.hpp
++++ b/Ouzen.Desktop.Dock/Launch.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "../Ouzen.Desktop.Core/Common.hpp"
+ #include <tuple>
++#include "WindowsPins.hpp"
+ namespace ouzen {
+ struct Link {
+     wstring file, label;
+@@ -30,7 +31,7 @@ struct Link {
+ };
+ using Links = vector<std::unique_ptr<Link>>;
+ // Keep HICONs across discovery passes. Only repaint a dock if its visible state changed.
+-inline bool populate(Links &links, const J &cfg, bool dock) {
++inline bool populate(Links &links, const J &cfg, bool dock, bool replacement=false, const vector<windowsPins::Pin>* pins=nullptr) {
+     using Stamp = std::tuple<wstring, wstring, HWND, bool>;
+     vector<Stamp> old;
+     std::multimap<wstring, std::unique_ptr<Link>> cache;
+@@ -62,13 +63,21 @@ inline bool populate(Links &links, const J &cfg, bool dock) {
+             label = file;
+         insert(file, label, nullptr);
+     }
+-    if (!dock || (!flag(cfg, "running") && !flag(cfg, "indicator", true)))
++    if(replacement && pins)for(const auto& pin:*pins) {
++        const bool duplicate=std::any_of(links.begin(),links.end(),[&](const auto& link){
++            return !_wcsicmp(link->file.c_str(),pin.shortcut.c_str()) ||
++                   (!pin.matchExe.empty()&&!_wcsicmp(link->file.c_str(),pin.matchExe.c_str()));
++        });
++        if(!duplicate && links.size()<80)insert(pin.shortcut,pin.label,nullptr);
++    }
++    if (!dock || (!flag(cfg, "running", replacement) && !flag(cfg, "indicator", true)))
+         return true;
+     struct Args {
+         Links *links;
+         bool add;
+         decltype(insert) *append;
+-    } args{&links, flag(cfg, "running"), &insert};
++        const vector<windowsPins::Pin>* pins;
++    } args{&links, flag(cfg, "running", replacement), &insert, pins};
+     EnumWindows(
+         [](HWND h, LPARAM data) -> BOOL {
+             if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) ||
+@@ -94,7 +103,10 @@ inline bool populate(Links &links, const J &cfg, bool dock) {
+                 return TRUE;
+             auto &a = *reinterpret_cast<Args *>(data);
+             for (auto &link : *a.links)
+-                if (!_wcsicmp(link->file.c_str(), file)) {
++                if (!_wcsicmp(link->file.c_str(), file) || (a.pins && std::any_of(a.pins->begin(),a.pins->end(),[&](const auto& pin){
++                    return !pin.matchExe.empty() && !_wcsicmp(pin.shortcut.c_str(),link->file.c_str()) &&
++                           !_wcsicmp(pin.matchExe.c_str(),file);
++                }))) {
+                     if (!link->running || GetForegroundWindow() == h) {
+                         link->running = h;
+                         link->active = GetForegroundWindow() == h;
+diff --git a/Ouzen.Desktop.Dock/ReplacementOptions.hpp b/Ouzen.Desktop.Dock/ReplacementOptions.hpp
+index 06e5380ac46e55058a73ef509f821ef6020e827b..a78fe7c027091f79b6a4bc7d72a491e9a15543c0 100644
+--- a/Ouzen.Desktop.Dock/ReplacementOptions.hpp
++++ b/Ouzen.Desktop.Dock/ReplacementOptions.hpp
+@@ -1,6 +1,14 @@
+ #pragma once
+ #include <algorithm>
+ namespace ouzen::taskbar {
++inline constexpr bool canReplace(bool primary,bool atBottom,bool autoHide,bool visible,
++                                 int reserved,int needed,int availableWidth,int minimumWidth) {
++    return primary && atBottom && !autoHide && visible &&
++           reserved>=needed && availableWidth>=minimumWidth;
++}
++inline constexpr unsigned watchdogMiss(unsigned previous,bool responsive) {
++    return responsive?0:std::min(3u,previous+1);
++}
+ enum class BarHit { Outside, Start, Ouzen, Restore, Links };
+ inline constexpr BarHit replacementHit(int x,int y,int width,int height,int startEnd,int ouzenEnd,int restoreSize) {
+     if(x<0||x>=width||y<0||y>=height) return BarHit::Outside;
+diff --git a/Ouzen.Desktop.Dock/StartMenu.hpp b/Ouzen.Desktop.Dock/StartMenu.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd207e04766d3a7e1d2cf66bf362f773e2a4197e
+--- /dev/null
++++ b/Ouzen.Desktop.Dock/StartMenu.hpp
+@@ -0,0 +1,163 @@
++#pragma once
++#include "../Ouzen.Desktop.Core/Common.hpp"
++#include <knownfolders.h>
++
++namespace ouzen::startPanel {
++struct PidlFree { void operator()(ITEMIDLIST* id) const { CoTaskMemFree(id); } };
++using Pidl = std::unique_ptr<ITEMIDLIST,PidlFree>;
++struct Entry { wstring name; Pidl id; };
++inline vector<Entry> apps;
++inline vector<size_t> rows;
++inline HWND popup=nullptr, edit=nullptr, list=nullptr, status=nullptr, openButton=nullptr;
++inline HFONT font=nullptr;
++inline HWND from=nullptr;
++inline bool (*restoreBar)()=nullptr;
++constexpr int Search=101, Apps=102, Open=103, Restore=104;
++
++inline bool collect() {
++    apps.clear();
++    PIDLIST_ABSOLUTE folderId=nullptr;
++    if (FAILED(SHGetKnownFolderIDList(FOLDERID_AppsFolder,0,nullptr,&folderId))) return false;
++    Pidl root(folderId);
++    ComPtr<IShellFolder> desktop,shell;
++    ComPtr<IEnumIDList> entries;
++    if (FAILED(SHGetDesktopFolder(&desktop)) ||
++        FAILED(desktop->BindToObject(root.get(),nullptr,IID_PPV_ARGS(&shell))) ||
++        shell->EnumObjects(nullptr,SHCONTF_NONFOLDERS,&entries)!=S_OK || !entries) return false;
++    for (unsigned n=0; n<2048; ++n) {
++        PITEMID_CHILD childId=nullptr;
++        if (entries->Next(1,&childId,nullptr)!=S_OK) break;
++        Pidl child(childId);
++        Pidl full(ILCombine(root.get(),child.get()));
++        PWSTR name=nullptr;
++        if (full && SUCCEEDED(SHGetNameFromIDList(full.get(),SIGDN_NORMALDISPLAY,&name)) && name) {
++            if (*name) apps.push_back({name,std::move(full)});
++            CoTaskMemFree(name);
++        }
++    }
++    std::stable_sort(apps.begin(),apps.end(),[](const auto& a,const auto& b){
++        return CompareStringEx(LOCALE_NAME_USER_DEFAULT,NORM_IGNORECASE,a.name.c_str(),-1,b.name.c_str(),-1,
++                               nullptr,nullptr,0)==CSTR_LESS_THAN;
++    });
++    return !apps.empty();
++}
++inline void filter() {
++    wchar_t q[128]{};
++    const int len=GetWindowTextW(edit,q,128);
++    rows.clear();
++    SendMessageW(list,WM_SETREDRAW,FALSE,0);
++    SendMessageW(list,LB_RESETCONTENT,0,0);
++    for(size_t i=0;i<apps.size();++i) {
++        auto &name=apps[i].name;
++        if(len && FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE|NORM_IGNORENONSPACE,
++                                 name.c_str(),int(name.size()),q,len,nullptr,nullptr,nullptr,0)<0) continue;
++        const auto index=SendMessageW(list,LB_ADDSTRING,0,(LPARAM)name.c_str());
++        if(index>=0) rows.push_back(i);
++    }
++    if(!rows.empty()) SendMessageW(list,LB_SETCURSEL,0,0);
++    SendMessageW(list,WM_SETREDRAW,TRUE,0);
++    InvalidateRect(list,nullptr,TRUE);
++    EnableWindow(openButton,!rows.empty());
++    SetWindowTextW(status,rows.empty()?tr(L"No apps found.",L"ما في تطبيقات مطابقة."):L"");
++}
++inline void launchSelected() {
++    const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
++    if(index<0 || size_t(index)>=rows.size()) return;
++    SHELLEXECUTEINFOW se{sizeof(se)};
++    se.fMask=SEE_MASK_INVOKEIDLIST|SEE_MASK_FLAG_NO_UI;
++    se.hwnd=popup;se.lpVerb=L"open";se.lpIDList=apps[rows[size_t(index)]].id.get();se.nShow=SW_SHOWNORMAL;
++    if(ShellExecuteExW(&se)) ShowWindow(popup,SW_HIDE);
++    else SetWindowTextW(status,tr(L"Windows couldn't open this app.",L"ويندوز ما قدر يفتح التطبيق."));
++}
++inline LRESULT CALLBACK controlKeys(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR) {
++    if(msg==WM_GETDLGCODE && lp) {
++        auto k=reinterpret_cast<MSG*>(lp)->wParam;
++        if(k==VK_ESCAPE || k==VK_TAB || k==VK_RETURN || (w==edit && k==VK_DOWN)) return DLGC_WANTMESSAGE;
++    }
++    if(msg==WM_KEYDOWN) {
++        if(wp==VK_ESCAPE) { ShowWindow(popup,SW_HIDE); return 0; }
++        if(wp==VK_RETURN && (w==edit || w==list)) { launchSelected(); return 0; }
++        if(wp==VK_DOWN && w==edit) { if(!rows.empty())SetFocus(list); return 0; }
++        if(wp==VK_TAB) { SetFocus(GetNextDlgTabItem(popup,w,(GetKeyState(VK_SHIFT)&0x8000)!=0));return 0; }
++    }
++    return DefSubclassProc(w,msg,wp,lp);
++}
++inline LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
++    if(msg==WM_COMMAND) {
++        switch(LOWORD(wp)) {
++        case Search: if(HIWORD(wp)==EN_CHANGE && list && status && openButton)filter(); break;
++        case Apps: if(HIWORD(wp)==LBN_DBLCLK)launchSelected();break;
++        case Open: if(HIWORD(wp)==BN_CLICKED)launchSelected();break;
++        case Restore: if(HIWORD(wp)==BN_CLICKED && restoreBar){ ShowWindow(wnd,SW_HIDE);restoreBar(); }break;
++        }
++        return 0;
++    }
++    if(msg==WM_CLOSE || (msg==WM_ACTIVATE && LOWORD(wp)==WA_INACTIVE)) {
++        ShowWindow(wnd,SW_HIDE); return 0;
++    }
++    return DefWindowProcW(wnd,msg,wp,lp);
++}
++inline void dismiss() { if(popup) ShowWindow(popup,SW_HIDE); }
++inline void destroy() {
++    if(popup) DestroyWindow(popup);
++    if(font) DeleteObject(font);
++    popup=edit=list=status=openButton=nullptr;
++    font=nullptr;from=nullptr;restoreBar=nullptr;rows.clear();apps.clear();
++}
++inline bool prepare(HWND anchor,bool(*restore)()) {
++    destroy();
++    WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=windowProc;
++    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);wc.lpszClassName=L"OuzenStartPanel";
++    if(!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
++    const auto dpi=GetDpiForWindow(anchor);
++    auto p=[&](int x){return MulDiv(x,dpi?dpi:96,96);};
++    RECT anchorBounds{};
++    MONITORINFO mon{sizeof(mon)};
++    if(!GetWindowRect(anchor,&anchorBounds) ||
++       !GetMonitorInfoW(MonitorFromWindow(anchor,MONITOR_DEFAULTTONEAREST),&mon) ||
++       anchorBounds.top-mon.rcMonitor.top<p(408) ||
++       anchorBounds.right-anchorBounds.left<p(378))return false;
++    const DWORD rtl=ar?WS_EX_LAYOUTRTL|WS_EX_RTLREADING:0;
++    popup=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|rtl,L"OuzenStartPanel",
++                          tr(L"Ouzen Start",L"قائمة أوزن"),WS_POPUP|WS_BORDER|WS_CLIPCHILDREN,
++                          0,0,p(378),p(408),host,nullptr,instance,nullptr);
++    if(!popup)return false;
++    from=anchor;restoreBar=restore;
++    font=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
++                     OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Harmattan");
++    auto control=[&](DWORD ex,LPCWSTR klass,LPCWSTR title,DWORD style,int x,int y,int w,int h,int id) {
++        HWND control=CreateWindowExW(ex,klass,title,WS_CHILD|WS_VISIBLE|style,p(x),p(y),p(w),p(h),popup,
++                                     reinterpret_cast<HMENU>(INT_PTR(id)),instance,nullptr);
++        if(control && font) SendMessageW(control,WM_SETFONT,(WPARAM)font,TRUE);
++        if(control && id && !SetWindowSubclass(control,controlKeys,1,0)) {DestroyWindow(control);return (HWND)nullptr;}
++        return control;
++    };
++    const auto heading=control(0,L"STATIC",tr(L"Ouzen Start",L"قائمة أوزن"),0,12,8,354,26,0);
++    edit=control(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,12,39,352,34,Search);
++    list=control(WS_EX_CLIENTEDGE,L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,12,80,352,241,Apps);
++    status=control(0,L"STATIC",L"",0,12,326,352,28,0);
++    openButton=control(0,L"BUTTON",tr(L"Open app",L"افتح التطبيق"),WS_TABSTOP,12,358,122,34,Open);
++    const auto restoreButton=control(0,L"BUTTON",tr(L"Restore Windows taskbar",L"استعد شريط ويندوز"),WS_TABSTOP,143,358,220,34,Restore);
++    if(!heading||!edit||!list||!status||!openButton||!restoreButton){destroy();return false;}
++    SendMessageW(edit,EM_SETLIMITTEXT,127,0);
++    SendMessageW(edit,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"Search installed apps",L"ابحث في التطبيقات المثبتة"));
++    return true;
++}
++inline bool show() {
++    if(!popup || !IsWindow(from))return false;
++    if(IsWindowVisible(popup)){dismiss();return true;}
++    // Re-enumerate on opening, not on the dock timer. Only installed app IDs are invoked.
++    if(!collect())return false;
++    SetWindowTextW(edit,L"");filter();
++    RECT anchor{}, panel{};
++    if(!GetWindowRect(from,&anchor)||!GetWindowRect(popup,&panel))return false;
++    int width=panel.right-panel.left, height=panel.bottom-panel.top;
++    MONITORINFO mon{sizeof(mon)};
++    if(!GetMonitorInfoW(MonitorFromWindow(from,MONITOR_DEFAULTTONEAREST),&mon) ||
++       mon.rcMonitor.right-mon.rcMonitor.left<width || anchor.top-mon.rcMonitor.top<height)return false;
++    int x=ar?anchor.right-width:anchor.left;
++    if(!SetWindowPos(popup,HWND_TOPMOST,x,anchor.top-height,width,height,SWP_SHOWWINDOW))return false;
++    SetForegroundWindow(popup);SetFocus(edit);
++    return IsWindowVisible(popup) && GetForegroundWindow()==popup;
++}
++}
+diff --git a/Ouzen.Desktop.Dock/Taskbar.hpp b/Ouzen.Desktop.Dock/Taskbar.hpp
+index c45ad20cf1fa1806fc83aa89cf85c18172e55e04..6aef29fcf1e7889129648ed956212330ebb4156e 100644
+--- a/Ouzen.Desktop.Dock/Taskbar.hpp
++++ b/Ouzen.Desktop.Dock/Taskbar.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "../Ouzen.Desktop.Core/Common.hpp"
++#include "ReplacementOptions.hpp"
+ 
+ namespace ouzen::taskbar {
+ // Use the existing Explorer work-area reservation. No shell settings are written.
+@@ -11,13 +12,18 @@ inline bool owns(HWND h){
+     GetWindowThreadProcessId(GetShellWindow(),&b);
+     return a && a==b && h==FindWindowW(L"Shell_TrayWnd",nullptr);
+ }
+-inline void reveal(HWND h){
+-    if(owns(h))ShowWindowAsync(h,SW_SHOWNOACTIVATE);
++inline void reveal(HWND h,bool raised=false){
++    if(!owns(h))return;
++    ShowWindowAsync(h,SW_SHOWNOACTIVATE);
++    // The engine may be frozen with its topmost dock still mapped. Queue a raise
++    // on responsive Explorer itself; never wait on or terminate the frozen engine.
++    if(raised)SetWindowPos(h,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|
++                                            SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
+ }
+ // A second, sleeping process can restore the original bar even after a core crash.
+ inline int watch(const wchar_t* args){
+-    DWORD pid=0;unsigned long long hwnd=0,n=0;
+-    if(swscanf(args,L"--watch-bar %lu %llu %llu",&pid,&hwnd,&n)!=3)return 2;
++    DWORD pid=0;unsigned long long hwnd=0,hostId=0,n=0;
++    if(swscanf(args,L"--watch-bar %lu %llu %llu %llu",&pid,&hwnd,&hostId,&n)!=4)return 2;
+     auto bar=(HWND)(uintptr_t)hwnd;
+     auto key=L"Local\\Ouzen.Taskbar."+to_wstring(pid)+L"."+to_wstring(n);
+     HANDLE done=OpenEventW(SYNCHRONIZE,FALSE,key.c_str());
+@@ -25,8 +31,22 @@ inline int watch(const wchar_t* args){
+     HANDLE engine=OpenProcess(SYNCHRONIZE,FALSE,pid);
+     if(!engine||!ready||!done||!owns(bar))return 3;
+     HANDLE waitFor[]={done,engine};
++    HWND watched=(HWND)(uintptr_t)hostId;
++    DWORD owner=0;GetWindowThreadProcessId(watched,&owner);
++    if(owner!=pid)return 4;
+     SetEvent(ready);
+-    if(WaitForMultipleObjects(2,waitFor,FALSE,INFINITE)==WAIT_OBJECT_0+1)reveal(bar);
++    unsigned missed=0;
++    for(;;) {
++        const auto result=WaitForMultipleObjects(2,waitFor,FALSE,1250);
++        if(result==WAIT_OBJECT_0)break;
++        if(result!=WAIT_TIMEOUT) {reveal(bar);break;}
++        DWORD_PTR response=0;
++        owner=0;GetWindowThreadProcessId(watched,&owner);
++        missed=watchdogMiss(missed,owner==pid && SendMessageTimeoutW(watched,WM_NULL,0,0,
++                                  SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,750,&response)!=0);
++        if(missed==3){reveal(bar,true);break;}
++    }
++    CloseHandle(done);CloseHandle(ready);CloseHandle(engine);
+     return 0;
+ }
+ inline void restore(){
+@@ -35,17 +55,28 @@ inline void restore(){
+     if(stop){SetEvent(stop);CloseHandle(stop);stop=nullptr;}
+     if(guard){CloseHandle(guard);guard=nullptr;}
+ }
+-inline bool begin(){
++inline bool begin(HWND replacement){
+     HWND bar=FindWindowW(L"Shell_TrayWnd",nullptr);
+-    if(original && original==bar && owns(bar) && guard && WaitForSingleObject(guard,0)==WAIT_TIMEOUT)return true;
++    if(original && original==bar && owns(bar) && !IsWindowVisible(bar) && guard && WaitForSingleObject(guard,0)==WAIT_TIMEOUT)return true;
+     restore();
+-    if(!owns(bar)||!IsWindowVisible(bar))return false;
++    if(!owns(bar))return false;
++    APPBARDATA abb{sizeof(abb)};
++    RECT target{};
++    MONITORINFO mon{sizeof(mon)};
++    if(!SHAppBarMessage(ABM_GETTASKBARPOS,&abb) || !GetWindowRect(replacement,&target) ||
++       !GetMonitorInfoW(MonitorFromWindow(bar,MONITOR_DEFAULTTONEAREST),&mon))return false;
++    const auto dpi=GetDpiForWindow(replacement);
++    if(!canReplace((mon.dwFlags&MONITORINFOF_PRIMARY)!=0,abb.uEdge==ABE_BOTTOM,
++       (SHAppBarMessage(ABM_GETSTATE,&abb)&ABS_AUTOHIDE)!=0,IsWindowVisible(bar)!=FALSE,
++       mon.rcMonitor.bottom-mon.rcWork.bottom,target.bottom-target.top,target.right-target.left, MulDiv(378,dpi?dpi:96,96)) ||
++       target.left!=mon.rcMonitor.left || target.right!=mon.rcMonitor.right ||
++       target.bottom!=mon.rcMonitor.bottom)return false;
+     auto pid=GetCurrentProcessId();auto n=ticks();
+     auto key=L"Local\\Ouzen.Taskbar."+to_wstring(pid)+L"."+to_wstring(n);
+     stop=CreateEventW(nullptr,TRUE,FALSE,key.c_str());
+     HANDLE ready=CreateEventW(nullptr,TRUE,FALSE,(key+L".ready").c_str());
+     auto exe=(folder/L"Ouzen.Desktop.Core.exe").wstring();
+-    auto cmd=L"\""+exe+L"\" --watch-bar "+to_wstring(pid)+L" "+to_wstring((uintptr_t)bar)+L" "+to_wstring(n);
++    auto cmd=L"\""+exe+L"\" --watch-bar "+to_wstring(pid)+L" "+to_wstring((uintptr_t)bar)+L" "+to_wstring((uintptr_t)host)+L" "+to_wstring(n);
+     STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+     if(stop&&ready&&CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,folder.c_str(),&si,&pi)){
+         CloseHandle(pi.hThread);guard=pi.hProcess;
+@@ -59,13 +90,4 @@ inline bool begin(){
+     if(ready)CloseHandle(ready);
+     restore();return false;
+ }
+-inline bool startMenu(){
+-    if(GetAsyncKeyState(VK_LWIN)&0x8000)return false;
+-    INPUT keys[2]{};
+-    for(auto &k:keys){k.type=INPUT_KEYBOARD;k.ki.wVk=VK_LWIN;}
+-    keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
+-    const auto sent=SendInput(2,keys,sizeof(INPUT));
+-    if(sent==1)SendInput(1,&keys[1],sizeof(INPUT));
+-    return sent==2;
+-}
+ }
+diff --git a/Ouzen.Desktop.Dock/WindowsPins.hpp b/Ouzen.Desktop.Dock/WindowsPins.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8fba720786fef50df375e69790fff9cfaabd5fc
+--- /dev/null
++++ b/Ouzen.Desktop.Dock/WindowsPins.hpp
+@@ -0,0 +1,42 @@
++#pragma once
++#include "../Ouzen.Desktop.Core/Common.hpp"
++#include <knownfolders.h>
++
++namespace ouzen::windowsPins {
++struct Pin { wstring shortcut, label, matchExe; };
++// Compatibility snapshot: Windows doesn't expose a universal taskbar pin enumeration API.
++// Read only local .lnk entries in Explorer's per-user taskbar shortcut directory.
++inline vector<Pin> read() {
++    vector<Pin> pins;
++    PWSTR roaming=nullptr;
++    if(FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,KF_FLAG_DONT_VERIFY,nullptr,&roaming)))return pins;
++    fs::path dir=fs::path(roaming)/L"Microsoft"/L"Internet Explorer"/L"Quick Launch"/L"User Pinned"/L"TaskBar";
++    CoTaskMemFree(roaming);
++    if(dir.native().size()<3 || dir.native()[1]!=L':' || dir.native()[2]!=L'\\' ||
++       GetDriveTypeW(dir.root_path().c_str())!=DRIVE_FIXED)return pins;
++    DWORD dirAttributes=GetFileAttributesW(dir.c_str());
++    if(dirAttributes==INVALID_FILE_ATTRIBUTES || (dirAttributes&FILE_ATTRIBUTE_REPARSE_POINT))return pins;
++    std::error_code error;
++    fs::directory_iterator it(dir,fs::directory_options::skip_permission_denied,error),end;
++    for(unsigned seen=0;!error&&it!=end&&seen<256&&pins.size()<80;++seen,it.increment(error)){
++        const auto path=it->path();
++        if(_wcsicmp(path.extension().c_str(),L".lnk"))continue;
++        DWORD attrs=GetFileAttributesW(path.c_str());
++        if(attrs==INVALID_FILE_ATTRIBUTES || (attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))continue;
++        ComPtr<IShellLinkW> link;
++        ComPtr<IPersistFile> persist;
++        if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))) ||
++           FAILED(link.As(&persist)) || FAILED(persist->Load(path.c_str(),STGM_READ)))continue;
++        wchar_t exe[MAX_PATH]{}, args[2048]{};
++        // Read the local shortcut metadata without calling Resolve or changing arguments.
++        wstring match;
++        if(SUCCEEDED(link->GetPath(exe,MAX_PATH,nullptr,SLGP_RAWPATH)) &&
++           SUCCEEDED(link->GetArguments(args,2048)) && !*args &&
++           wcslen(exe)>4 && exe[1]==L':' && exe[2]==L'\\' &&
++           !_wcsicmp(fs::path(exe).extension().c_str(),L".exe"))match=exe;
++        pins.push_back({path.wstring(),path.stem().wstring(),std::move(match)});
++    }
++    std::stable_sort(pins.begin(),pins.end(),[](const auto& a,const auto& b){return _wcsicmp(a.label.c_str(),b.label.c_str())<0;});
++    return pins;
++}
++}
+diff --git a/Ouzen.Desktop.Installer/Setup.nsi b/Ouzen.Desktop.Installer/Setup.nsi
+index a38c138e7d807be2016bbb32b356ae9ea89c3483..41199a0324224c644affe2fff1c8aa24be1b3e04 100644
+--- a/Ouzen.Desktop.Installer/Setup.nsi
++++ b/Ouzen.Desktop.Installer/Setup.nsi
+@@ -7,7 +7,7 @@ Unicode true
+ !endif
+ !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
+ !define APPNAME "Ouzen Desktop"
+-Name "Ouzen Desktop 1.4.0"
++Name "Ouzen Desktop 1.5.0"
+ OutFile "${OUTPUT}"
+ RequestExecutionLevel user
+ InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
+@@ -16,11 +16,11 @@ SetCompressorDictSize 8
+ ShowInstDetails show
+ ShowUninstDetails show
+ ManifestDPIAware true
+-VIProductVersion "1.4.0.0"
++VIProductVersion "1.5.0.0"
+ VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
+-VIAddVersionKey /LANG=1033 "ProductVersion" "1.4.0"
++VIAddVersionKey /LANG=1033 "ProductVersion" "1.5.0"
+ VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
+-VIAddVersionKey /LANG=1033 "FileVersion" "1.4.0.0"
++VIAddVersionKey /LANG=1033 "FileVersion" "1.5.0.0"
+ VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
+ !define MUI_ICON "..\Assets\Ouzen.ico"
+ !define MUI_UNICON "..\Assets\Ouzen.ico"
+@@ -113,7 +113,7 @@ Section "Ouzen Desktop"
+  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Full.lnk" "$INSTDIR\OuzenDesktop.exe" "--full" "$INSTDIR\Assets\Ouzen.ico"
+  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
+- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.0"
++ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.5.0"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+diff --git a/Ouzen.Desktop.Launcher/Launcher.rc b/Ouzen.Desktop.Launcher/Launcher.rc
+index a55baa15d40131518bb39d7e15ee5ea72873f15b..abfe965043e170d54a99e4587d34e20e7b83938b 100644
+--- a/Ouzen.Desktop.Launcher/Launcher.rc
++++ b/Ouzen.Desktop.Launcher/Launcher.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,4,0,0
+-PRODUCTVERSION 1,4,0,0
++FILEVERSION 1,5,0,0
++PRODUCTVERSION 1,5,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@ BEGIN
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.4.0"
++ VALUE "ProductVersion", "1.5.0"
+  END
+  END
+ END
+diff --git a/Ouzen.Desktop.Launcher/main.cpp b/Ouzen.Desktop.Launcher/main.cpp
+index b221f55d0762d7ea164727c7475bfd4676b6a068..d105bbbdeb570c0d8c19800b862239f203f00d65 100644
+--- a/Ouzen.Desktop.Launcher/main.cpp
++++ b/Ouzen.Desktop.Launcher/main.cpp
+@@ -386,7 +386,7 @@ void paint(HDC dc) {
+     auto ir = rect(17, 24, 34, 34);
+     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
+     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, fg);
+-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.4.0", L"واجهة خفيفة  ·  1.4.0"), regular, muted);
++    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.5.0", L"واجهة خفيفة  ·  1.5.0"), regular, muted);
+     drawText(dc, rect(235, 20, 402, 45), label(page), title, fg);
+     auto c = connected ? RGB(54, 179, 126) : RGB(240, 180, 76);
+     drawText(dc, rect(622, 26, 142, 34),
+@@ -799,7 +799,7 @@ int launch() {
+     modern = fullOnly || !quickOnly;
+     if (modern && route < 0)
+         page = 0;
+-    record("1.4.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
++    record("1.5.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+     WNDCLASSW wc{};
+     wc.hInstance = instance;
+diff --git a/Ouzen.Desktop.Tests/RulesTests.cpp b/Ouzen.Desktop.Tests/RulesTests.cpp
+index b696b56853d8583ec9bab5f42ff8abf70593fb5d..d49d00ad1c218cc787367da3511d6ad89e3c9599 100644
+--- a/Ouzen.Desktop.Tests/RulesTests.cpp
++++ b/Ouzen.Desktop.Tests/RulesTests.cpp
+@@ -13,7 +13,7 @@ int main() {
+     };
+     J release={{"tag_name","v1.5.0"},{"draft",false},{"prerelease",false}};
+     expect(updates::stable(release)>updates::installed,"new stable release");
+-    expect(updates::number("v1.4.0")==updates::installed,"installed version is current");
++    expect(updates::number("v1.5.0")==updates::installed,"installed version is current");
+     expect(updates::number("1.10.0")>updates::number("1.9.12"),"numeric version ordering");
+     expect(updates::number("v1.0.2")<updates::installed,"older release");
+     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
+diff --git a/Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp b/Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac6d9b3d0598a7c7b7cf863f915013e30df62312
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp
+@@ -0,0 +1,26 @@
++#include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
++#include <cassert>
++#include <iostream>
++using namespace ouzen::taskbar;
++int main() {
++    assert(canReplace(true,true,false,true,48,48,1920,378));
++    assert(!canReplace(false,true,false,true,48,48,1920,378));
++    assert(!canReplace(true,false,false,true,48,48,1920,378));
++    assert(!canReplace(true,true,true,true,48,48,1920,378));
++    assert(!canReplace(true,true,false,false,48,48,1920,378));
++    assert(!canReplace(true,true,false,true,0,48,1920,378));
++    assert(!canReplace(true,true,false,true,47,48,1920,378));
++    assert(!canReplace(true,true,false,true,48,48,377,378));
++    assert(watchdogMiss(0,true)==0);
++    assert(watchdogMiss(1,true)==0);
++    assert(watchdogMiss(2,true)==0);
++    assert(watchdogMiss(0,false)==1);
++    assert(watchdogMiss(1,false)==2);
++    assert(watchdogMiss(2,false)==3);
++    assert(watchdogMiss(3,false)==3);
++    assert(replacementHit(20,15,1920,48,53,116,112)==BarHit::Start);
++    assert(replacementHit(1900,15,1920,48,53,116,112)==BarHit::Restore);
++    assert(replacementHit(100,15,1920,48,53,116,112)==BarHit::Ouzen);
++    assert(replacementHit(119,15,1920,48,53,116,112)==BarHit::Links);
++    std::cout << "19 taskbar replacement geometry/watchdog checks passed\n";
++}
+diff --git a/Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md b/Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b32b869fb680669a984ec04391d5f7ebf6c54fc
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md
+@@ -0,0 +1,10 @@
++# Taskbar replacement acceptance check
++
++Use an interactive throwaway Windows user profile, not the user's live profile. Settings → Dock → Use Ouzen instead of the main Windows taskbar → Apply.
++
++1. Verify the default off state, first paint before hide, correct work-area and secondary bars. Ouzen Start should search/launch installed apps while the Windows key keeps native Start. Exercise Arabic/English, keyboard Tab/Down/Enter/Escape, DPI, narrow monitors, and high contrast.
++2. Pin a traditional app through Explorer and leave two regular apps running. Verify compatible pin import, separate running-app switch entries, preserved shortcut arguments, and both options off independently. Compare Explorer pin membership/order before and after. Check behavior with missing (unexposed package/policy) pins is described transparently.
++3. Locate/launch a desktop app and packaged app by name, search no results, reopen after installing an app, and test a stale launch result. Restore from Ouzen Start and the replacement bar and verify the native primary taskbar returns.
++4. Verify refusal when original is unavailable, set to autohide, non-bottom (where Windows permits), too narrow, or first render fails. On the disposable machine only, terminate and separately suspend/resume the Ouzen engine. Verify independent restoration while Ouzen is unresponsive, and no automatic rehide after resumption. Test clean exit and Explorer restart; no persistent shell settings should change.
++
++Offline policy test: g++ -std=c++20 Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp -o taskbar-check && ./taskbar-check
+diff --git a/Ouzen.Desktop.Tests/Widget-arrangement-checklist.md b/Ouzen.Desktop.Tests/Widget-arrangement-checklist.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..862f3ec9c184128e858495f76809a51ef7e6dee4
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/Widget-arrangement-checklist.md
+@@ -0,0 +1,9 @@
++# Widget arrangement and appearance QA
++- Existing widgets are manual unless "Arrange in desktop grid" is enabled for that widget. Copy settings before testing. Verify old settings without new keys retain their positions, styles and themes.
++- Enable the setting for three widgets, with different heights and gaps. Verify side-by-side packing, then wrapping, including Arabic ordering; manual widgets act as obstacles and are never moved. Drag a managed widget out: it becomes manual and the remaining grid repacks. Resizing a managed widget keeps it managed. Turning off the option restores its last saved manual position if it was not dragged.
++- Select distinct displays, including a monitor left/above primary at 150% scale. Preserve bounds on both and avoid the taskbar work areas. Unplug/replug: unavailable ids fall back to the primary without overwriting saved display or coordinates. An overfull grid parks cards (still listed in the UI) with an engine warning instead of overlap. Reduce gap/size or select another monitor to recover.
++- Restart the engine. Confirm geometry recomputes deterministically from selected monitor, stable widget order/sizes, per-card gaps and existing manual obstacles; model coordinates/options persist.
++- Switch Windows app theme with only one widget set to Follow Windows. Confirm it changes without overriding manually selected light/dark widgets. Confirm custom colors remain explicit overrides if selected afterward.
++- Try existing Glass / Transparent style and opacity slider; they are translucent layered rendering, not blur or an OS-level acrylic effect. Toggle pill/island separately; verify caption, resize and click targets for compact cards.
++- Confirm optional 180 ms arrival fade never animates placement across other widgets. It uses cached pixels and existing cap; it bypasses animation in reduced-motion, battery, busy, gaming, fullscreen and lock contexts.
++- Portable tests: `c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror Ouzen.Desktop.Tests/WidgetArrangementTests.cpp -o /tmp/widgets-test && /tmp/widgets-test`. Native Windows appearance, interaction, monitor hotplug and persistence restart check still required.
+diff --git a/Ouzen.Desktop.Tests/WidgetArrangementTests.cpp b/Ouzen.Desktop.Tests/WidgetArrangementTests.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8909528bd7a97b68c591e3c84d1ce78a4c0d0ede
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/WidgetArrangementTests.cpp
+@@ -0,0 +1,67 @@
++#include "../Ouzen.Desktop.Widgets/Arrangement.hpp"
++#include "../Ouzen.Desktop.Widgets/WidgetAppearance.hpp"
++#include <cassert>
++#include <iostream>
++#include <random>
++
++using namespace ouzen;
++using namespace widget_grid;
++static std::optional<Point> brute(Area a, int w, int h, int gap, bool rtl, const std::vector<Taken>& taken) {
++    for (int y = a.top + gap; y + h <= a.bottom - gap; ++y) {
++        for (int i = a.left + gap; i + w <= a.right - gap; ++i) {
++            const int x = rtl ? a.right - gap - w - i + a.left + gap : i;
++            Area card{x,y,x+w,y+h};
++            if (std::none_of(taken.begin(), taken.end(), [&](auto ob) {return overlaps(card,ob.area,std::max(gap,ob.gap));}))
++                return Point{x,y};
++        }
++    }
++    return {};
++}
++static void at(std::optional<Point> p, int x, int y) {assert(p && p->x==x && p->y==y);}
++int main() {
++    assert(gapPx(12,96)==12 && gapPx(12,144)==18 && gapPx(12,192)==24);
++    assert(gapPx(200,96)==64 && gapPx(-1,144)==0);
++    Area wide{0,0,640,360};
++    std::vector<Taken> spots;
++    at(locate(wide,180,120,12,false,spots),12,12);
++    at(locate(wide,180,120,12,true,spots),448,12);
++    spots.push_back({{12,12,192,132},12});
++    spots.push_back({{240,12,430,132},0});
++    at(locate(wide,180,120,12,false,spots),442,12);
++    at(locate(wide,200,120,12,false,spots),12,144);
++    assert(!locate(wide,640,120,12,false,spots));
++    assert(!locate({0,0,140,100},100,80,12,true,{}));
++    assert(!locate(wide,-10,120,0,false,{}));
++    assert(!locate(wide,100,100,1,false,{{{0,0,640,360},0}}));
++    at(locate({-1280,-100,0,620},270,180,18,true,spots),-288,-82);
++    at(locate({0,-100,1280,620},270,180,18,false,{{{-1000,0,-50,180},18}}),18,-82);
++    at(locate(wide,100,60,0,false,{{{-100,-100,-1,200},0}}),0,0);
++
++    std::mt19937 gen(140);
++    int scenarios=0;
++    for (int n=0; n<4000; ++n) {
++        Area a{-6,-5,25,23};
++        std::vector<Taken> obs;
++        const int k = gen()%9;
++        for (int i=0; i<k; ++i) {
++            const int x=int(gen()%47)-13,y=int(gen()%39)-12;
++            obs.push_back({{x,y,x+int(gen()%16)+1,y+int(gen()%12)+1},int(gen()%6)});
++        }
++        const int w=int(gen()%29)+1,h=int(gen()%25)+1,gap=gen()%7;
++        for(bool rtl : {false,true}) {
++            const auto expected=brute(a,w,h,gap,rtl,obs);
++            const auto result=locate(a,w,h,gap,rtl,obs);
++            assert(expected.has_value()==result.has_value());
++            if(expected) at(result,expected->x,expected->y);
++            ++scenarios;
++        }
++    }
++    using namespace widget_appearance;
++    assert(dark("system",false,true) && !dark("system",true,false));
++    assert(dark("dark",false,false) && !dark("light",true,true));
++    assert(dark("",true,false) && !dark("invalid",false,true));
++    assert(arrivalAlpha(0)<.2f && arrivalAlpha(90)>arrivalAlpha(0) && arrivalAlpha(180)==1 && arrivalAlpha(900)==1);
++    assert(corner(2,300,100,true)==49 && corner(13,200,200,false)==13);
++    assert(background("transparent") < background("glass") && background("glass") < background("solid"));
++    std::cout << scenarios << " grid positions compared with a pixel-by-pixel reference; focused DPI, appearance and overflow checks passed\n";
++}
+diff --git a/Ouzen.Desktop.Themes/ThemePage.cs b/Ouzen.Desktop.Themes/ThemePage.cs
+index 801c4cbf0f0fcfa5581d048f41f1337f6802c63a..475f64532b5dbbd7be135142f3f2a73931d623d8 100644
+--- a/Ouzen.Desktop.Themes/ThemePage.cs
++++ b/Ouzen.Desktop.Themes/ThemePage.cs
+@@ -76,7 +76,7 @@ internal sealed partial class MainWindow
+         var saved = db.Load("themes");
+         chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? Palette(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
+         var t = chosenTheme;
+-        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(Palette(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = Palette(0); await ApplyTheme(chosenTheme, true, true, true, true, false, false); })));
++        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(Palette(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = Palette(0); await ApplyTheme(chosenTheme, true, false, true, true, false, false); })));
+         string[] filters=Ar?["الكل","مدمجة","محفوظة","داكنة","فاتحة"]:["All","Built-in","Saved","Dark","Light"];
+         heading.Children.Add(FilterBar(filters,themeFilter,i=>{themeFilter=i;Draw();}));
+         var p = Inspect(t.S("name"));
+@@ -91,7 +91,7 @@ internal sealed partial class MainWindow
+         var preview = new Border { Background = Brush(t.S("bg")), Padding = new Thickness(10), Child = Txt("Ouzen   "+DateTime.Now.ToString("HH:mm"), 16, true, t.S("fg")), CornerRadius = new(10), BorderThickness = new(2), BorderBrush = Brush(t.S("accent")) };
+         p.Children.Add(preview);
+         var ui = Toggle(p, L("Interface", "الواجهة"), true);
+-        var widgets = Toggle(p, L("Widgets", "الويدجت"), true);
++        var widgets = Toggle(p, L("Also recolor existing widgets", "تلوين الويدجت الحالية أيضًا"), false);
+         var dock = Toggle(p, L("Dock", "الشريط"), true);
+         var groups = Toggle(p, L("Groups", "المجموعات"), true);
+         var performance = Toggle(p, L("Frame limit", "سقف الإطارات"), false);
+@@ -148,6 +148,9 @@ internal sealed partial class MainWindow
+         {
+             s["appearance"] = t.S("appearance");
+             s["accent"] = t.S("accent");
++            s["workspacePalette"] = "theme";
++            s["workspaceThemeBackground"] = t.S("bg");
++            s["workspaceThemeForeground"] = t.S("fg");
+         }
+         foreach (var (kind, enabled) in new[] { ("docks", dock), ("groups", groups), ("widgets", widget) })
+             if (enabled)
+diff --git a/Ouzen.Desktop.UI/Controls.cs b/Ouzen.Desktop.UI/Controls.cs
+index b3b301cd371239206f8dfc3c4a4a24fa0761d192..802eda53d24c71a96afd4a4ccd63790ab03ddac4 100644
+--- a/Ouzen.Desktop.UI/Controls.cs
++++ b/Ouzen.Desktop.UI/Controls.cs
+@@ -5,8 +5,8 @@ namespace Ouzen;
+ 
+ internal sealed partial class MainWindow
+ {
+-    readonly FontFamily InterfaceFont=new("ms-appx:///Assets/Fonts/Harmattan-Regular.ttf#Harmattan, Segoe UI");
+-    readonly FontFamily StrongFont=new("ms-appx:///Assets/Fonts/Harmattan-Bold.ttf#Harmattan, Segoe UI");
++    FontFamily InterfaceFont=>ReadingFont(false);
++    FontFamily StrongFont=>ReadingFont(true);
+     static bool ValidColor(string s) => s.Length == 7 && s[0] == '#' && uint.TryParse(s[1..], NumberStyles.HexNumber, null, out _);
+     static Color Colour(string s, byte a = 255)
+     {
+@@ -16,7 +16,7 @@ internal sealed partial class MainWindow
+         return Color.FromArgb(a, (byte)(n >> 16), (byte)(n >> 8), (byte)n);
+     }
+     static SolidColorBrush Brush(string s, byte alpha = 255) => new(Colour(s, alpha));
+-    string WorkspaceAccent => accent == "#2155E8" ? (light ? "#5445AA" : "#BCABFF") : accent;
++    string WorkspaceAccent => accent == "#2155E8" ? Palette.Accent : accent;
+     static string OnFill(string value)
+     {
+         var c = Colour(value);
+@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
+         TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+         TextTrimming = TextTrimming.CharacterEllipsis,
+         VerticalAlignment = VerticalAlignment.Center,
+-        FontFamily = bold?StrongFont:InterfaceFont
++        FontFamily = ReadingFont(bold, size >= 22)
+     };
+     TextBlock Hint(string text) => Txt(text, 13, false, muted, true);
+     static FontIcon Glyph(string code, double size = 17) => new() { Glyph = code, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
+@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
+             row.Children.Add(child);
+         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
+     }
+-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(25), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
++    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceVeil(surface,elevated), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+     StackPanel Section(string title, string? note = null)
+     {
+         var p = Stack(12);
+@@ -179,7 +179,7 @@ internal sealed partial class MainWindow
+     static Border Round(UIElement content, double radius = 8) => new() { Child = content, CornerRadius = new CornerRadius(radius) };
+     TextBox Field(StackPanel parent, string label, string text = "", bool multiline = false)
+     {
+-        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17,Header = label, Text = text, CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
++        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17,Header = label, Text = text, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
+         parent.Children.Add(t);
+         return t;
+     }
+@@ -193,7 +193,7 @@ internal sealed partial class MainWindow
+     }
+     ComboBox Select(StackPanel parent, string label, IList<string> labels, int index, Action<int>? change = null)
+     {
+-        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(13) };
++        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13) };
+         if (label.Length != 0)
+             c.Header = label;
+         c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && !rendering) change?.Invoke(c.SelectedIndex); };
+@@ -207,7 +207,7 @@ internal sealed partial class MainWindow
+     }
+     NumberBox Num(StackPanel p, string label, Obj o, string key, int fallback, int min, int max)
+     {
+-        var box = new NumberBox { Header = label, Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
++        var box = new NumberBox { Header = label, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+         box.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) o[key] = (int)Math.Round(e.NewValue); };
+         p.Children.Add(box);
+         return box;
+@@ -231,7 +231,7 @@ internal sealed partial class MainWindow
+         modal = true;
+         try
+         {
+-            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
++            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Background=Brush(surface), Foreground=Brush(fg), BorderBrush=Brush(border), Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
+             return await d.ShowAsync() == ContentDialogResult.Primary;
+         }
+         finally { modal = false; }
+diff --git a/Ouzen.Desktop.UI/LibraryCheck.cs b/Ouzen.Desktop.UI/LibraryCheck.cs
+index cba5820accd106f3e4f1685c640c949fc561c7a0..5cb4d1a0aee46cc826c596e2690bf039bee7de17 100644
+--- a/Ouzen.Desktop.UI/LibraryCheck.cs
++++ b/Ouzen.Desktop.UI/LibraryCheck.cs
+@@ -53,7 +53,7 @@ internal sealed partial class MainWindow
+         if (closed) return;
+         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
+         {
+-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.4.0";
++            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.5.0";
+             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
+                 throw new InvalidOperationException("Missing release notice");
+             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
+diff --git a/Ouzen.Desktop.UI/MainWindow.cs b/Ouzen.Desktop.UI/MainWindow.cs
+index d82ed1823ab81b09d67f2ec8b1dfb0e7b553b3f3..8338c7f5cc902f750a3d88aad72a545e6f62956b 100644
+--- a/Ouzen.Desktop.UI/MainWindow.cs
++++ b/Ouzen.Desktop.UI/MainWindow.cs
+@@ -243,7 +243,7 @@ internal sealed partial class MainWindow : Window
+         var started=Stopwatch.GetTimestamp();
+         var previous=vm.Page;
+         vm.NavigateCommand.Execute(page);
+-        if(previous!=vm.Page)Transition(started);
++        if(previous!=vm.Page) { Transition(started); PlayWorkspaceSound(); }
+     }
+     async void ReleaseMetrics()
+     {
+@@ -329,11 +329,8 @@ internal sealed partial class MainWindow : Window
+             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
+             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
+             if(accent=="#287EFF")accent="#2155E8";
+-            surface = light ? "#FFFDFC" : "#202128";
+-            border = light ? "#DBD7D1" : "#41434E";
+-            muted = light ? "#555451" : "#BAC0CF";
+-            fg = light ? "#222128" : "#F5F4FA";
+-            elevated = light ? "#F3F0EC" : "#2A2C35";
++            var palette=Palette;
++            (surface,border,muted,fg,elevated)=(palette.Surface,palette.Border,palette.Muted,palette.Text,palette.Elevated);
+             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
+             root.FlowDirection = FlowDirection.LeftToRight;
+             // Mirror the scrolling viewport and its content together. Mirroring just
+@@ -341,11 +338,18 @@ internal sealed partial class MainWindow : Window
+             scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
+             ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
+             heading.FlowDirection = FlowDirection.LeftToRight;
+-            rail.BorderBrush=Brush(border);
++            rail.BorderBrush=Brush("#FFFFFF",31);
++            var workspace=Find<Grid>("WorkspacePanel");
++            workspace.Background=WorkspaceVeil(palette.Background,palette.Surface);
++            workspace.BorderBrush=Brush(border);
+             root.Language = Ar ? "ar" : "en-US";
+ 
+-            root.Background = Brush(light ? "#EDEAE5" : "#14151A");
+-            rail.Background = Brush(light ? "#F9F7F4" : "#1C1D23");
++            root.Background = Brush(palette.Background);
++            rail.Background = WorkspaceVeil(palette.Rail, "#121014");
++            search.FontFamily=InterfaceFont;
++            if(shell.Resources["ToggleSwitchFillOn"] is SolidColorBrush onFill)onFill.Color=Colour(WorkspaceAccent);
++            if(shell.Resources["ToggleSwitchStrokeOn"] is SolidColorBrush onStroke)onStroke.Color=Colour(WorkspaceAccent);
++            if(shell.Resources["ToggleSwitchKnobFillOn"] is SolidColorBrush onKnob)onKnob.Color=Colour(OnFill(WorkspaceAccent));
+             try
+             {
+                 if (AppWindowTitleBar.IsCustomizationSupported())
+diff --git a/Ouzen.Desktop.UI/Navigation.cs b/Ouzen.Desktop.UI/Navigation.cs
+index 3eb324954825a2c21f3fdf6427e6c3e76782b7ca..c6e476e93ea9c157c7b402f4a051797fb248e822 100644
+--- a/Ouzen.Desktop.UI/Navigation.cs
++++ b/Ouzen.Desktop.UI/Navigation.cs
+@@ -5,7 +5,8 @@ namespace Ouzen;
+ 
+ internal sealed partial class MainWindow
+ {
+-    double RailWidth => collapsed ? 74 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
++    double RailWidth => collapsed ? 84 : Math.Clamp(Math.Round(root.ActualWidth * .188), 225, 272);
++    string RailHighlight=>S.S("workspacePalette","garnet")=="theme" ? Tint(WorkspaceAccent,"#FFFFFF",.32) : "#E488FF";
+     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
+     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
+         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
+@@ -66,28 +67,29 @@ internal sealed partial class MainWindow
+         heading.Margin = library ? new Thickness(0, compact ? 5 : 12, 0, compact ? 13 : 22) : new Thickness(0, 0, 0, 14);
+         inspector.Width = PanelWidth;
+         inspector.Padding = compact ? new Thickness(14,15,14,18) : new Thickness(20,22,18,20);
+-        inspector.Background = Brush(light ? "#FFFFFF" : "#151E2D");
++        inspector.Background = Brush(surface);
+         details.Spacing = compact ? 8 : 11;
+         root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
++        UpdateRailMotion();
+         brand.Height = root.ActualHeight < 700 ? 70 : 89;
+         brand.Padding = collapsed ? new Thickness(0, 5, 0, 0) : new Thickness(Ar ? 6 : compact ? 12 : 17, 5, Ar ? 17 : 6, 0);
+-        rail.Margin = new Thickness(7, 9, 0, 9);
+-        rail.CornerRadius = new CornerRadius(collapsed ? 31 : 23);
++        rail.Margin = new Thickness(compact ? 8 : 12, 12, 2, 12);
++        rail.CornerRadius = new CornerRadius(collapsed ? 38 : 27);
+         nav.Spacing = collapsed ? 6 : 4;
+-        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{root.ActualHeight}";
++        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{S.S("workspacePalette")}|{S.S("arabicTypeface")}";
+         string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
+             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
+         if(railSignature!=signature){
+         nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
+         var name = Stack(1);
+-        name.Children.Add(Txt("Ouzen Desktop", compact ? 17 : 19, true));
+-        name.Children.Add(Txt("Your Desktop, Your Rules.", compact ? 12 : 14, false, muted));
++        name.Children.Add(Txt("Ouzen Desktop",compact?17:19,true,"#F8F5FF"));
++        name.Children.Add(Txt(L("Desktop workspace","مساحة سطح المكتب"),compact?12:13,false,"#D3C6DE"));
+         var brandRow = Row(13);
+         brandRow.VerticalAlignment = VerticalAlignment.Center;
+         brandRow.FlowDirection = Reading;
+         brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
+         if (!collapsed) brandRow.Children.Add(name);
+-        var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && width < 1040; S["compact"] = !collapsed; await Save(); }));
++        var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && root.ActualWidth < 1040; S["compact"] = !collapsed; await Save(); }));
+         collapse.Padding = new Thickness(1);
+         collapse.Background = Brush("#000000", 0);
+         collapse.BorderThickness = new Thickness(0);
+@@ -95,6 +97,7 @@ internal sealed partial class MainWindow
+         collapse.Content = brandRow;
+         Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
+         brand.Children.Add(collapse);
++        brand.Children.Add(new Border { Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,0),Background=Brush("#FFFFFF",25),IsHitTestVisible=false });
+         if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
+         string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946"];
+         for(int i=0;i<labels.Length;++i)
+@@ -103,7 +106,7 @@ internal sealed partial class MainWindow
+ 
+             if (i == 10 && !collapsed)
+             {
+-                var number = Txt("v1.4.0",13,false,muted);
++                var number = Txt("v1.5.0",13,false,"#D3C6DE");
+                 number.Margin = new Thickness(20,0,0,0);
+                 foot.Children.Add(number);
+             }
+@@ -114,14 +117,25 @@ internal sealed partial class MainWindow
+             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
+             if (!collapsed)
+                 inner.Children.Add(Txt(labels[i], i == 10 ? 14 : compact ? 14 : 15));
+-            b.Content = inner;
+-            b.Height = i==10 ? 35 : Math.Clamp(Math.Floor((root.ActualHeight-208)/10),36,49);
++            var entry = new Grid { ColumnSpacing=collapsed?0:10 };
++            entry.FlowDirection=Reading;
++            entry.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
++            entry.ColumnDefinitions.Add(new() { Width=new(1,GridUnitType.Star) });
++            var marker = new Border { Width=3,Height=15,CornerRadius=new(2),Background=Brush(RailHighlight),VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed,IsHitTestVisible=false };
++            entry.Children.Add(marker);
++            Grid.SetColumn(inner,1);
++            entry.Children.Add(inner);
++            b.Content = entry;
++            b.MinHeight=35;
+             double leadingPadding = collapsed ? 4 : compact ? 10 : 13;
+             b.Padding = Ar ? new Thickness(4, 0, leadingPadding, 0) : new Thickness(leadingPadding, 0, 4, 0);
+             b.HorizontalAlignment = HorizontalAlignment.Stretch;
+-            b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
++            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
++            inner.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
+             b.BorderThickness = new Thickness(1);
+-            b.CornerRadius = new CornerRadius(collapsed ? 17 : 14);
++            b.CornerRadius = new CornerRadius(collapsed?24:21);
++            if(i is 2 or 6 or 9)
++                nav.Children.Add(new Border{Height=1,Margin=new Thickness(9,3,9,3),Background=Brush("#FFFFFF",23),IsHitTestVisible=false});
+             Tip(b,labels[i]);railButtons.Add(b);
+             (i==10?foot:nav).Children.Add(b);
+         }
+@@ -129,14 +143,19 @@ internal sealed partial class MainWindow
+         }
+         for(int i=0;i<railButtons.Count;i++){
+             var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
+-            string railAccent = WorkspaceAccent;
+-            b.Background = active ? Brush(railAccent, light ? (byte)24 : (byte)43) : Brush("#000000", 0);
+-            b.BorderBrush = active ? Brush(railAccent, light ? (byte)90 : (byte)116) : Brush("#000000", 0);
+-            b.Foreground = Brush(fg);
+-            foreach (var child in ((StackPanel)b.Content).Children)
++            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/10),36,49);
++            b.Background = active ? RailSelection(Ar) : Brush("#000000",0);
++            b.BorderBrush = active ? Brush(RailHighlight,156) : Brush("#000000",0);
++            b.Foreground = Brush("#F8F4FF");
++            var entry=(Grid)b.Content;
++            var marker=(Border)entry.Children[0];
++            marker.Visibility=active?Visibility.Visible:Visibility.Collapsed;
++            marker.Background=Brush(RailHighlight);
++            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
++            foreach(var child in ((StackPanel)entry.Children[1]).Children)
+             {
+-                if (child is TextBlock label) label.Foreground = b.Foreground;
+-                if (child is FontIcon icon) icon.Foreground = active && !light ? Brush(railAccent) : b.Foreground;
++                if(child is TextBlock label)label.Foreground=b.Foreground;
++                if(child is FontIcon icon)icon.Foreground=active?Brush("#F4D5FF"):b.Foreground;
+             }
+         }
+         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
+diff --git a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+index 285bd27759542d863f98ba48a9eea7cbeaaf6884..06bfddd1b153f63b31d712b603f08839b8115593 100644
+--- a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
++++ b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+@@ -21,7 +21,7 @@
+     <ApplicationManifest>../Ouzen.Desktop.Core/desktop.manifest</ApplicationManifest>
+     <ApplicationIcon>../Assets/Ouzen.ico</ApplicationIcon>
+     <ApplicationTitle>Ouzen Desktop</ApplicationTitle>
+-    <Version>1.4.0</Version>
++    <Version>1.5.0</Version>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+diff --git a/Ouzen.Desktop.UI/PageMotion.cs b/Ouzen.Desktop.UI/PageMotion.cs
+index 44eef02780e8ae4093d24d18a16743c99fe681e6..af59c61f45483bc7ed44d1d5e0111cd6477a78b5 100644
+--- a/Ouzen.Desktop.UI/PageMotion.cs
++++ b/Ouzen.Desktop.UI/PageMotion.cs
+@@ -3,6 +3,47 @@ namespace Ouzen;
+ internal sealed partial class MainWindow
+ {
+     readonly Windows.UI.ViewManagement.UISettings motionSettings = new();
++    bool IsMotionAllowed=>!S.B("reduceMotion") && motionSettings.AnimationsEnabled
++        && vm.Active is not ("gaming" or "battery") && S.S("quality")!="low";
++    bool? lastRailCollapsed;
++    void UpdateRailMotion()
++    {
++        var changed=lastRailCollapsed.HasValue&&lastRailCollapsed.Value!=collapsed;
++        lastRailCollapsed=collapsed;
++        if(!changed)return;
++        try
++        {
++            var frame=ElementCompositionPreview.GetElementVisual(rail);
++            frame.StopAnimation("Opacity");
++            frame.StopAnimation("Scale");
++            frame.Opacity=1;frame.Scale=System.Numerics.Vector3.One;
++            if(!IsMotionAllowed)return;
++            var enter=frame.Compositor.CreateVector3KeyFrameAnimation();
++            enter.Duration=TimeSpan.FromMilliseconds(200);
++            enter.InsertKeyFrame(0,new(collapsed ? .91f : .86f,1,1));
++            enter.InsertKeyFrame(1,System.Numerics.Vector3.One,
++                frame.Compositor.CreateCubicBezierEasingFunction(new(.20f,.78f),new(.28f,1f)));
++            frame.CenterPoint=System.Numerics.Vector3.Zero;
++            frame.StartAnimation("Scale",enter);
++        }
++        catch(Exception e) { Program.Log("Sidebar motion unavailable "+e.Message); }
++    }
++    void PlayWorkspaceSound()
++    {
++        if(!S.B("uiSounds")||vm.Active is "gaming" or "battery"||S.S("quality")=="low")return;
++        try
++        {
++            // Only this navigation event enables the stock sound; no loop or asset.
++            var prior=ElementSoundPlayer.State;
++            try
++            {
++                ElementSoundPlayer.State=ElementSoundPlayerState.On;
++                ElementSoundPlayer.Play(ElementSoundKind.MoveNext);
++            }
++            finally { ElementSoundPlayer.State=prior; }
++        }
++        catch(Exception e) { Program.Log("Navigation sound unavailable "+e.Message); }
++    }
+     void Transition(long started)
+     {
+         if(CheckLibrary)
+@@ -24,7 +65,7 @@ internal sealed partial class MainWindow
+             visual.StopAnimation("Scale");
+             visual.Scale=System.Numerics.Vector3.One;
+             visual.Opacity=1;
+-            if (S.B("reduceMotion") || !motionSettings.AnimationsEnabled || vm.Active is "gaming" or "battery" || S.S("quality")=="low") return;
++            if (!IsMotionAllowed) return;
+             var fade=visual.Compositor.CreateScalarKeyFrameAnimation();
+             var ease=visual.Compositor.CreateCubicBezierEasingFunction(new(.17f,.84f),new(.27f,1f));
+             visual.CenterPoint=new((float)content.ActualWidth*.5f,(float)content.ActualHeight*.5f,0);
+@@ -33,7 +74,7 @@ internal sealed partial class MainWindow
+             slide.InsertKeyFrame(1,System.Numerics.Vector3.One,ease);
+             slide.Duration=TimeSpan.FromMilliseconds(205);
+             visual.StartAnimation("Scale",slide);
+-            fade.InsertKeyFrame(0,.32f);
++            fade.InsertKeyFrame(0,.80f);
+             fade.InsertKeyFrame(1,1f,ease);
+             fade.Duration=TimeSpan.FromMilliseconds(165);
+             visual.StartAnimation("Opacity",fade);
+diff --git a/Ouzen.Desktop.UI/Program.cs b/Ouzen.Desktop.UI/Program.cs
+index b8a298a47998ce1a89996ecfa1533ae9a9bd6063..cfae72bdbf37249daa9de028538652cbfcee4946 100644
+--- a/Ouzen.Desktop.UI/Program.cs
++++ b/Ouzen.Desktop.UI/Program.cs
+@@ -136,7 +136,7 @@ internal static class Program
+             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
+             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
+                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
+-            Log("1.4.0 x64 managed entry");
++            Log("1.5.0 x64 managed entry");
+             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
+             ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
+             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
+diff --git a/Ouzen.Desktop.UI/Settings.cs b/Ouzen.Desktop.UI/Settings.cs
+index 9f2e16f14dec0327dba2b41b2d5c2d39b0db183c..1c8de3da0bd76f22a2d71ddad5e54be53d66cc33 100644
+--- a/Ouzen.Desktop.UI/Settings.cs
++++ b/Ouzen.Desktop.UI/Settings.cs
+@@ -51,6 +51,8 @@ internal sealed partial class MainWindow
+             }
+             p.Children.Add(Strip(pick));
+             Line(p);
++            WorkspaceStyleOptions(p,draft);
++            Line(p);
+             var colors=Row(13);
+             var swatches=new List<Button>();
+             foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19"})
+@@ -153,7 +155,7 @@ internal sealed partial class MainWindow
+             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
+             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
+             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
+-            p.Children.Add(Hint("1.4.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
++            p.Children.Add(Hint("1.5.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
+         }
+         if (tab == "advanced")
+@@ -250,7 +252,7 @@ internal sealed partial class MainWindow
+     }
+     void About()
+     {
+-        var p = Section("Ouzen Desktop   1.4.0");
++        var p = Section("Ouzen Desktop   1.5.0");
+         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
+         logo.HorizontalAlignment = HorizontalAlignment.Left;
+         p.Children.Add(logo);
+diff --git a/Ouzen.Desktop.UI/Shell.xaml b/Ouzen.Desktop.UI/Shell.xaml
+index ccf658163e5823b42b727379d0896ea50784f191..2baf3ee28037fe1f54df6ebf7c02cc9e4ff12211 100644
+--- a/Ouzen.Desktop.UI/Shell.xaml
++++ b/Ouzen.Desktop.UI/Shell.xaml
+@@ -11,7 +11,7 @@
+             <ColumnDefinition Width="272"/>
+             <ColumnDefinition Width="*"/>
+         </Grid.ColumnDefinitions>
+-        <Grid x:Name="Rail" Background="#FFFFFF" Margin="7,9,0,9" CornerRadius="22" BorderThickness="1" BorderBrush="#182030">
++        <Grid x:Name="Rail" Background="#F8F8FF" Margin="12,12,2,12" CornerRadius="23" BorderThickness="1" BorderBrush="#CDCFE7">
+             <Grid.RowDefinitions>
+                 <RowDefinition Height="Auto"/>
+                 <RowDefinition Height="*"/>
+@@ -19,11 +19,11 @@
+             </Grid.RowDefinitions>
+             <Grid x:Name="Brand" Height="99" Padding="16,12,10,8"/>
+             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+-                <StackPanel x:Name="Navigation" Padding="7,1" Spacing="4"/>
++                <StackPanel x:Name="Navigation" Padding="8,4" Spacing="5"/>
+             </ScrollViewer>
+             <StackPanel Grid.Row="2" x:Name="Foot" Padding="8,10,8,20" Spacing="2"/>
+         </Grid>
+-        <Grid Grid.Column="1">
++        <Grid Grid.Column="1" x:Name="WorkspacePanel" Margin="0,12,12,12" CornerRadius="27" BorderThickness="1">
+             <Grid.RowDefinitions>
+                 <RowDefinition Height="56"/>
+                 <RowDefinition Height="Auto"/>
+@@ -37,7 +37,7 @@
+                     <ColumnDefinition Width="*"/>
+                 </Grid.ColumnDefinitions>
+                 <Grid x:Name="DragArea" Background="Transparent"/>
+-                <Grid Grid.Column="1" x:Name="SearchBox" Width="485" Height="40">
++                <Grid Grid.Column="1" x:Name="SearchBox" Width="440" Height="42">
+                     <TextBox x:Name="Search" FontSize="18" Padding="15,2,41,3" CornerRadius="20" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
+                     <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="17" Margin="15,0" HorizontalAlignment="Right" IsHitTestVisible="False"/>
+                 </Grid>
+diff --git a/Ouzen.Desktop.UI/StylePreferences.cs b/Ouzen.Desktop.UI/StylePreferences.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..767bf5905fa3c78e8f7179b37396faf7cc7502e8
+--- /dev/null
++++ b/Ouzen.Desktop.UI/StylePreferences.cs
+@@ -0,0 +1,157 @@
++using Microsoft.Win32;
++using Microsoft.UI.Xaml.Media;
++using Microsoft.UI.Xaml.Automation;
++namespace Ouzen;
++
++internal sealed partial class MainWindow
++{
++    readonly record struct WorkspacePalette(string Background,string Rail,string Surface,string Elevated,string Border,string Text,string Muted,string Accent);
++    WorkspacePalette Palette => (S.S("workspacePalette","garnet"), light) switch
++    {
++        ("theme",_) => PaletteFromTheme(),
++        ("garnet",true) => new("#F8ECEE","#35151D","#FFF9FA","#F3DFE5","#DEC1CC","#35222C","#624552","#A33359"),
++        ("garnet",false) => new("#32141D","#211116","#4A232D","#5C2E3C","#774655","#FFF1F5","#E0B7C3","#FFAD9D"),
++        ("cocoa",true) => new("#F5EEE6","#271B14","#FFF9F1","#EFE0D0","#D8C2AA","#38271D","#614A39","#914B24"),
++        ("cocoa",false) => new("#231711","#19100D","#37271E","#493326","#674D3D","#FFF3E7","#D7BDAB","#EDAB79"),
++        ("lagoon",true) => new("#EAF4F3","#F6FCFB","#FCFFFE","#E4F0EF","#B8D3D0","#123031","#405E60","#06666A"),
++        ("lagoon",false) => new("#0B181A","#102326","#182D31","#203A3D","#345358","#EDF9F8","#AAC7C8","#68DDD0"),
++        ("clay",true) => new("#F7EEE7","#FFFAF6","#FFFDFB","#F3E6DD","#DAC5B6","#352820","#665146","#9A442A"),
++        ("clay",false) => new("#1D1512","#2B201B","#352822","#423228","#5F4738","#FFF2E8","#D2B9A9","#FFAA81"),
++        ("ink",true) => new("#EEF0F3","#F9FAFC","#FFFFFF","#E8EBF1","#CCD2DE","#192131","#4A556A","#355989"),
++        ("ink",false) => new("#101318","#171C24","#1F2630","#28323E","#435063","#F1F5FC","#B7C2D2","#9EC0F6"),
++        (_,true) => new("#EEF0FA","#F8F8FF","#FFFFFF","#EBEDFA","#CDCFE7","#202440","#535A79","#49419C"),
++        _ => new("#111321","#191D33","#232740","#303654","#484E70","#F5F4FF","#B7BED9","#BAB2FF")
++    };
++
++    static string Tint(string from,string to,double amount)
++    {
++        var x=Colour(from);var y=Colour(to);
++        int C(int a,int b)=>(int)Math.Round(a+(b-a)*amount);
++        return $"#{C(x.R,y.R):X2}{C(x.G,y.G):X2}{C(x.B,y.B):X2}";
++    }
++    static double Contrast(string a,string b)
++    {
++        static double L(string hex)
++        {
++            var c=Colour(hex);
++            static double F(byte b) { double x=b/255d;return x<=.04045?x/12.92:Math.Pow((x+.055)/1.055,2.4); }
++            return .2126*F(c.R)+.7152*F(c.G)+.0722*F(c.B);
++        }
++        double x=L(a), y=L(b);
++        return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);
++    }
++    WorkspacePalette PaletteFromTheme()
++    {
++        string raw = S.S("workspaceThemeBackground");
++        if(!ValidColor(raw))raw = light?"#ECEFF4":"#211823";
++        var baseColor=Tint(raw,light?"#FFFFFF":"#08080D",light ? .72 : .74);
++        var surface=Tint(baseColor,"#FFFFFF",light ? .40 : .07);
++        var elevated=Tint(baseColor,light?raw:"#FFFFFF",light ? .18 : .12);
++        var rail=Tint(raw,"#08080C",.74);
++        var text=S.S("workspaceThemeForeground");
++        if(!ValidColor(text)||new[]{baseColor,surface,elevated}.Any(bg=>Contrast(text,bg)<4.5))
++            text=light?"#211722":"#FFF4FA";
++        var muted=Tint(text,baseColor,.21);
++        if(new[]{baseColor,surface,elevated}.Any(bg=>Contrast(muted,bg)<4.5))muted=text;
++        return new(baseColor,rail,surface,elevated,Tint(baseColor,text,.28),text,muted,accent);
++    }
++    static readonly string[] PaletteIds = ["garnet","cocoa","indigo","lagoon","clay","ink","theme"];
++    static readonly string[] ArabicFontIds = ["harmattan","segoe","naskh","ruqah","thuluth"];
++    static readonly Lazy<HashSet<string>> FontRegistryNames=new(() =>
++    {
++        var result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++        foreach(var store in new[]{Registry.CurrentUser,Registry.LocalMachine})
++        {
++            try
++            {
++                using var key=store.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
++                if(key==null)continue;
++                foreach(var entry in key.GetValueNames())
++                {
++                    var family=entry.Split(" (",2,StringSplitOptions.None)[0].Trim();
++                    result.Add(family);
++                }
++            }
++            catch { /* Read-only discovery is optional; use the bundled fallback. */ }
++        }
++        return result;
++    });
++    static string? InstalledArabicFamily(string id)
++    {
++        if(id=="harmattan")return "Harmattan";
++        if(id=="segoe")return "Segoe UI";
++        (string family,string[] variants)[] choices=id switch
++        {
++            "naskh" => [("Noto Naskh Arabic",["Noto Naskh Arabic","Noto Naskh Arabic Regular"])],
++            "ruqah" => [("Aref Ruqaa",["Aref Ruqaa","Aref Ruqaa Regular"]),("Ruqaa",["Ruqaa","Ruqaa Regular"])],
++            "thuluth" => [("Diwan Thuluth",["Diwan Thuluth","Diwan Thuluth Regular"]),("Thuluth",["Thuluth","Thuluth Regular"])],
++            _ => []
++        };
++        foreach(var (family,variants) in choices)
++            if(variants.Any(FontRegistryNames.Value.Contains))return family;
++        return null;
++    }
++    const string BundledArabicRegular="ms-appx:///Assets/Fonts/Harmattan-Regular.ttf#Harmattan";
++    const string BundledArabicBold="ms-appx:///Assets/Fonts/Harmattan-Bold.ttf#Harmattan";
++    static readonly FontFamily LatinUiFont=new("Segoe UI");
++    static readonly FontFamily ArabicRegular=new(BundledArabicRegular+", Segoe UI");
++    static readonly FontFamily ArabicBold=new(BundledArabicBold+", Segoe UI");
++    readonly Dictionary<string,FontFamily> selectedFonts=new(StringComparer.Ordinal);
++    FontFamily ReadingFont(bool bold, bool heading=false)
++    {
++        if(!Ar)return LatinUiFont;
++        var id=S.S("arabicTypeface","harmattan");
++        // The two decorative choices are deliberately limited to display headings.
++        if(id is "ruqah" or "thuluth" && !heading)return bold?ArabicBold:ArabicRegular;
++        var family=InstalledArabicFamily(id);
++        if(family is null or "Harmattan")return bold?ArabicBold:ArabicRegular;
++        if(family=="Segoe UI")return LatinUiFont;
++        if(!selectedFonts.TryGetValue(family,out var font))
++            selectedFonts[family]=font=new FontFamily(family+", "+BundledArabicRegular+", Segoe UI");
++        return font;
++    }
++    void WorkspaceStyleOptions(StackPanel panel, Obj draft)
++    {
++        var names=Ar?new[]{"عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
++        var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette","garnet")),i=>draft["workspacePalette"]=PaletteIds[i]);
++        var samples=Row(6);
++        foreach(var color in new[]{"#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
++            samples.Children.Add(new Border{ Width=18,Height=8,CornerRadius=new(4),Background=Brush(color) });
++        panel.Children.Add(samples);
++        AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
++        var fonts=Ar?new[]{"حرمتان (مضمّن)","Segoe UI (النظام)","نسخ نوتو","رقعة (للعناوين)","ثلث (للعناوين)"}
++            :new[]{"Harmattan (bundled)","Segoe UI (system)","Noto Naskh","Ruq’ah (headings)","Thuluth (headings)"};
++        for(int i=2;i<fonts.Length;i++)
++            if(InstalledArabicFamily(ArabicFontIds[i])==null)fonts[i]+=L(" · not installed"," · غير مثبّت");
++        var selected=draft.S("arabicTypeface","harmattan");
++        var preview=Txt("أوزن لسطح المكتب",22,true,fg,true);
++        void Preview(string id)
++        {
++            var family=InstalledArabicFamily(id);
++            preview.FlowDirection=FlowDirection.RightToLeft;
++            preview.FontFamily=family is null or "Harmattan" ? ArabicBold
++                : new FontFamily(family+", "+BundledArabicBold+", Segoe UI");
++        }
++        var combo=Select(panel,L("Arabic typeface","الخط العربي"),fonts,Array.IndexOf(ArabicFontIds,selected));
++        var status=Hint("");
++        combo.SelectionChanged+=(_,_)=>
++        {
++            if(combo.SelectedIndex<0)return;
++            var id=ArabicFontIds[combo.SelectedIndex];
++            if(InstalledArabicFamily(id)==null)
++            {
++                status.Text=L("This font is not installed. The saved typeface is unchanged.","هذا الخط غير مثبّت. لم يتغيّر اختيار الخط المحفوظ.");
++                return;
++            }
++            draft["arabicTypeface"]=id;
++            Preview(id);
++            status.Text=id is "ruqah" or "thuluth"
++                ?L("Applies to Arabic headings; menus and controls stay readable.","ينطبق على العناوين العربية؛ تبقى القوائم والأزرار بخط مقروء.")
++                :"";
++        };
++        Preview(selected);
++        panel.Children.Add(Box(preview,10));
++        panel.Children.Add(status);
++        Bool(panel,L("Interface sounds (off by default)","أصوات الواجهة (مطفأة افتراضيًا)"),draft,"uiSounds");
++    }
++}
+diff --git a/Ouzen.Desktop.UI/Visuals.cs b/Ouzen.Desktop.UI/Visuals.cs
+index 5df9c594e0e51f5c7d2e2a065cbdbd4f559fe90b..58422cad1f96a69379aa3edf7f50c089bde2f630 100644
+--- a/Ouzen.Desktop.UI/Visuals.cs
++++ b/Ouzen.Desktop.UI/Visuals.cs
+@@ -2,6 +2,23 @@ namespace Ouzen;
+ 
+ internal sealed partial class MainWindow
+ {
++    static LinearGradientBrush WorkspaceVeil(string first,string last)
++    {
++        var fill=new LinearGradientBrush { StartPoint=new(0,0),EndPoint=new(1,1) };
++        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(first) });
++        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(last) });
++        return fill;
++    }
++    LinearGradientBrush RailSelection(bool rtl)
++    {
++        var fill=new LinearGradientBrush { StartPoint=new(rtl?1:0,.5),EndPoint=new(rtl?0:1,.5) };
++        string ink=RailHighlight;
++        bool custom=S.S("workspacePalette","garnet")=="theme";
++        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(custom?Tint(ink,Palette.Rail,.82):"#6C267E") });
++        fill.GradientStops.Add(new GradientStop { Offset=.65,Color=Colour(custom?Tint(ink,Palette.Rail,.91):"#38233F") });
++        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(Palette.Rail) });
++        return fill;
++    }
+     void DrawWorkspaceIdentity()
+     {
+         var (glyph, name, label) = vm.Page switch
+@@ -33,11 +50,16 @@ internal sealed partial class MainWindow
+             strip.Children.Add(Txt("·", 13, true, muted));
+             strip.Children.Add(Txt(label, 13, false, muted));
+         }
++        var hero=Stack(7);
++        var previous=heading.Children.ToArray();
++        heading.Children.Clear();
++        hero.Children.Add(strip);
++        foreach(var element in previous)hero.Children.Add(element);
++        if(previous.Length==0)hero.Children.Add(Txt(name,22,true,fg,true));
+         heading.Children.Add(new Border
+         {
+-            Child = strip, HorizontalAlignment = Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+-            Padding = new Thickness(7, 4, 13, 4), Background = Brush(surface), BorderBrush = Brush(border),
+-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22)
++            Child=hero, Padding=root.ActualWidth<1050?new Thickness(13,8,13,9):new Thickness(17,12,17,13),
++            Background=WorkspaceVeil(elevated,surface),BorderBrush=Brush(border),BorderThickness=new(1),CornerRadius=new(23)
+         });
+     }
+ 
+@@ -85,13 +107,24 @@ internal sealed partial class MainWindow
+         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
+             Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
+     }
+-    FrameworkElement FilterBar(string[] names,int active,Action<int> choose)
++    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false)
+     {
+-        return Strip(names.Select((name,i)=>{
++        var strip=Strip(names.Select((name,i)=>{
+             var button=Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i);
+             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,name);
++            if(prominent)
++            {
++                button.MinHeight=45;
++                button.Padding=new Thickness(15,5,15,6);
++                button.FontSize=19*zoom;
++                button.BorderThickness=new Thickness(active==i?2:1);
++                button.BorderBrush=Brush(active==i?WorkspaceAccent:border);
++                Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,active==i?L("Selected","محدد"):"");
++            }
+             return button;
+         }).ToArray());
++        if(prominent)strip.FlowDirection=Reading;
++        return strip;
+     }
+     Slider RangeControl(StackPanel panel, string title, Obj data, string key, int value, int min, int max, string suffix, Action<int>? update=null)
+     {
+diff --git a/Ouzen.Desktop.Updater/Version.hpp b/Ouzen.Desktop.Updater/Version.hpp
+index a5b64ee8204efda210764c5d623ca5994371bf86..492ad8caba5ad517f9d56f33200fc7c544880600 100644
+--- a/Ouzen.Desktop.Updater/Version.hpp
++++ b/Ouzen.Desktop.Updater/Version.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ #include "../Ouzen.Desktop.Profiles/Rules.hpp"
+ namespace ouzen::updates {
+-inline constexpr unsigned installed=1004000; // 1.4.0, each part in [0,999]
++inline constexpr unsigned installed=1005000; // 1.5.0, each part in [0,999]
+ inline unsigned number(const string& tag) {
+     size_t i=!tag.empty() && (tag[0]=='v'||tag[0]=='V') ? 1 : 0;
+     unsigned result=0;
+diff --git a/Ouzen.Desktop.Widgets/Animation.hpp b/Ouzen.Desktop.Widgets/Animation.hpp
+index d29429a20c44d1d4c9f011db8b6ccb81a80b9de8..bfe7c3d99d2d2908b046705678a1634bd4fdbf65 100644
+--- a/Ouzen.Desktop.Widgets/Animation.hpp
++++ b/Ouzen.Desktop.Widgets/Animation.hpp
+@@ -12,6 +12,16 @@ inline void pace() {
+                 moving |= p->easeUntil > now;
+             }
+     }
++    const bool animateGrid = !reduced() && !policy.low && !ctx.battery && !ctx.locked && !ctx.game &&
++                             !ctx.full && !policy.hideWidgets && policy.base != "minimal" && num(stats,"cpu",0) < 85;
++    for (auto& p : all)
++        if (p->gridFadeAt) {
++            if (!animateGrid || now - p->gridFadeAt >= 180) {
++                p->gridFadeAt = 0;
++                if (p->canvas && p->window && !p->hidden) p->canvas->presentCached(p->window,p->widgetOpacity());
++            } else
++                moving = true;
++        }
+     if (!audio && output.checkAt)
+         output.reset();
+     int next = animationPeriod(policy, reduced(), ctx.battery, ctx.full || ctx.game || ctx.locked,
+@@ -32,7 +42,8 @@ inline void animate() {
+         return;
+     bool sampled = false, changed = false;
+     auto now = ticks();
+-    for (auto &p : all)
++    for (auto &p : all) {
++        if (p->gridFadeAt && p->canvas && visibleLive(*p)) p->canvas->presentCached(p->window,p->widgetOpacity());
+         if (liveFace(p->type) && visibleLive(*p)) {
+             bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
+             if (audio && !sampled) {
+@@ -49,6 +60,7 @@ inline void animate() {
+                 }
+             }
+         }
++    }
+     pace();
+ }
+ // Render previews through the same Direct2D code. Only fixed designs and bounded sizes are accepted.
+diff --git a/Ouzen.Desktop.Widgets/Arrangement.hpp b/Ouzen.Desktop.Widgets/Arrangement.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..abab71ffde31b8fe8529270bcc9a7f54a1c78774
+--- /dev/null
++++ b/Ouzen.Desktop.Widgets/Arrangement.hpp
+@@ -0,0 +1,63 @@
++#pragma once
++#include <algorithm>
++#include <optional>
++#include <vector>
++
++namespace ouzen::widget_grid {
++struct Area { int left, top, right, bottom; };
++struct Taken { Area area; int gap; };
++struct Point { int x, y; };
++constexpr int gapPx(int gapDip, int dpi) {
++    return (std::clamp(gapDip, 0, 64) * std::clamp(dpi, 48, 768) + 48) / 96;
++}
++constexpr bool overlaps(Area a, Area b, int gap = 0) {
++    return a.left < b.right + gap && a.right + gap > b.left &&
++           a.top < b.bottom + gap && a.bottom + gap > b.top;
++}
++// First free logical grid row, reading right-to-left for Arabic if requested. Dimensions
++// are physical pixels for the target monitor. Each obstacle retains its requested gap.
++inline std::optional<Point> locate(Area work, int width, int height, int gap, bool rtl,
++                                   const std::vector<Taken>& occupied) {
++    if (width <= 0 || height <= 0 || gap < 0 || work.right <= work.left || work.bottom <= work.top)
++        return {};
++    const int left = work.left + gap, right = work.right - gap;
++    const int top = work.top + gap, bottom = work.bottom - gap;
++    if (width > right - left || height > bottom - top)
++        return {};
++    std::vector<int> rows{top};
++    for (const auto& ob : occupied) {
++        const int y = ob.area.bottom + std::max(ob.gap, gap);
++        if (y > top && y <= bottom - height) rows.push_back(y);
++    }
++    std::sort(rows.begin(), rows.end());
++    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
++    for (int y : rows) {
++        std::vector<Area> spans;
++        for (const auto& ob : occupied) {
++            auto a = ob.area;
++            int g = std::max(ob.gap, gap);
++            if (y >= a.bottom + g || y + height + g <= a.top ||
++                a.left - g >= right || a.right + g <= left) continue;
++            spans.push_back({a.left - g, y, a.right + g, y + height});
++        }
++        if (!rtl) {
++            std::sort(spans.begin(), spans.end(), [](auto a, auto b) {return a.left < b.left;});
++            int cursor = left;
++            for (const auto& span : spans) {
++                if (cursor + width <= span.left) break;
++                cursor = std::max(cursor, span.right);
++            }
++            if (cursor + width <= right) return Point{cursor, y};
++        } else {
++            std::sort(spans.begin(), spans.end(), [](auto a, auto b) {return a.right > b.right;});
++            int cursor = right;
++            for (const auto& span : spans) {
++                if (cursor - width >= span.right) break;
++                cursor = std::min(cursor, span.left);
++            }
++            if (cursor - width >= left) return Point{cursor - width, y};
++        }
++    }
++    return {};
++}
++} // namespace ouzen::widget_grid
+diff --git a/Ouzen.Desktop.Widgets/Editor.cs b/Ouzen.Desktop.Widgets/Editor.cs
+index 84862f4b5da8805910d88aecf504001baf7629b1..9636f54942f7e114b49b79e5dc38faf9915a3d64 100644
+--- a/Ouzen.Desktop.Widgets/Editor.cs
++++ b/Ouzen.Desktop.Widgets/Editor.cs
+@@ -210,10 +210,19 @@ internal sealed partial class MainWindow
+         string type = o.S("type");
+         ButtonFull(p, L("Apply changes", "تطبيق التغييرات"), () => Mutate(arr => arr[i] = o.Copy()), true, "\uE73E");
+         if(widget){
+-            var dark=o.B("night",true);
+-            Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن"]:["Light","Dark"],dark?1:0,k=>{
+-                o["night"]=k==1;o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
++            var themes = new[] {"light", "dark", "system"};
++            var currentTheme = o.S("widgetTheme", o.B("night",true) ? "dark" : "light");
++            Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن","حسب ويندوز"]:["Light","Dark","Follow Windows"],
++                Math.Max(0,Array.IndexOf(themes,currentTheme)),k=>{
++                o["widgetTheme"]=themes[k];
++                if(k!=2)o["night"]=k==1;
++                o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
+             });
++            Bool(p,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o,"autoGrid");
++            Num(p,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
++            Bool(p,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
++            Bool(p,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
++            p.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
+             if(LiveDesign(type)){
+                 p.Children.Add(Hint(Gesture(type)));
+                 if(type=="water"){
+diff --git a/Ouzen.Desktop.Widgets/LibraryView.cs b/Ouzen.Desktop.Widgets/LibraryView.cs
+index 2f3c64679d5141fdd37fe927a4ba544c25e69f71..5856b9a456715f08389d23432fe8a4c9ed8770d8 100644
+--- a/Ouzen.Desktop.Widgets/LibraryView.cs
++++ b/Ouzen.Desktop.Widgets/LibraryView.cs
+@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
+         var categories=Ar?new[]{"الكل","الوقت والتاريخ","النظام","الوسائط","الإنتاجية","الأدوات","التخصيص"}:
+             new[]{"All","Time","System","Media","Productivity","Tools","Personal"};
+         int.TryParse(tab,out int which);
+-        var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();});
++        var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();},prominent:true);
+         var actions=Row(4);
+         if(undo.Count>0)actions.Children.Add(IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo))));
+         if(redo.Count>0)actions.Children.Add(IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo))));
+@@ -152,7 +152,7 @@ internal sealed partial class MainWindow
+         else heading.Children.Add(filters);
+         bool dark=cardDark??!light;
+         var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
+-        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة"]:["Studio","Dots","Live"],liveMode?2:dotFace?1:0,i=>{liveMode=i==2;dotFace=i==1;tab="";JumpTop();});
++        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة"]:["Studio","Dots","Live"],liveMode?2:dotFace?1:0,i=>{liveMode=i==2;dotFace=i==1;tab="";JumpTop();},prominent:true);
+         heading.Children.Add(Pair(modes,faces));
+         int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
+         var tiles=new List<UIElement>();
+diff --git a/Ouzen.Desktop.Widgets/LiveFaces.inl b/Ouzen.Desktop.Widgets/LiveFaces.inl
+index c5e6a20ee1d8cfba467cfe369ecb4a9dc205fcb4..47cebade0619b70ffce78929d470702a91750d1b 100644
+--- a/Ouzen.Desktop.Widgets/LiveFaces.inl
++++ b/Ouzen.Desktop.Widgets/LiveFaces.inl
+@@ -94,7 +94,7 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
+     GetLocalTime(&now);
+     auto [baseW, baseH] = faceSize();
+     float W = w, H = h, S = std::min(W, H), z = std::min(W / baseW, H / baseH);
+-    bool dark = flag(item, "night", true);
++    bool dark = widgetDark(true);
+     int mint = dark ? 0x32e2bd : 0x008471, blue = dark ? 0x54b8ff : 0x1468db;
+     int lilac = dark ? 0xbf95ff : 0x7541df, gold = dark ? 0xffce55 : 0xa45600;
+     int pink = dark ? 0xff587d : 0xd41b55, sub = dark ? 0xb3bbce : 0x53637a;
+diff --git a/Ouzen.Desktop.Widgets/Surface.hpp b/Ouzen.Desktop.Widgets/Surface.hpp
+index 97de3b549ec674d15aea9b35f617594731c9f25a..eb9cd48106ff97d20a117e89a5fc9c1e16f0970f 100644
+--- a/Ouzen.Desktop.Widgets/Surface.hpp
++++ b/Ouzen.Desktop.Widgets/Surface.hpp
+@@ -1,10 +1,13 @@
+ #pragma once
+ #include "Values.hpp"
+ #include "Envelope.hpp"
++#include "Arrangement.hpp"
++#include "WidgetAppearance.hpp"
+ #include "../Ouzen.Desktop.Dock/Launch.hpp"
+ #include <windowsx.h>
+ #include <dwrite_3.h>
+ #include "../Ouzen.Desktop.Dock/Taskbar.hpp"
++#include "../Ouzen.Desktop.Dock/StartMenu.hpp"
+ #include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
+ namespace ouzen::panels {
+ inline ComPtr<ID2D1Factory> d2d;
+@@ -100,16 +103,19 @@ struct Canvas {
+         rt->Clear(D2D1::ColorF(0, 0.f));
+         rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+     }
+-    void present(HWND window, BYTE opacity) {
++    bool present(HWND window, BYTE opacity) {
+         if (rt)
+             check(rt->EndDraw(), "Render widget");
+         else
+             GdiFlush();
+-        if(!window){GdiFlush();return;}
++        if(!window){GdiFlush();return false;}
++        return presentCached(window,opacity);
++    }
++    bool presentCached(HWND window, BYTE opacity) {
+         SIZE size{w, h};
+         POINT zero{};
+         BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, BYTE(rt ? AC_SRC_ALPHA : 0)};
+-        UpdateLayeredWindow(window, nullptr, nullptr, &size, dc, &zero, 0, &blend, ULW_ALPHA);
++        return UpdateLayeredWindow(window, nullptr, nullptr, &size, dc, &zero, 0, &blend, ULW_ALPHA)!=FALSE;
+     }
+     ID2D1SolidColorBrush *color(int rgb, float alpha = 1.f) {
+         brush->SetColor(D2D1::ColorF(UINT32(rgb), alpha));
+@@ -196,7 +202,26 @@ struct Canvas {
+     }
+ };
+ inline J applied;
++inline bool readWidgetSystemDark() {
++    DWORD setting = 0, size = sizeof(setting);
++    const auto rc = RegGetValueW(HKEY_CURRENT_USER,
++        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
++        L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &setting, &size);
++    if (rc == ERROR_SUCCESS) return setting == 0;
++    const COLORREF c = GetSysColor(COLOR_WINDOW);
++    return 299 * GetRValue(c) + 587 * GetGValue(c) + 114 * GetBValue(c) < 128000;
++}
++inline bool widgetSystemDark = readWidgetSystemDark();
+ #include "Output.hpp"
++inline bool restoreReplacement() {
++    startPanel::dismiss();
++    taskbar::restore();
++    if(auto docks=state.find("docks");docks!=state.end() && docks->is_array())
++        for(auto &dock:*docks)if(flag(dock,"replaceBar"))dock["replaceBar"]=false;
++    saveState();
++    requestRefresh();
++    return true;
++}
+ struct Panel {
+     string kind, id, type;
+     int index;
+@@ -204,7 +229,7 @@ struct Panel {
+     bool dock, group, vertical = false, drag = false, moved = false, resize = false, folded = false,
+                       hidden = false;
+     HWND window = nullptr;
+-    bool replaces=false;
++    bool replaces=false,replacementPaintOk=false;
+     int lead=0;
+     RECT box{};
+     POINT origin{};
+@@ -213,6 +238,20 @@ struct Panel {
+     float scale = 1;
+     Links links;
+     std::unique_ptr<Canvas> canvas;
++    std::optional<widget_grid::Point> gridPosition;
++    uint64_t gridFadeAt = 0;
++    bool autoArrange() const { return !dock && !group && index >= 0 && flag(item, "autoGrid"); }
++    bool widgetDark(bool fallback) const {
++        if (dock || group) return flag(item,"night",fallback);
++        return widget_appearance::dark(str(item,"widgetTheme"), flag(item,"night",fallback), widgetSystemDark);
++    }
++    BYTE widgetOpacity() const {
++        float alpha = 1.f;
++        if (gridFadeAt && !policy.low && !reduced() && !ctx.full && !ctx.game && !ctx.locked &&
++            policy.base != "minimal" && num(stats, "cpu", 0) < 85)
++            alpha = widget_appearance::arrivalAlpha(unsigned(std::min<uint64_t>(ticks() - gridFadeAt, 180)));
++        return BYTE(255 * num(item, "opacity", 98, 12, 100) / 100 * alpha);
++    }
+     wstring previousText;
+     Panel(string name, int i, const J &v)
+         : kind(name), id(str(v, "id")), type(str(v, "type")), index(i), item(v), dock(name == "docks"),
+@@ -275,6 +314,7 @@ struct Panel {
+         }
+         w = std::min({w, aw, replaces?16384:4096});
+         h = std::min({h, ah, 4096});
++        if (autoArrange() && gridPosition) { x = gridPosition->x; y = gridPosition->y; }
+         x = std::clamp(x, int(a.left), int(a.right) - w);
+         y = std::clamp(y, int(a.top), int(a.bottom) - h);
+         page = std::clamp(page, 0, std::max(0, (int)links.size() - slots));
+@@ -312,7 +352,7 @@ struct Panel {
+             accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
+         auto style = str(item, "style", "modern");
+         if(card() && item.contains("face")){
+-            bool dark=flag(item,"night");
++            bool dark=widgetDark(false);
+             bg=rgb(item,"bg",dark?0x0b0b0d:0xffffff);
+             fg=rgb(item,"fg",dark?0xffffff:0x111217);
+             if(!item.contains("accent"))accent=dark?0x6594ff:0x2557de;
+@@ -322,6 +362,7 @@ struct Panel {
+         if (style == "classic")
+             radius = 2;
+         if(type=="analog"||type=="compass")radius=.5f*std::min(w,h);
++        if (!dock && !group && flag(item,"island")) radius=widget_appearance::corner(radius,w,h,true);
+         int pad = std::min(w/6,px(num(item, "pad", 12, 0, 50)));
+         bool outline = flag(item, "border") || style == "outline" || style == "glass",
+              shadow = flag(item, "shadow", false);
+@@ -329,11 +370,7 @@ struct Panel {
+         auto frame = D2D1::RoundedRect(D2D1::RectF(inset, inset, w - inset, h - inset), radius, radius);
+         if (shadow && c.rt)
+             c.rt->DrawRoundedRectangle(frame, c.color(0x000000, .18f), 7);
+-        float alpha = style == "transparent" || style == "minimal" ? .03f
+-                      : style == "glass"                           ? .52f
+-                      : style == "outline"                         ? .18f
+-                      : style == "solid"                           ? 1.f
+-                                                                   : .9f;
++        float alpha = widget_appearance::background(style);
+         if(card()&&item.contains("face")&&style=="modern")alpha=.98f;
+         if (!c.rt)
+             c.fill({0, 0, w, h}, bg);
+@@ -349,7 +386,7 @@ struct Panel {
+             c.label(L"\uE782",0,0,px(53),h,19,fg,L"Segoe MDL2 Assets");
+             c.label(L"Ouzen",px(53),0,px(63),h,15,fg);
+             SYSTEMTIME tm{};GetLocalTime(&tm);
+-            c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  ↩",w-px(112),0,px(110),h,15,fg);
++            c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  "+tr(L"Restore",L"استعادة"),w-px(112),0,px(110),h,13,fg);
+             previousText=two(tm.wMinute);
+         }
+         if(liveFace(type)&&!dock&&!group){drawLive(c,fg,bg,accent,preview);}
+@@ -459,11 +496,13 @@ struct Panel {
+         if (c.rt && !preview && !dock && !folded && !flag(item, "locked"))
+             c.rt->DrawLine(D2D1::Point2F(w - 14.f, h - 6.f), D2D1::Point2F(w - 6.f, h - 14.f), c.color(fg, .45f),
+                            1.7f);
+-        c.present(window, replaces?255:(BYTE)(255 * num(item, "opacity", 98, 12, 100) / 100));
++        replacementPaintOk=c.present(window,replaces?255:widgetOpacity());
+     }
++    vector<windowsPins::Pin> importedPins;
+     void create() {
++        if(replaces && flag(item,"importWindowsPins",true)) importedPins=windowsPins::read();
+         if (group || dock)
+-            populate(links, item, dock);
++            populate(links, item, dock, replaces, &importedPins);
+         place();
+         auto ex =
+             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | (flag(item, "through") ? WS_EX_TRANSPARENT : 0);
+@@ -474,6 +513,7 @@ struct Panel {
+         if (group || dock)
+             DragAcceptFiles(window, TRUE);
+         place();
++        if (autoArrange()) { hidden = true; return; }
+         paint();
+         ShowWindow(window, SW_SHOWNOACTIVATE);
+         place();
+@@ -482,10 +522,11 @@ struct Panel {
+     void tick() {
+         auto now = ticks();
+         if(replaces && taskbar::original){
+-            if(!taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT){
+-                taskbar::restore();SetTimer(host,3,500,nullptr);return;
++            if(!replacementPaintOk || !taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT ||
++               (now>=hideAt && IsWindowVisible(taskbar::original))){
++                restoreReplacement();return;
+             }
+-            if(IsWindowVisible(taskbar::original))ShowWindowAsync(taskbar::original,SW_HIDE);
++
+         }
+         if (dock && flag(item, "autohide")) {
+             POINT p;
+@@ -509,7 +550,7 @@ struct Panel {
+         if (dock) {
+             if (replaces || flag(item, "running") || flag(item, "indicator", true)) {
+                 SYSTEMTIME tm{};GetLocalTime(&tm);
+-                if (populate(links, item, true) || (replaces && previousText!=two(tm.wMinute))) {
++                if (populate(links, item, true, replaces, &importedPins) || (replaces && previousText!=two(tm.wMinute))) {
+                     place();
+                     paint();
+                 }
+@@ -686,27 +727,32 @@ struct Panel {
+                 for (auto &mon : displays)
+                     if (PtInRect(&mon.bounds, p))
+                         d = mon;
+-                item["screen"] = d.id;
+-                item["x"] = int((x - d.work.left) * 96 / d.dpi);
+-                item["y"] = int((y - d.work.top) * 96 / d.dpi);
++                if (!autoArrange() || !resize) {
++                    if (autoArrange()) { item["autoGrid"] = false; gridPosition.reset(); }
++                    item["screen"] = d.id;
++                    item["x"] = int((x - d.work.left) * 96 / d.dpi);
++                    item["y"] = int((y - d.work.top) * 96 / d.dpi);
++                }
+                 item["width"] = int(w / scale);
+                 if (!folded)
+                     item["height"] = int(h / scale);
+                 persist();
++                if (!dock && !group) requestRefresh();
+                 place();
+                 paint();
+             } else if (replaces) {
+-                auto restoreWindowsBar = [&] {
+-                    taskbar::restore();
+-                    if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
+-                    requestRefresh();
++                auto restoreWindowsBar = [] {
++                    return restoreReplacement();
+                 };
+                 switch (taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))) {
+                     case taskbar::BarHit::Outside: break;
+                     case taskbar::BarHit::Start:
+-                        if (!taskbar::startMenu()) {
++                        if (!startPanel::show()) {
+                             restoreWindowsBar();
+-                            logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Windows Start input failed; restored Windows taskbar.");
++                            logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Ouzen Start unavailable; restored Windows taskbar.");
++                            MessageBoxW(host,tr(L"Ouzen Start couldn't open. The Windows taskbar was restored.",
++                                                L"تعذّر فتح قائمة أوزن. تم استعادة شريط ويندوز."),
++                                        L"Ouzen Desktop",MB_OK|MB_ICONWARNING);
+                         }
+                         break;
+                     case taskbar::BarHit::Ouzen: launchUI(L"--full dock"); break;
+@@ -772,6 +818,52 @@ struct Panel {
+ };
+ inline vector<std::unique_ptr<Panel>> all;
+ inline int menuDepth = 0;
++inline int gridParked = 0;
++inline void refreshWidgetTheme() {
++    const bool current = readWidgetSystemDark();
++    if (current == widgetSystemDark) return;
++    widgetSystemDark = current;
++    for (auto& p : all)
++        if (!p->dock && !p->group && str(p->item,"widgetTheme") == "system" && !p->hidden)
++            p->paint();
++}
++inline void arrangeWidgets() {
++    auto areaFor = [](const Panel& p) { return widget_grid::Area{p.x,p.y,p.x+p.w,p.y+p.h}; };
++    std::vector<widget_grid::Taken> occupied;
++    for (auto& p : all)
++        if (!p->autoArrange() && !p->hidden && p->w > 0 && p->h > 0)
++            occupied.push_back({areaFor(*p),0});
++    int parked = 0;
++    auto now = ticks();
++    for (auto& p : all) {
++        if (!p->autoArrange()) continue;
++        const auto d = screen(str(p->item,"screen"));
++        const int gap = widget_grid::gapPx(num(p->item,"gridGap",12,0,64),d.dpi);
++        auto pos = widget_grid::locate({int(d.work.left),int(d.work.top),int(d.work.right),int(d.work.bottom)},
++                                      p->w,p->h,gap,ar,occupied);
++        if (!pos) { ++parked; continue; }
++        p->gridPosition = pos;
++        p->place();
++        occupied.push_back({areaFor(*p),gap});
++        p->hidden = false;
++        if (flag(p->item,"gridMotion",true) && !reduced() && !policy.low && !ctx.battery &&
++            !ctx.full && !ctx.game && !ctx.locked && num(stats,"cpu",0) < 85)
++            p->gridFadeAt = now;
++        try {
++            p->paint();
++            ShowWindow(p->window,SW_SHOWNOACTIVATE);
++        } catch (const std::exception& e) {
++            p->hidden = true;
++            p->gridFadeAt = 0;
++            occupied.pop_back();
++            logError(e.what());
++        }
++    }
++    if (parked && parked != gridParked)
++        logError(ar ? "بعض الودجت لا تتسع تلقائيًا. صغّر البطاقات أو التباعد أو اختر شاشة أخرى."
++                    : "Some auto-arranged widgets do not fit. Reduce spacing or size, or choose another monitor.");
++    gridParked = parked;
++}
+ #include "Animation.hpp"
+ inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+     Panel *p = (Panel *)GetWindowLongPtrW(h, GWLP_USERDATA);
+@@ -822,8 +914,9 @@ inline void rebuild(bool force) {
+             }
+             panel->create();
+             if(panel->replaces){
+-                if(!IsWindowVisible(panel->window)||!taskbar::begin()){
+-                    panel->replaces=false;panel->place();panel->paint();
++                if(!panel->replacementPaintOk||!IsWindowVisible(panel->window)||!startPanel::prepare(panel->window,restoreReplacement)||!taskbar::begin(panel->window)){
++                    startPanel::destroy();panel->replaces=false;
++                    populate(panel->links,panel->item,true);panel->place();panel->paint();
+                     logError(ar?"تعذر استبدال شريط المهام، تم إبقاء شريط ويندوز.":"Windows taskbar replacement unavailable");
+                 }else replaced=true;
+             }
+@@ -852,14 +945,14 @@ inline void rebuild(bool force) {
+                     entry["style"] = "minimal";
+                     entry["zoom"] = false;
+                 }
+-                if (policy.base == "night")
++                if (policy.base == "night" && (k != "widgets" || str(entry,"widgetTheme").empty()))
+                     entry["bg"] = "#10131B";
+                 if (policy.base == "anime")
+                     entry["accent"] = "#F29EC8";
+                 add(k, i, entry);
+             }
+         }
+-    if(!replaced)taskbar::restore();
++    if(!replaced){startPanel::destroy();taskbar::restore();}
+     if (!policy.hideWidgets) {
+         if (policy.base == "minimal")
+             add("widgets", -1,
+@@ -879,8 +972,9 @@ inline void rebuild(bool force) {
+                  {"width", 260},
+                  {"height", 230}});
+     }
++    arrangeWidgets();
+     for (auto &p : all)
+-        if (p->dock && flag(p->item, "autohide")) {
++        if (p->dock && (p->replaces || flag(p->item, "autohide"))) {
+             SetTimer(host, 5, 240, nullptr);
+             break;
+         }
+@@ -889,7 +983,7 @@ inline void tick(bool dockOnly = false) {
+     if (menuDepth)
+         return;
+     for (auto &p : all)
+-        if (!dockOnly || (p->dock && flag(p->item, "autohide")))
++        if (!dockOnly || (p->dock && (p->replaces || flag(p->item, "autohide"))))
+             try {
+                 p->tick();
+             } catch (std::exception &e) {
+@@ -898,7 +992,7 @@ inline void tick(bool dockOnly = false) {
+ }
+ inline void clear() {
+     KillTimer(host,86); output.reset();
+-    taskbar::restore();
++    startPanel::destroy();taskbar::restore();
+     all.clear();
+     mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);
+     wic.Reset();
+diff --git a/Ouzen.Desktop.Widgets/WidgetAppearance.hpp b/Ouzen.Desktop.Widgets/WidgetAppearance.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c4300c5f50bd66119a9cd5e53003a5055063e17
+--- /dev/null
++++ b/Ouzen.Desktop.Widgets/WidgetAppearance.hpp
+@@ -0,0 +1,21 @@
++#pragma once
++#include <algorithm>
++#include <string_view>
++
++namespace ouzen::widget_appearance {
++constexpr bool dark(std::string_view mode, bool savedDark, bool systemDark) {
++    return mode == "system" ? systemDark : mode == "dark" ? true : mode == "light" ? false : savedDark;
++}
++constexpr float arrivalAlpha(unsigned ms) {
++    const float left = 1.f - std::clamp(ms / 180.f, 0.f, 1.f);
++    return 1.f - .82f * left * left;
++}
++constexpr float corner(float requested, int width, int height, bool pill) {
++    const float half = std::max(0.f, (std::min(width, height) - 2.f) / 2.f);
++    return pill ? half : std::clamp(requested, 0.f, half);
++}
++constexpr float background(std::string_view style) {
++    return style == "transparent" || style == "minimal" ? .03f : style == "glass" ? .52f
++         : style == "outline" ? .18f : style == "solid" ? 1.f : .90f;
++}
++} // namespace ouzen::widget_appearance
