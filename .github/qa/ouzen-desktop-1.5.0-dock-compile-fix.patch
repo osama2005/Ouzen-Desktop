@@ -1,0 +1,18 @@
+diff --git a/Ouzen.Desktop.Dock/DockView.cs b/Ouzen.Desktop.Dock/DockView.cs
+index 56a2b7d98ad87ea2eb31132660b68a03fa9d0900..13ac924e4367cb98fb50669dc6e819ad1e82105d 100644
+--- a/Ouzen.Desktop.Dock/DockView.cs
++++ b/Ouzen.Desktop.Dock/DockView.cs
+@@ -119,12 +119,12 @@
+             if(v&&S.B("hideDock"))S["hideDock"]=false;
+             await CommitDock();
+         }));
++        var replacementOnly=Stack(6);
+         Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
+             draft["replaceBar"]=v;
+             if(v && !draft.ContainsKey("running"))draft["running"]=true;
+             RenderPreview();
+         });
+-        var replacementOnly=Stack(6);
+         Bool(replacementOnly,L("Bring compatible Windows taskbar pins","إظهار اختصارات شريط ويندوز المتوافقة"),draft,"importWindowsPins",true);
+         replacementOnly.Children.Add(Hint(L("Ouzen Start searches installed apps. The Windows key stays with Windows. Only the visible main bottom taskbar can be replaced; secondary taskbars, system tray and notifications are not copied. Use Restore on the bar to switch back.","قائمة أوزن تبحث في التطبيقات المثبتة. مفتاح ويندوز يضل يفتح قائمة ويندوز. الاستبدال للشريط الرئيسي الظاهر أسفل الشاشة فقط؛ أشرطة الشاشات الثانية ومنطقة الساعة والإشعارات ما بتنتقل. اضغط استعادة على الشريط للرجوع.")));
+         replacementOnly.Children.Add(Hint(L("Compatible shortcut files are read when the dock loads. Some Microsoft Store, system and policy pins are not exposed by Windows; the original pins and ordering are never changed.","بيقرأ الشريط الاختصارات المتوافقة وقت التحميل. ويندوز ما بيوفّر بعض اختصارات المتجر والنظام والسياسات، وترتيب اختصاراتك الأصلية ما بيتغيّر.")));
