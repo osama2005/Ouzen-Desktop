@@ -1,0 +1,231 @@
+{
+  "base": "dff9482d1bca8c67e7ed1a414f541a85a72a7cbc",
+  "version": "1.5.0",
+  "previousProductSha256": "390c980cdcbcabab05ae17f1ac15c58d381df78488d64e26d358275fd082dec3",
+  "sidebarProductFixSha256": "4ec71d43ec3661fde8c3f2911828dfd45539bafa47e1c887c5b4da42d33dca35",
+  "fullProductSha256": "ebb03f1830ba92c73dde1f8d1145f52d3c868aeb8d90704e7f52f4c40d34901b",
+  "paths": [
+    {
+      "path": "Build.ps1",
+      "baseBlobSha1": "fcbd981ce8d3cc4fec5ad305e63f06629b99df05",
+      "sha256": "5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9",
+      "bytes": 3733
+    },
+    {
+      "path": "Ouzen.Desktop.Core/Core.rc",
+      "baseBlobSha1": "bbd4b2ad71494ce09be91a8df35bbe46e1d24331",
+      "sha256": "a7b75c2ebb08cf71ca5db6815f6dcf9f8b962a08301d0543bf5b3288f888e8b8",
+      "bytes": 419
+    },
+    {
+      "path": "Ouzen.Desktop.Core/main.cpp",
+      "baseBlobSha1": "ee559e1a333b875159901d3a5c16b6b10ef6567b",
+      "sha256": "87b3a466ef503c96c374983a384baf8f0ef53105bd7f0fa42675d6b299e674e3",
+      "bytes": 18655
+    },
+    {
+      "path": "Ouzen.Desktop.Dock/DockView.cs",
+      "baseBlobSha1": "1a0477b76152f014d13feebcf0b107c6968759ca",
+      "sha256": "dc36c322b1b790423ec640494e157a4ecf664f17f50436315e5939cf66b8d103",
+      "bytes": 14696
+    },
+    {
+      "path": "Ouzen.Desktop.Dock/Launch.hpp",
+      "baseBlobSha1": "44d0eb0a30155410394978be9e346173d16f4e3a",
+      "sha256": "54e7c938c65cb44530db949d69b2836abbf2c4d95ca53f756eed2193ec13e8a9",
+      "bytes": 5218
+    },
+    {
+      "path": "Ouzen.Desktop.Dock/ReplacementOptions.hpp",
+      "baseBlobSha1": "06e5380ac46e55058a73ef509f821ef6020e827b",
+      "sha256": "c70ed7edc6ec071ba701c00fe3e93a0ec24608f557c052f33a3cdaf9313785b1",
+      "bytes": 1100
+    },
+    {
+      "path": "Ouzen.Desktop.Dock/StartMenu.hpp",
+      "baseBlobSha1": null,
+      "sha256": "961289fa24d6031890eb0d64b0ffa3569a03447a7bfe23b95c371a6002af62ab",
+      "bytes": 8675
+    },
+    {
+      "path": "Ouzen.Desktop.Dock/Taskbar.hpp",
+      "baseBlobSha1": "c45ad20cf1fa1806fc83aa89cf85c18172e55e04",
+      "sha256": "1da535289c670ce0f622a2393c27c7394bebc55a81fbac2c94ebfc483c4f9d56",
+      "bytes": 4589
+    },
+    {
+      "path": "Ouzen.Desktop.Dock/WindowsPins.hpp",
+      "baseBlobSha1": null,
+      "sha256": "ae6765b676a37e42c7246df1ba3a468159e464fd4783392f9743a9f0205b52ac",
+      "bytes": 2423
+    },
+    {
+      "path": "Ouzen.Desktop.Installer/Setup.nsi",
+      "baseBlobSha1": "a38c138e7d807be2016bbb32b356ae9ea89c3483",
+      "sha256": "f7a8ec3fa58186a19f64a8a4ac4e1780b0ba8b83cacfe1f36abd2161390bb03b",
+      "bytes": 5507
+    },
+    {
+      "path": "Ouzen.Desktop.Launcher/Launcher.rc",
+      "baseBlobSha1": "a55baa15d40131518bb39d7e15ee5ea72873f15b",
+      "sha256": "79771cf46b920cad90a7e8efaa1dce7ee6ca342f7371b7d124f7489435b566e2",
+      "bytes": 410
+    },
+    {
+      "path": "Ouzen.Desktop.Launcher/main.cpp",
+      "baseBlobSha1": "b221f55d0762d7ea164727c7475bfd4676b6a068",
+      "sha256": "ddc4fb347c985e152dfbfe86e890d34da2f6c9ef7822724fc363051589c3da8a",
+      "bytes": 34556
+    },
+    {
+      "path": "Ouzen.Desktop.Tests/RulesTests.cpp",
+      "baseBlobSha1": "b696b56853d8583ec9bab5f42ff8abf70593fb5d",
+      "sha256": "e3f07ea4fd2fc024107083a080d27f6f26e1708c97066614ccf66cc1e985f16a",
+      "bytes": 7190
+    },
+    {
+      "path": "Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp",
+      "baseBlobSha1": null,
+      "sha256": "6d0170c753ca253e0af16771035a141ac1fc14091c3d88bcdf792e8b0e7d411c",
+      "bytes": 1259
+    },
+    {
+      "path": "Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md",
+      "baseBlobSha1": null,
+      "sha256": "e8802898e6e28cb268c0106eeb53e420f887e84614e646f2114177b358468f2c",
+      "bytes": 1612
+    },
+    {
+      "path": "Ouzen.Desktop.Tests/Widget-arrangement-checklist.md",
+      "baseBlobSha1": null,
+      "sha256": "5d1c9d2ec32219613fc76606a802c80f6aafef5e25446ed82a7937dc451a0a0e",
+      "bytes": 2169
+    },
+    {
+      "path": "Ouzen.Desktop.Tests/WidgetArrangementTests.cpp",
+      "baseBlobSha1": null,
+      "sha256": "9d3b95086743000c7db4a7da476c1b7e1bd935e1d99d8e17a4518f613aa15bf9",
+      "bytes": 3193
+    },
+    {
+      "path": "Ouzen.Desktop.Themes/ThemePage.cs",
+      "baseBlobSha1": "801c4cbf0f0fcfa5581d048f41f1337f6802c63a",
+      "sha256": "87adf64fa5234e20c05f7ed0b843b5a74d193d644a53d76621abb24fa832a368",
+      "bytes": 10704
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Controls.cs",
+      "baseBlobSha1": "b3b301cd371239206f8dfc3c4a4a24fa0761d192",
+      "sha256": "9f0695fa4224b6f4a0bc6f6ffa2417c29ef682b58af7d054ad3d79915f501f21",
+      "bytes": 13563
+    },
+    {
+      "path": "Ouzen.Desktop.UI/LibraryCheck.cs",
+      "baseBlobSha1": "cba5820accd106f3e4f1685c640c949fc561c7a0",
+      "sha256": "4d2fac1b3ca20fad3121beb436d78abbf34969ebe13918d5ad679588dbfae7f7",
+      "bytes": 10424
+    },
+    {
+      "path": "Ouzen.Desktop.UI/MainWindow.cs",
+      "baseBlobSha1": "d82ed1823ab81b09d67f2ec8b1dfb0e7b553b3f3",
+      "sha256": "d645d3a9a3fa58745bfa0e579099f8b6ed86f33ed3ce67f49c1aef69bda3e056",
+      "bytes": 17949
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Navigation.cs",
+      "baseBlobSha1": "3eb324954825a2c21f3fdf6427e6c3e76782b7ca",
+      "sha256": "b44715d61fd8d70eeca5a9024a9e105d18bc3d9ce57a180f821b0501229e62de",
+      "bytes": 14841
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj",
+      "baseBlobSha1": "285bd27759542d863f98ba48a9eea7cbeaaf6884",
+      "sha256": "5aa9791e52f95b89e1696b7882d4340dab85c165871f3106a21cf2287360c867",
+      "bytes": 2737
+    },
+    {
+      "path": "Ouzen.Desktop.UI/PageMotion.cs",
+      "baseBlobSha1": "44eef02780e8ae4093d24d18a16743c99fe681e6",
+      "sha256": "62cb0572252b75ecbf4dee94a0efce5d6afcb1e4fc8d7caae5961b9f153294ab",
+      "bytes": 3782
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Program.cs",
+      "baseBlobSha1": "b8a298a47998ce1a89996ecfa1533ae9a9bd6063",
+      "sha256": "5b9209b4b26f7a8cc89adc9c4836a58d04b1618b76b87dec656878c319b3a959",
+      "bytes": 8688
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Settings.cs",
+      "baseBlobSha1": "9f2e16f14dec0327dba2b41b2d5c2d39b0db183c",
+      "sha256": "c0bcdba5b282a8df23320f7001e539b0da4a138bd0af1db0ae1e261c5d72500e",
+      "bytes": 20363
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Shell.xaml",
+      "baseBlobSha1": "ccf658163e5823b42b727379d0896ea50784f191",
+      "sha256": "8288620f982656fcd608d0e6c3f0815adb22ff19b5cd6943cc84b53a1c051ce8",
+      "bytes": 5103
+    },
+    {
+      "path": "Ouzen.Desktop.UI/StylePreferences.cs",
+      "baseBlobSha1": null,
+      "sha256": "020e7e453da7c6593195182201ae052ac80cc8e98568f0860482ad11ec8937de",
+      "bytes": 9093
+    },
+    {
+      "path": "Ouzen.Desktop.UI/Visuals.cs",
+      "baseBlobSha1": "5df9c594e0e51f5c7d2e2a065cbdbd4f559fe90b",
+      "sha256": "d0497c654da19bf7600b5bd4c345a1205d7f350e0bc47a4c909bef0ee8284db8",
+      "bytes": 10470
+    },
+    {
+      "path": "Ouzen.Desktop.Updater/Version.hpp",
+      "baseBlobSha1": "a5b64ee8204efda210764c5d623ca5994371bf86",
+      "sha256": "8ec9aaea2e79b4577584b832d0551f0656ce617374c4a49911c3adede5ccfb26",
+      "bytes": 1016
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/Animation.hpp",
+      "baseBlobSha1": "d29429a20c44d1d4c9f011db8b6ccb81a80b9de8",
+      "sha256": "31a99376d8368ffe8cba645174d4226cf414c9c86665ebbd0f5bae3b6be4689f",
+      "bytes": 4062
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/Arrangement.hpp",
+      "baseBlobSha1": null,
+      "sha256": "f864c65a51f7ef5024fab104d61dfbfffb2a4caf78b4dba3db09c117128061a2",
+      "bytes": 2720
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/Editor.cs",
+      "baseBlobSha1": "84862f4b5da8805910d88aecf504001baf7629b1",
+      "sha256": "a57803663f875f6741d146fc69adc40f17e9690fbc6e86995d61463f1a4a727a",
+      "bytes": 22926
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/LibraryView.cs",
+      "baseBlobSha1": "2f3c64679d5141fdd37fe927a4ba544c25e69f71",
+      "sha256": "53dc47117ee5b3ec109b8741fdfe12266e6c65faeee333140c9e4f93800513eb",
+      "bytes": 18163
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/LiveFaces.inl",
+      "baseBlobSha1": "c5e6a20ee1d8cfba467cfe369ecb4a9dc205fcb4",
+      "sha256": "a1abe3dd858c76f556dedb3db0ad5874e94b5fa0c3869646b08bc2da849fa69f",
+      "bytes": 18543
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/Surface.hpp",
+      "baseBlobSha1": "97de3b549ec674d15aea9b35f617594731c9f25a",
+      "sha256": "5601f57996922ab04faf6e00d42f3ccec5ac4f18054be572d75d7d4d4caf698b",
+      "bytes": 45489
+    },
+    {
+      "path": "Ouzen.Desktop.Widgets/WidgetAppearance.hpp",
+      "baseBlobSha1": null,
+      "sha256": "85a1bc0939e60dad183456a7ed3781fe61116499dcdbacb462c636c5370509b0",
+      "bytes": 893
+    }
+  ]
+}
