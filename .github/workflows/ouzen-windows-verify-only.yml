@@ -23,20 +23,33 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Verify exact base and patch on disposable runner
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          if ((git rev-parse 'HEAD^') -cne '284a6afb8b5abec8340a0ea3ed6d9c903641048d' -or (git rev-parse 'HEAD~2') -cne $env:PATCH_COMMIT -or (git rev-parse 'HEAD~3') -cne $env:PINNED_BASE) { throw 'Unexpected candidate ancestry' }
+          if ((git rev-parse 'HEAD^') -cne 'a8ff76fe28d7855c228de575ad167610f5fb4896' -or (git rev-parse 'HEAD~2') -cne '284a6afb8b5abec8340a0ea3ed6d9c903641048d' -or (git rev-parse 'HEAD~3') -cne $env:PATCH_COMMIT -or (git rev-parse 'HEAD~4') -cne $env:PINNED_BASE) { throw 'Unexpected candidate ancestry' }
           $workflowOnly = @(git diff-tree --no-commit-id --name-only -r HEAD)
           if ($workflowOnly.Count -ne 1 -or $workflowOnly[0] -cne '.github/workflows/ouzen-windows-verify-only.yml') { throw 'Unexpected workflow commit scope' }
           $patch = 'ouzen-desktop-1.4.0-verification.patch'
           $patchOnly = @(git diff-tree --no-commit-id --name-only -r $env:PATCH_COMMIT)
           if ($patchOnly.Count -ne 1 -or $patchOnly[0] -cne $patch) { throw 'Unexpected patch commit scope' }
           if (Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop") { throw 'Expected an unused Windows profile' }
-          $patchPath = (Resolve-Path -LiteralPath $patch).Path
+          $blob = git rev-parse "${env:PATCH_COMMIT}:$patch"
+          if ($LASTEXITCODE -ne 0 -or $blob -cne '343701204f7531ba15897b25f4f9db5fa881fe35') { throw 'Candidate Git blob mismatch' }
+          $patchPath = Join-Path $env:RUNNER_TEMP 'ouzen-pinned-payload.patch'
+          $info = [Diagnostics.ProcessStartInfo]::new((Get-Command git.exe).Source)
+          $info.UseShellExecute = $false
+          $info.RedirectStandardOutput = $true
+          foreach ($arg in @('cat-file','blob',$blob)) { $info.ArgumentList.Add($arg) }
+          $git = [Diagnostics.Process]::Start($info)
+          try {
+            $stream = [IO.File]::Open($patchPath,[IO.FileMode]::CreateNew)
+            try { $git.StandardOutput.BaseStream.CopyTo($stream) } finally { $stream.Dispose() }
+            $git.WaitForExit()
+            if ($git.ExitCode -ne 0) { throw 'Raw patch blob extraction failed' }
+          } finally { $git.Dispose() }
           if ((Get-FileHash -LiteralPath $patchPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PATCH_SHA256) { throw 'Candidate patch digest mismatch' }
           git config --local core.autocrlf false
           if ($LASTEXITCODE -ne 0) { throw 'Cannot pin exact Git checkout line endings' }
