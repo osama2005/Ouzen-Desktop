@@ -2,6 +2,45 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
+    void DrawWorkspaceIdentity()
+    {
+        var (glyph, name, label) = vm.Page switch
+        {
+            "walls" => ("\uEB9F", L("Wallpapers", "الخلفيات"), L("Library and previews", "المكتبة والمعاينات")),
+            "widgets" => ("\uECA5", L("Widgets", "الويدجت"), L("Browse and arrange", "تصفّح وترتيب")),
+            "dock" => ("\uE7F4", L("Dock", "شريط التطبيقات"), L("Shortcuts and placement", "الاختصارات والموضع")),
+            "groups" => ("\uE81E", L("Desktop Organization", "تنظيم سطح المكتب"), L("Groups and files", "المجموعات والملفات")),
+            "themes" => ("\uE790", L("Themes", "الثيمات"), L("Palettes and presets", "الألوان والإعدادات الجاهزة")),
+            "personal" => ("\uE771", L("Personalization", "التخصيص"), L("Make it yours", "اضبط المظهر بطريقتك")),
+            "profiles" => ("\uE945", L("Smart Profiles", "الأوضاع الذكية"), L("Profiles and switching", "الأوضاع والتبديل")),
+            "monitor" => ("\uE9D9", L("System Monitor", "مراقبة النظام"), L("Live resource usage", "استخدام الموارد مباشرة")),
+            "settings" => ("\uE713", L("Settings", "الإعدادات"), L("Preferences and controls", "التفضيلات والتحكم")),
+            "about" => ("\uE946", L("About", "حول البرنامج"), L("Version and credits", "الإصدار والحقوق")),
+            _ => ("\uE80F", L("Home", "الرئيسية"), L("Desktop overview", "نظرة على سطح المكتب"))
+        };
+        var strip = Row(9);
+        strip.FlowDirection = Reading;
+        var badge = new Border
+        {
+            Width = 31, Height = 31, CornerRadius = new CornerRadius(16),
+            Background = Brush(WorkspaceAccent), Child = Symbol(glyph, 16, OnFill(WorkspaceAccent)),
+            IsHitTestVisible = false
+        };
+        strip.Children.Add(badge);
+        strip.Children.Add(Txt(name, 16, true));
+        if (WidthAvailable >= 660 && root.ActualHeight >= 740 && (vm.Page is not ("walls" or "themes") || root.ActualWidth >= 1440))
+        {
+            strip.Children.Add(Txt("·", 13, true, muted));
+            strip.Children.Add(Txt(label, 13, false, muted));
+        }
+        heading.Children.Add(new Border
+        {
+            Child = strip, HorizontalAlignment = Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            Padding = new Thickness(7, 4, 13, 4), Background = Brush(surface), BorderBrush = Brush(border),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22)
+        });
+    }
+
     static Grid SplitViewColumns(FrameworkElement left, FrameworkElement right, double fraction=.64, double gap=16)
     {
         var pair = Pair(left,right,gap);
@@ -19,8 +58,8 @@ internal sealed partial class MainWindow
         b.VerticalContentAlignment=VerticalAlignment.Stretch;
         b.Padding=new Thickness(pad);
         b.CornerRadius=new(21);
-        b.Background=Brush(chosen ? (light?"#DEEBFF":"#172C4F") : surface);
-        b.BorderBrush=Brush(chosen?accent:border);
+        b.Background=Brush(chosen ? elevated : surface);
+        b.BorderBrush=Brush(chosen ? WorkspaceAccent : border);
         b.BorderThickness=new Thickness(chosen?2:1);
         b.Content=content;
         Tip(b,label);
@@ -44,7 +83,7 @@ internal sealed partial class MainWindow
     Border CheckMark()
     {
         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
-            Margin=new(9),CornerRadius=new(15),Background=Brush(accent),Child=Symbol("\uE73E",13,"#FFFFFF"),IsHitTestVisible=false};
+            Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
     }
     FrameworkElement FilterBar(string[] names,int active,Action<int> choose)
     {

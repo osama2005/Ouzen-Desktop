@@ -53,7 +53,8 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains("1.4.0"))
+            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.4.0";
+            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
             Notice.IsOpen=false;
@@ -113,6 +114,25 @@ internal sealed partial class MainWindow
             while(LiveDesigns.Any(face=>!thumbs.ContainsKey((face.id,night,Ar)))&&--left>0)await Task.Delay(100);
             if(!liveMode||left==0)throw new InvalidOperationException("Live previews "+thumbs.Count);
             await Capture(night?"Live-Dark":"Live");
+            if(Environment.GetEnvironmentVariable("OUZEN_CHECK_REFERENCES")=="1")
+            {
+                string theme=night?"Dark":"Light", lang=Ar?"AR":"EN";
+                foreach(var id in new[]{"instrument","metro","bento","prism","glassfocus","matrixclock","zenplayer","terminaltrace"})
+                {
+                    var frame=thumbs[(id,night,Ar)].image;
+                    if(frame.PixelWidth<1||frame.PixelHeight<1)throw new InvalidOperationException("Invalid reference preview "+id);
+                    var file=Path.Combine(Library.Root,$"Reference-{id}-{theme}-{lang}.png");
+                    using var output=File.Create(file).AsRandomAccessStream();
+                    var writer=await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId,output);
+                    writer.SetPixelData(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Premultiplied,
+                        (uint)frame.PixelWidth,(uint)frame.PixelHeight,96,96,frame.PixelBuffer.ToArray());
+                    await writer.FlushAsync();
+                }
+                scroll.ChangeView(null,scroll.ScrollableHeight,null,true);
+                await Capture("Live-References-"+theme);
+                scroll.ChangeView(null,0,null,true);
+                await Task.Delay(300);
+            }
         }
         await Press(L("Activity rings","حلقات الأداء"));await Task.Delay(540);
         if(!widgetEditor||S.A("widgets").Count!=widgets+1||CurrentPanel()?.S("type")!="rings")
@@ -121,7 +141,7 @@ internal sealed partial class MainWindow
         if(S.A("widgets").ToJsonString()!=previous)throw new InvalidOperationException("Previous widgets changed");
         widgetEditor=false;Draw();await Task.Delay(340);
         await Press(L("Studio","ناعم"));
-        Program.Log("Live collection passed. All 24 previews loaded and previous widgets preserved.");
+        Program.Log($"Live collection passed. All {LiveDesigns.Length*2} previews loaded and previous widgets preserved.");
         await Press(L("Digital clock","ساعة رقمية"));
         await Task.Delay(530);
         if(!widgetEditor || S.A("widgets").Count!=widgets+1)throw new InvalidOperationException("Create clock");

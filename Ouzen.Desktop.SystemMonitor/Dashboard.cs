@@ -79,7 +79,11 @@ internal sealed partial class MainWindow
             Set("processor", V("cpuName") + "\n" + V("cores") + L(" cores  ·  ", " أنوية  ·  ") + V("threads") + L(" logical  ·  ", " منطقية  ·  ") + V("mhz", " MHz"));
             Set("graphics", V("gpuName") + "    ·    VRAM  " + V("vram", " GB"));
             Set("memory", V("used") + " / " + V("total", " GB") + "    ·    " + V("free", " GB ") + L("available", "متاحة"));
-            Set("power", m.I("battery", -1) < 0 ? L("No battery detected", "لم يتم اكتشاف بطارية") : V("battery", "%") + "   ·   " + (m.B("charging") ? L("Charging", "قيد الشحن") : m.B("ac") ? L("AC power", "على الشاحن") : L("On battery", "على البطارية")) + (m.I("seconds", -1) > 0 ? "   ·   " + TimeSpan.FromSeconds(m.I("seconds")).ToString(@"hh\:mm") : ""));
+            var supply = m.B("charging") ? L("Charging", "قيد الشحن")
+                : m.I("powerSource", -1) switch { 1 => L("AC power", "على الشاحن"), 0 => L("On battery", "على البطارية"), _ => "—" };
+            var battery = m.I("batteryPresence", -1) == 0 ? L("No battery detected", "لم يتم اكتشاف بطارية") : V("battery", "%");
+            var powerSeconds = m.I("seconds", -1);
+            Set("power", battery + "   ·   " + supply + (powerSeconds > 0 ? "   ·   " + TimeSpan.FromSeconds(powerSeconds).ToString(@"hh\:mm") : ""));
             Set("io", "R  " + Rate(m, "read") + "   ·   W  " + Rate(m, "write"));
             Set("drives", string.Join("\n", m.A("drives").OfType<Obj>().Select(d => d.S("drive") + "   " + d.S("free") + " / " + d.S("size") + " GB " + L("free", "متاحة"))));
             string Gig(string k) => long.TryParse(m.S(k), out var n) ? $"{n / 1073741824d:N2} GB" : "—";

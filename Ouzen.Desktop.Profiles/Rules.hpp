@@ -5,6 +5,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "ReferenceFaces.hpp"
 
 namespace ouzen {
 using J = nlohmann::json;
@@ -162,7 +163,7 @@ inline Policy compute(const J &s, const Context &c, bool safe) {
 // Timers are needed for changing data, user rules and time-based media only.
 inline bool liveFace(const string &type){
     static const std::set<string> types={"rings","dial","trace","stream","flip","orbit","solar","focus","water","cells","waves","player"};
-    return types.count(type)!=0;
+    return types.count(type)!=0 || reference_faces::kind(type) != reference_faces::Kind::none;
 }
 inline int animationPeriod(const Policy &p,bool reduced,bool battery,bool full,bool loud,bool audio,bool moving){
     if(p.hideWidgets||p.base=="minimal"||full||(!audio&&!moving))return 0;
@@ -174,7 +175,7 @@ inline bool periodicPanel(const J &item) {
     const auto type = str(item, "type");
     if (type == "dock")
         return flag(item, "replaceBar") || flag(item, "indicator", true) || flag(item, "running");
-    static const std::set<string> fixed = {"water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
+    static const std::set<string> fixed = {"zenplayer","water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
                                            "launcher", "actions", "media", "fps",  "temperature"};
     return !fixed.count(type);
 }

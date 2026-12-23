@@ -14,10 +14,27 @@ internal sealed partial class MainWindow
         ("trace","Resource graph","منحنى الأداء","\uE9D9"),
         ("water","Water · manual","الماء · يدوي","\uE9C4"),
         ("focus","Focus dial","مؤقت التركيز الدائري","\uE916"),
-        ("stream","Network graph","منحنى الشبكة","\uE968")];
+        ("stream","Network graph","منحنى الشبكة","\uE968"),
+        ("instrument","Instrument gauge","عدّاد المؤشرات","\uEC4A"),
+        ("metro","Metro time","ساعة مترو","\uE823"),
+        ("bento","Bento dashboard","لوحة بنتو","\uE80A"),
+        ("prism","Prism progress","تقدّم بريزم","\uE9D9"),
+        ("glassfocus","Glass focus","تركيز زجاجي","\uE916"),
+        ("matrixclock","Dot matrix clock","ساعة المصفوفة","\uE823"),
+        ("zenplayer","Zen audio","صوت زِن","\uE8D6"),
+        ("terminaltrace","Terminal telemetry","لوحة المؤشرات التقنية","\uE9D9")];
+    static bool WideLiveDesign(string id)=>id is "flip" or "trace" or "player" or "solar" or "stream" or
+        "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace";
     static bool LiveDesign(string id)=>LiveDesigns.Any(d=>d.id==id);
     bool liveMode;
     string Gesture(string id)=>id switch{
+        "instrument"=>L("Click to cycle CPU, RAM, and GPU. A dash means a reading is unavailable.","انقر للتبديل بين المعالج والذاكرة والرسوميات. الشرطة تعني عدم توفّر القياس."),
+        "metro" or "matrixclock"=>L("Click to switch local time between 12 and 24 hours.","انقر للتبديل بين عرض الوقت المحلي بنظام 12 أو 24 ساعة."),
+        "bento"=>L("Click to switch between battery percentage and remaining time when reported by Windows.","انقر للتبديل بين نسبة البطارية والمدة المتبقية إذا أتاحها ويندوز."),
+        "prism"=>L("Click to switch between progress through today and real battery level.","انقر للتبديل بين تقدّم اليوم ومستوى البطارية الفعلي."),
+        "glassfocus"=>L("Use the Start/Pause and Reset buttons. Set minutes below.","استخدم زر البدء أو الإيقاف وزر التصفير. اضبط الدقائق أدناه."),
+        "zenplayer"=>L("Controls use Windows media keys. The bars show device audio, not the current track metadata.","الأزرار تتحكم بالوسائط في ويندوز. الأعمدة تعرض صوت الجهاز لا بيانات المقطع."),
+        "terminaltrace"=>L("Click to switch the live chart between CPU and RAM.","انقر للتبديل بين منحنيَي المعالج والذاكرة."),
         "player"=>L("Previous, play or pause, next. Scroll for volume. Bars follow Windows audio output.","السابق، تشغيل أو إيقاف، التالي. مرّر لتعديل الصوت. الأعمدة تتبع صوت الجهاز."),
         "waves"=>L("Click to play or pause. Scroll for volume. Waves follow the playback device.","انقر للتشغيل أو الإيقاف، ومرّر لتعديل الصوت. تتبع الموجات صوت الجهاز."),
         "focus"=>L("Click to start or pause. Right-click to reset.","انقر للبدء أو الإيقاف. انقر بزر الفأرة الأيمن للتصفير."),
@@ -35,7 +52,7 @@ internal sealed partial class MainWindow
         var image=new Image{Stretch=Stretch.Uniform};
         var key=(id,dark,Ar);
         var wrapper=new Grid();
-        var wide=id is "flip" or "trace" or "player" or "solar" or "stream";
+        var wide=WideLiveDesign(id);
         wrapper.Width=wide?268:198;wrapper.Height=wide?114:198;
         wrapper.Children.Add(image);
         if(thumbs.TryGetValue(key,out var prior))image.Source=prior.image;
@@ -44,7 +61,7 @@ internal sealed partial class MainWindow
             try{
                 if(closed||!image.IsLoaded||vm.Page!="widgets")return;
                 if(thumbs.TryGetValue(key,out var cached)&&Environment.TickCount64-cached.at<8000){image.Source=cached.image;return;}
-                if(id is "trace" or "stream" or "rings")await Pipe.Ask(new Obj{{"cmd","metrics"}});
+                if(id is "trace" or "stream" or "rings" or "instrument" or "terminaltrace")await Pipe.Ask(new Obj{{"cmd","metrics"}});
                 var frame=await Pipe.Ask(new Obj{{"cmd","livePreview"},{"type",id},{"night",dark}});
                 if(closed||!image.IsLoaded)return;
                 int w=frame.I("width"),h=frame.I("height");

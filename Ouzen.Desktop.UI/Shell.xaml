@@ -11,15 +11,15 @@
             <ColumnDefinition Width="272"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Grid x:Name="Rail" Background="#FFFFFF" BorderThickness="0,0,1,0" BorderBrush="#182030">
+        <Grid x:Name="Rail" Background="#FFFFFF" Margin="7,9,0,9" CornerRadius="22" BorderThickness="1" BorderBrush="#182030">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid x:Name="Brand" Height="99" Padding="16,12,10,8"/>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-                <StackPanel x:Name="Navigation" Padding="8,0" Spacing="4"/>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Navigation" Padding="7,1" Spacing="4"/>
             </ScrollViewer>
             <StackPanel Grid.Row="2" x:Name="Foot" Padding="8,10,8,20" Spacing="2"/>
         </Grid>
@@ -69,7 +69,7 @@
                         <StackPanel x:Name="Items" Spacing="12" Margin="0,0,0,16"/>
                     </ScrollViewer>
                 </Grid>
-                <Border x:Name="Inspector" Grid.Column="2" Width="344" Margin="13,0,0,0" Padding="20,22,18,20" BorderThickness="1" CornerRadius="22">
+                <Border x:Name="Inspector" Grid.Column="2" Width="344" Margin="13,1,0,8" Padding="20,22,18,20" BorderThickness="1" CornerRadius="26">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="Details" Spacing="10"/>
                     </ScrollViewer>

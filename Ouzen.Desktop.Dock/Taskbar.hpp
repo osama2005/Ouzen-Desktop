@@ -59,10 +59,13 @@ inline bool begin(){
     if(ready)CloseHandle(ready);
     restore();return false;
 }
-inline void startMenu(){
+inline bool startMenu(){
+    if(GetAsyncKeyState(VK_LWIN)&0x8000)return false;
     INPUT keys[2]{};
     for(auto &k:keys){k.type=INPUT_KEYBOARD;k.ki.wVk=VK_LWIN;}
     keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
-    SendInput(2,keys,sizeof(INPUT));
+    const auto sent=SendInput(2,keys,sizeof(INPUT));
+    if(sent==1)SendInput(1,&keys[1],sizeof(INPUT));
+    return sent==2;
 }
 }

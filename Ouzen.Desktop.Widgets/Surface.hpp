@@ -5,6 +5,7 @@
 #include <windowsx.h>
 #include <dwrite_3.h>
 #include "../Ouzen.Desktop.Dock/Taskbar.hpp"
+#include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
 inline ComPtr<IDWriteFactory> fonts;
@@ -267,7 +268,8 @@ struct Panel {
             a=display.bounds;aw=a.right-a.left;ah=a.bottom-a.top;
             h=std::clamp(int(a.bottom-display.work.bottom),px(38),px(76));
             w=aw;x=a.left;y=a.bottom-h;vertical=false;
-            icon=std::min(h-px(10),px(num(item,"icon",34,16,128)));unit=icon+px(num(item,"spacing",14,6,40));
+            icon=taskbar::replacementIconSize(h, px(num(item,"icon",34,16,128)), px(10), px(24), flag(item,"labels"));
+            unit=icon+px(num(item,"spacing",14,6,40));
             slots=std::max(1,(w-px(246))/unit);
             lead=(w-std::min(slots,(int)links.size())*unit)/2;
         }
@@ -363,13 +365,15 @@ struct Panel {
                         icon +
                         (hot && flag(item, "zoom", true) && !flag(state, "reduce") && !policy.low ? px(7) : 0);
                     int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
-                        up = vertical ? start + (unit - sz) / 2 : replaces?(h-sz)/2:px(10) + (icon - sz) / 2;
+                        up = vertical ? start + (unit - sz) / 2 : replaces
+                            ? std::max(0,(h-(flag(item,"labels")?px(15):0)-sz)/2)
+                            : px(10) + (icon - sz) / 2;
                     c.icon(link.icon, left, up, sz);
-                    if (!replaces && flag(item, "labels") && !vertical)
-                        c.label(link.label, start, up + sz, unit, px(18), 10, fg);
+                    if (flag(item, "labels") && !vertical)
+                        c.label(link.label, start, replaces?h-px(15):up+sz, unit, replaces?px(12):px(18), replaces?9:10, fg);
                     if (link.running && flag(item, "indicator", true)) {
                         auto pos = vertical ? D2D1::Point2F(float(w - 5), float(up + sz / 2))
-                                            : D2D1::Point2F(float(left + sz / 2), float(h - 5));
+                                            : D2D1::Point2F(float(left + sz / 2), float(h - (replaces && flag(item,"labels") ? px(2) : 5)));
                         if (!c.rt)
                             c.fill({int(pos.x) - 2, int(pos.y) - 2, int(pos.x) + 3, int(pos.y) + 3},
                                    link.active ? accent : fg);
@@ -691,12 +695,26 @@ struct Panel {
                 persist();
                 place();
                 paint();
-            } else if(replaces && a<px(53))taskbar::startMenu();
-            else if(replaces && a<px(116))launchUI(L"--full dock");
-            else if(replaces && a>=w-px(112)){
-                taskbar::restore();
-                if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
-                requestRefresh();
+            } else if (replaces) {
+                auto restoreWindowsBar = [&] {
+                    taskbar::restore();
+                    if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
+                    requestRefresh();
+                };
+                switch (taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))) {
+                    case taskbar::BarHit::Outside: break;
+                    case taskbar::BarHit::Start:
+                        if (!taskbar::startMenu()) {
+                            restoreWindowsBar();
+                            logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Windows Start input failed; restored Windows taskbar.");
+                        }
+                        break;
+                    case taskbar::BarHit::Ouzen: launchUI(L"--full dock"); break;
+                    case taskbar::BarHit::Restore: restoreWindowsBar(); break;
+                    case taskbar::BarHit::Links:
+                        if (int i=hit(a,b); i>=0) links[i]->open();
+                        break;
+                }
             } else if (group && b < titleH()) {
                 item["collapsed"] = !folded;
                 persist();
@@ -798,7 +816,7 @@ inline void rebuild(bool force) {
         try {
             auto panel = std::make_unique<Panel>(kind, index, entry);
             if(!replaced && panel->dock && flag(entry,"replaceBar")){
-                panel->item["side"]="bottom";panel->item["screen"]="";panel->item["running"]=true;
+                panel->item["side"]="bottom";panel->item["screen"]="";
                 panel->item["through"]=false;panel->item["autohide"]=false;
                 panel->replaces=true;
             }

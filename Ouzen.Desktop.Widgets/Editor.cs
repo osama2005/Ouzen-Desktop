@@ -64,10 +64,10 @@ internal sealed partial class MainWindow
             if(type is "dayprogress" or "yearprogress" or "calendar" or "week" or "planner" or "date")v["refresh"]=45;
             if(LiveDesign(type)){
                 v["face"]="live";v["title"]=false;
-                bool wide=type is "trace" or "flip" or "solar" or "stream" or "player";
+                bool wide=WideLiveDesign(type);
                 v["width"]=wide?320:208;v["height"]=wide?136:208;
                 if(type=="water"){v["amount"]=0;v["goal"]=2000;}
-                if(type=="focus")v["minutes"]=25;
+                if(type is "focus" or "glassfocus")v["minutes"]=25;
                 if(type=="cells")v["refresh"]=5;
             }
             if(type=="steps"){v["count"]=0;v["goal"]=10000;}
@@ -253,7 +253,7 @@ internal sealed partial class MainWindow
         {
             if (type is "notes" or "todo" or "text" or "agenda" or "meeting")
                 SetText(p, L("Content", "المحتوى"), o, "text", "", true);
-            if (type is "pomodoro" or "focus")
+            if (type is "pomodoro" or "focus" or "glassfocus")
                 Num(p, L("Minutes", "الدقائق"), o, "minutes", 25, 1, 180);
             if (type is "countdown" or "meeting")
             {

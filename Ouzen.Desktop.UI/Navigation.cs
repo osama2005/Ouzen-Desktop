@@ -5,7 +5,7 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    double RailWidth => collapsed ? 72 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
+    double RailWidth => collapsed ? 74 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
@@ -70,7 +70,10 @@ internal sealed partial class MainWindow
         details.Spacing = compact ? 8 : 11;
         root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
         brand.Height = root.ActualHeight < 700 ? 70 : 89;
-        brand.Padding = new Thickness(collapsed ? 12 : compact ? 12 : 20, 5, 6, 0);
+        brand.Padding = collapsed ? new Thickness(0, 5, 0, 0) : new Thickness(Ar ? 6 : compact ? 12 : 17, 5, Ar ? 17 : 6, 0);
+        rail.Margin = new Thickness(7, 9, 0, 9);
+        rail.CornerRadius = new CornerRadius(collapsed ? 31 : 23);
+        nav.Spacing = collapsed ? 6 : 4;
         string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{root.ActualHeight}";
         string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
@@ -81,13 +84,14 @@ internal sealed partial class MainWindow
         name.Children.Add(Txt("Your Desktop, Your Rules.", compact ? 12 : 14, false, muted));
         var brandRow = Row(13);
         brandRow.VerticalAlignment = VerticalAlignment.Center;
+        brandRow.FlowDirection = Reading;
         brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
         if (!collapsed) brandRow.Children.Add(name);
         var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && width < 1040; S["compact"] = !collapsed; await Save(); }));
         collapse.Padding = new Thickness(1);
         collapse.Background = Brush("#000000", 0);
         collapse.BorderThickness = new Thickness(0);
-        collapse.HorizontalAlignment = HorizontalAlignment.Left;
+        collapse.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         collapse.Content = brandRow;
         Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
         brand.Children.Add(collapse);
@@ -99,23 +103,25 @@ internal sealed partial class MainWindow
 
             if (i == 10 && !collapsed)
             {
-                var number = Txt("v1.3.0",13,false,muted);
+                var number = Txt("v1.4.0",13,false,muted);
                 number.Margin = new Thickness(20,0,0,0);
                 foot.Children.Add(number);
             }
             var b = Act("", () => { if(page=="widgets" && vm.Page==page){widgetEditor=false;Draw();} else Go(page); });
             var inner = Row(compact ? 13 : 18);
             inner.VerticalAlignment = VerticalAlignment.Center;
+            inner.FlowDirection = Reading;
             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
             if (!collapsed)
                 inner.Children.Add(Txt(labels[i], i == 10 ? 14 : compact ? 14 : 15));
             b.Content = inner;
             b.Height = i==10 ? 35 : Math.Clamp(Math.Floor((root.ActualHeight-208)/10),36,49);
-            b.Padding = new Thickness(collapsed ? 4 : compact ? 12 : 17, 0, 4, 0);
+            double leadingPadding = collapsed ? 4 : compact ? 10 : 13;
+            b.Padding = Ar ? new Thickness(4, 0, leadingPadding, 0) : new Thickness(leadingPadding, 0, 4, 0);
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            b.BorderThickness = new Thickness(0);
-            b.CornerRadius=new(24);
+            b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            b.BorderThickness = new Thickness(1);
+            b.CornerRadius = new CornerRadius(collapsed ? 17 : 14);
             Tip(b,labels[i]);railButtons.Add(b);
             (i==10?foot:nav).Children.Add(b);
         }
@@ -123,9 +129,15 @@ internal sealed partial class MainWindow
         }
         for(int i=0;i<railButtons.Count;i++){
             var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
-            b.Background=active?Brush(accent):Brush("#000000",0);
-            b.Foreground=Brush(active?"#FFFFFF":fg);
-            foreach(var label in ((StackPanel)b.Content).Children.OfType<TextBlock>())label.Foreground=b.Foreground;
+            string railAccent = WorkspaceAccent;
+            b.Background = active ? Brush(railAccent, light ? (byte)24 : (byte)43) : Brush("#000000", 0);
+            b.BorderBrush = active ? Brush(railAccent, light ? (byte)90 : (byte)116) : Brush("#000000", 0);
+            b.Foreground = Brush(fg);
+            foreach (var child in ((StackPanel)b.Content).Children)
+            {
+                if (child is TextBlock label) label.Foreground = b.Foreground;
+                if (child is FontIcon icon) icon.Foreground = active && !light ? Brush(railAccent) : b.Foreground;
+            }
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
@@ -133,7 +145,8 @@ internal sealed partial class MainWindow
         if (width>1000)
             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
         search.PlaceholderText = library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
-        search.Background = Brush(light ? "#FFFFFF" : "#192332");
+        search.Background = Brush(elevated);
+        search.Padding = Ar ? new Thickness(41,2,15,3) : new Thickness(15,2,41,3);
         search.BorderBrush = Brush(border);
         search.Foreground = Brush(fg);
         search.FlowDirection = Reading;

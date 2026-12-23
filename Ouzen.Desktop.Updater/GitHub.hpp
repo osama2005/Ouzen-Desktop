@@ -91,7 +91,7 @@ inline void finish(const NOTIFYICONDATAW& tray){
     if(enabled() && !manual && newest>installed && newest!=notified) {
         auto note=tray;note.uFlags=NIF_INFO;note.dwInfoFlags=NIIF_INFO;
         wcscpy_s(note.szInfoTitle,tr(L"Ouzen Desktop update",L"تحديث Ouzen Desktop"));
-        auto label=ws(version(newest))+tr(L" is available. Click to view the release on GitHub.",L" متوفر الآن. اضغط لعرض الإصدار على GitHub.");
+        auto label=ws(version(newest))+tr(L" is available. Click to open Ouzen.",L" متوفر الآن. اضغط لفتح أوزن.");
         wcscpy_s(note.szInfo,label.c_str());
         if(!ctx.locked && policy.base!="gaming" && Shell_NotifyIconW(NIM_MODIFY,&note))notified=newest;
     }

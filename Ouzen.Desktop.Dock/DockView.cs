@@ -4,6 +4,7 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
+    Obj? dockDraftOnTabChange;
     readonly Dictionary<string,BitmapImage> iconCache=new(StringComparer.OrdinalIgnoreCase);
     FrameworkElement ItemIcon(string path,double size)
     {
@@ -67,13 +68,24 @@ internal sealed partial class MainWindow
         var rail=Row(Math.Clamp(model.I("spacing",14),4,30));
         int dim=Math.Clamp(model.I("icon",42),20,68);
         foreach(var item in model.A("items").Take(10))
-            if(item!=null)rail.Children.Add(ItemIcon(item.ToString(),dim));
+            if(item!=null){
+                var path=item.ToString();
+                var icon=ItemIcon(path,dim);
+                if(model.B("labels")){
+                    var labelled=Stack(1);
+                    labelled.Children.Add(icon);
+                    bool web=path.StartsWith("http:",StringComparison.OrdinalIgnoreCase)||path.StartsWith("https:",StringComparison.OrdinalIgnoreCase);
+                    var label=web?path:(Path.GetFileNameWithoutExtension(path)??path);
+                    labelled.Children.Add(CenterLabel(label.Length>15?label[..15]+"…":label,10));
+                    rail.Children.Add(labelled);
+                } else rail.Children.Add(icon);
+            }
         if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
         if(model.B("replaceBar")){rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));rail.Children.Add(Txt(DateTime.Now.ToString("HH:mm"),17,true,"#FFFFFF"));}
-        var color=model.S("bg","#0A1426");
-        var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(Math.Clamp(model.I("radius",17),0,90)),
-            Background=Brush(color,(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
-        var side=model.S("side","bottom");
+        var color=model.B("replaceBar")?"#111825":model.S("bg","#0A1426");
+        var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(model.B("replaceBar")?0:Math.Clamp(model.I("radius",17),0,90)),
+            Background=Brush(color,model.B("replaceBar")?(byte)255:(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
+        var side=model.B("replaceBar")?"bottom":model.S("side","bottom");
         if(side is "left" or "right")rail.Orientation=Orientation.Vertical;
         var box=new Viewbox{Child=plate,Stretch=Stretch.Uniform,MaxHeight=side is "left" or "right"?height-15:dim+30,MaxWidth=side is "left" or "right"?dim+44:double.PositiveInfinity,Margin=new Thickness(22),
             HorizontalAlignment=side=="left"?HorizontalAlignment.Left:side=="right"?HorizontalAlignment.Right:HorizontalAlignment.Center,
@@ -84,7 +96,8 @@ internal sealed partial class MainWindow
     void DockView(Obj? active)
     {
         bool empty=active==null;
-        var draft=active?.Copy()??new Obj {{"id",Access.Id()},{"name",L("Dock","شريط التطبيقات")},{"type","dock"},{"enabled",true},
+        var carried=dockDraftOnTabChange; dockDraftOnTabChange=null;
+        var draft=carried??active?.Copy()??new Obj {{"id",Access.Id()},{"name",L("Dock","شريط التطبيقات")},{"type","dock"},{"enabled",true},
             {"side","bottom"},{"style","modern"},{"icon",44},{"spacing",12},{"radius",18},{"edge",12},{"opacity",92}};
         if(empty)foreach(var path in LocalShortcuts())draft.A("items").Add(path);
         int index=active==null?-1:S.A("docks").IndexOf(active);
@@ -94,12 +107,12 @@ internal sealed partial class MainWindow
             return Mutate(a=>{
                 if(draft.B("replaceBar")){
                     foreach(var d in a.OfType<Obj>())d.Remove("replaceBar");
-                    draft["side"]="bottom";draft["screen"]="";draft["edge"]=0;
-                    draft["running"]=true;draft["autohide"]=false;draft["through"]=false;
                 }
                 if(index<0)a.Add(draft.Copy());else a[index]=draft.Copy();});
         }
         var mount=new Grid();
+        var floatingOnly=new List<UIElement>();
+        void FloatingOption(UIElement element) => floatingOnly.Add(element);
         var top=Stack(0);
         Toggle(top,empty?L("Enable dock with the shortcuts shown","تفعيل الشريط بالاختصارات المعروضة"):L("Enable dock","تفعيل شريط التطبيقات"),!empty&&draft.B("enabled",true),v=>Run(async()=>{
             draft["enabled"]=v;
@@ -108,14 +121,14 @@ internal sealed partial class MainWindow
         }));
         Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
             draft["replaceBar"]=v;
-            if(v){draft["side"]="bottom";draft["screen"]="";draft["edge"]=0;draft["running"]=true;draft["autohide"]=false;}
             RenderPreview();
         });
-        top.Children.Add(Hint(L("Apply to use the bottom edge of the main screen. Click the clock to restore Windows, or right-click for the Ouzen menu.","طبّق التغيير لاستخدام أسفل الشاشة الرئيسية. انقر على الساعة لاستعادة شريط ويندوز، أو انقر بالزر الأيمن لقائمة أوزن.")));
+        top.Children.Add(Hint(L("Replacement uses the bottom of the main screen and a solid bar. The Start button opens Windows Start; click the clock to restore the Windows taskbar.","الاستبدال يستخدم أسفل الشاشة الرئيسية وشريطًا ثابت المظهر. زر ابدأ يفتح قائمة ويندوز؛ انقر على الساعة لاستعادة شريط ويندوز.")));
         items.Children.Add(Box(top,12));
 
         void RenderPreview()
         {
+            foreach(var element in floatingOnly) element.Visibility=draft.B("replaceBar")?Visibility.Collapsed:Visibility.Visible;
             mount.Children.Clear();
             mount.Children.Add(DockPreview(draft,Math.Clamp(root.ActualHeight*.265,146,268)));
         }
@@ -124,13 +137,16 @@ internal sealed partial class MainWindow
         string[] ids=empty?["general","style","behavior"]:["general","style","behavior","items","more"];
         string[] names=Ar?["عام","المظهر","السلوك","العناصر","متقدمة"]:["General","Style","Behavior","Items","Advanced"];
         if(!ids.Contains(tab))tab="general";
-        items.Children.Add(FilterBar(names[..ids.Length],Array.IndexOf(ids,tab),i=>{tab=ids[i];Draw();}));
+        items.Children.Add(FilterBar(names[..ids.Length],Array.IndexOf(ids,tab),i=>{dockDraftOnTabChange=ids[i] is "items" or "more"?null:draft;tab=ids[i];Draw();}));
         if(tab=="items"&&active!=null){Links(active,true);return;}
         if(tab=="more"&&active!=null){EditPanel(active,true,false);Links(active,true);return;}
         var a=Stack(13);var b=Stack(13);
         if(tab=="general")
         {
-            a.Children.Add(Txt(L("Position","الموقع"),16,true));
+            var position=Stack(8);
+            FloatingOption(position);
+            a.Children.Add(position);
+            position.Children.Add(Txt(L("Position","الموقع"),16,true));
             string[] sides=["bottom","top","left","right"];
             string[] labels=Ar?["أسفل","أعلى","يسار","يمين"]:["Bottom","Top","Left","Right"];
             var options=Row(6);
@@ -148,12 +164,13 @@ internal sealed partial class MainWindow
                 button.Padding=new Thickness(10,6,10,6);
                 buttons.Add(button);options.Children.Add(button);
             }
-            a.Children.Add(Strip(options));
+            position.Children.Add(Strip(options));
             RangeControl(a,L("Icon size","حجم الأيقونات"),draft,"icon",38,16,128," px",_=>RenderPreview());
             RangeControl(a,L("Icon spacing","المسافة بين الأيقونات"),draft,"spacing",14,4,48," px",_=>RenderPreview());
         }
         if(tab=="style")
         {
+            FloatingOption(a); FloatingOption(b);
             a.Children.Add(Txt(L("Style","النمط"),15,true));
             var choices=new List<UIElement>();
             var captions=Ar?new[]{"حديث","ماك","بسيط","عائم","شفاف","زجاجي","مضغوط","مستدير","كلاسيكي","بلا حدود"}:DockStyles;
@@ -186,19 +203,24 @@ internal sealed partial class MainWindow
         }
         if(tab=="behavior")
         {
-            RangeControl(a,L("Distance from edge","البعد عن الحافة"),draft,"edge",10,0,300," px");
-            Choice(a,L("Display","الشاشة"),draft,"screen",DisplayKeys(false),DisplayNames(false));
+            var floating=Stack(8);
+            FloatingOption(floating); a.Children.Add(floating);
+            RangeControl(floating,L("Distance from edge","البعد عن الحافة"),draft,"edge",10,0,300," px");
+            Choice(floating,L("Display","الشاشة"),draft,"screen",DisplayKeys(false),DisplayNames(false));
             Bool(a,L("Running apps","التطبيقات المفتوحة"),draft,"running");
         }
         if(tab!="style")
         {
             b.Children.Add(Txt(L("Behavior","السلوك"),16,true));
-            Bool(b,L("Auto-hide","إخفاء تلقائي"),draft,"autohide");
+            var floating=Stack(8);
+            FloatingOption(floating); b.Children.Add(floating);
+            Bool(floating,L("Auto-hide","إخفاء تلقائي"),draft,"autohide");
             Bool(b,L("Magnify on hover","تكبير عند المرور"),draft,"zoom",true);
             Bool(b,L("Running indicators","مؤشرات التطبيقات المفتوحة"),draft,"indicator",true);
             Bool(b,L("Show application names","إظهار أسماء التطبيقات"),draft,"labels");
         }
         items.Children.Add(Across(new[]{Box(a,18),Box(b,18)},WidthAvailable>730?2:1,14));
+        RenderPreview();
         items.Children.Add(Btn(empty?L("Create dock","إنشاء الشريط"):L("Apply changes","تطبيق التغييرات"),CommitDock,true,"\uE73E"));
     }
 }

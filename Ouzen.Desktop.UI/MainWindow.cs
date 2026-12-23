@@ -329,11 +329,11 @@ internal sealed partial class MainWindow : Window
             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
             if(accent=="#287EFF")accent="#2155E8";
-            surface = light ? "#FFFFFF" : "#171F2E";
-            border = light ? "#E9EAF0" : "#2A3549";
-            muted = light ? "#545C6B" : "#ADBBD0";
-            fg = light ? "#181B21" : "#F4F5F7";
-            elevated = light ? "#F4F5F9" : "#202A3B";
+            surface = light ? "#FFFDFC" : "#202128";
+            border = light ? "#DBD7D1" : "#41434E";
+            muted = light ? "#555451" : "#BAC0CF";
+            fg = light ? "#222128" : "#F5F4FA";
+            elevated = light ? "#F3F0EC" : "#2A2C35";
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
             root.FlowDirection = FlowDirection.LeftToRight;
             // Mirror the scrolling viewport and its content together. Mirroring just
@@ -344,8 +344,8 @@ internal sealed partial class MainWindow : Window
             rail.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = Brush(light ? "#F1F2F6" : "#0D131F");
-            rail.Background = Brush(light ? "#FFFFFF" : "#141C2A");
+            root.Background = Brush(light ? "#EDEAE5" : "#14151A");
+            rail.Background = Brush(light ? "#F9F7F4" : "#1C1D23");
             try
             {
                 if (AppWindowTitleBar.IsCustomizationSupported())
@@ -362,6 +362,7 @@ internal sealed partial class MainWindow : Window
             inspector.BorderBrush = Brush(border);
             inspector.Visibility = Visibility.Collapsed;
             DrawNavigation();
+            DrawWorkspaceIdentity();
             switch (vm.Page)
             {
                 case "walls":

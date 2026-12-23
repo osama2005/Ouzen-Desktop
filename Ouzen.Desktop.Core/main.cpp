@@ -19,12 +19,12 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.3.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.4.0");
     Shell_NotifyIconW(NIM_ADD, &tray);
 }
 inline bool measuring() {
     return want("cpu") || want("ram") || want("battery") || want("gpu") || want("network") || want("disk") ||
-           want("storage") || want("rings") || want("dial") || want("trace") || want("stream");
+           want("storage") || want("rings") || want("dial") || want("trace") || want("stream") || want("instrument") || want("terminaltrace");
 }
 inline void updateTimers() {
     bool live = !walls::movies.empty();
@@ -46,7 +46,7 @@ inline void updateTimers() {
         heartbeat = period;
     }
     panels::pace();
-    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("rings") && !want("disk")))
+    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("rings") && !want("instrument") && !want("disk")))
         metrics.close();
 }
 inline void refresh(bool force) {
@@ -332,7 +332,7 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case TrayMsg:
             if(lp==NIN_BALLOONUSERCLICK && updates::enabled() && updates::newest>updates::installed) {
-                launch(L"https://github.com/osama2005/Ouzen-Desktop/releases/latest");
+                launchUI(L"settings");
                 return 0;
             }
             if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU)

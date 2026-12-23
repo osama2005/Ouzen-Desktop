@@ -3,6 +3,7 @@
 #include <netioapi.h>
 #include <deque>
 #include <shellscalingapi.h>
+#include "PowerTelemetry.hpp"
 namespace ouzen {
 inline uint64_t lastUI = 0;
 inline std::map<string,std::deque<float>> traces;
@@ -23,14 +24,25 @@ inline bool want(const string &type) {
 }
 inline void environment() {
     SYSTEM_POWER_STATUS ps{};
-    if (GetSystemPowerStatus(&ps)) {
-        ctx.battery = ps.ACLineStatus == 0;
-        ctx.percent = (ps.BatteryFlag & 128) || ps.BatteryLifePercent == 255 ? -1 : ps.BatteryLifePercent;
-        stats["battery"] = ctx.percent;
-        stats["ac"] = ps.ACLineStatus == 1;
-        stats["charging"] = bool(ps.BatteryFlag & 8);
-        stats["seconds"] = ps.BatteryLifeTime == DWORD(-1) ? -1 : (long)ps.BatteryLifeTime;
-    }
+    const bool powerAvailable = GetSystemPowerStatus(&ps) != 0;
+    const auto power = powerTelemetry(powerAvailable, ps.ACLineStatus, ps.BatteryFlag,
+                                      ps.BatteryLifePercent, ps.BatteryLifeTime);
+    // A transient unknown source should not toggle the user's power profile.
+    if (power.ac >= 0)
+        ctx.battery = power.ac == 0;
+    ctx.percent = power.percent;
+    stats["battery"] = power.percent;
+    stats["batteryPresence"] = power.batteryPresence;
+    stats["powerSource"] = power.ac;
+    stats["seconds"] = power.seconds;
+    if (power.ac < 0)
+        stats.erase("ac");
+    else
+        stats["ac"] = power.ac == 1;
+    if (power.charging < 0)
+        stats.erase("charging");
+    else
+        stats["charging"] = power.charging == 1;
     SYSTEMTIME time;
     GetLocalTime(&time);
     ctx.minute = time.wHour * 60 + time.wMinute;
@@ -190,7 +202,7 @@ struct Metrics {
                 networkTime = now;
             }
         }
-        if (detail || want("rings") || want("gpu") || want("disk")) {
+        if (detail || want("rings") || want("instrument") || want("gpu") || want("disk")) {
             if (!query && PdhOpenQueryW(nullptr, 0, &query) == ERROR_SUCCESS) {
                 PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &gpu);
                 PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", 0, &read);
@@ -234,7 +246,7 @@ struct Metrics {
         } else
             close();
         if(now-last>15000)traces.clear();
-        if(detail||want("trace")){remember("cpu");remember("ram");}
+        if(detail||want("trace")||want("terminaltrace")){remember("cpu");remember("ram");}
         if(detail||want("stream")){remember("up");remember("down");}
         last = now;
         sampledDetails = detail;

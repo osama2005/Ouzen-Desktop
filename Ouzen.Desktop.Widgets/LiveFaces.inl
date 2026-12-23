@@ -4,7 +4,7 @@ std::array<float, 3> prior{}, latest{};
 bool primed = false;
 int unitIndex = 0;
 std::pair<int, int> faceSize() const {
-    if (type == "flip" || type == "trace" || type == "stream" || type == "player" || type == "solar")
+    if (reference_faces::wide(type) || type == "flip" || type == "trace" || type == "stream" || type == "player" || type == "solar")
         return {320, 136};
     return {208, 208};
 }
@@ -15,7 +15,9 @@ float reading(int i) const {
     return latest[i] + float(rest * rest * rest) * (prior[i] - latest[i]);
 }
 void sampleLive() {
-    if (type == "waves" || type == "player" || type == "water")
+    using reference_faces::Kind;
+    const Kind family = reference_faces::kind(type);
+    if (family == Kind::zen || type == "waves" || type == "player" || type == "water")
         return;
     if (type == "rings" || type == "dial") {
         std::array<float, 3> next{};
@@ -29,15 +31,19 @@ void sampleLive() {
         primed = true;
         latest = next;
         easeUntil = reduced() || ctx.full || ctx.game || ctx.locked ? 0 : ticks() + 280;
-    } else if (type != "trace" && type != "stream") {
+    } else if (family != Kind::terminal && type != "trace" && type != "stream") {
         SYSTEMTIME tm{};
         GetLocalTime(&tm);
         auto key = two(tm.wHour) + two(tm.wMinute);
         if (type == "flip" || type == "orbit" || (type == "solar" && alternate))
             key += two(tm.wSecond);
         if (type == "cells")
-            key = value("battery") + value("seconds") + (flag(stats, "ac") ? L"+" : L"-");
-        if (type == "focus")
+            key = value("battery") + L":" + value("seconds") + L":" + value("batteryPresence") + L":" + value("powerSource");
+        if (family == Kind::instrument)
+            key = value("cpu") + L"/" + value("ram") + L"/" + value("gpu");
+        if (family == Kind::bento || family == Kind::prism)
+            key += value("battery") + L":" + value("seconds") + L":" + value("batteryPresence") + L":" + value("powerSource");
+        if (type == "focus" || family == Kind::glass)
             key = to_wstring(clocks[id].ms() / 1000);
         if (key == previousText)
             return;
@@ -46,7 +52,27 @@ void sampleLive() {
     paint();
 }
 void liveClick(int xPos, int yPos) {
-    if (type == "rings")
+    using reference_faces::Kind;
+    const Kind family = reference_faces::kind(type);
+    if (family == Kind::instrument)
+        unitIndex = reference_faces::nextMetric(unitIndex);
+    else if (family == Kind::glass && w > 0 && h > 0) {
+        int action = reference_faces::focusAction(float(xPos) / w, float(yPos) / h);
+        auto &timer = clocks[id];
+        if (action == 1)
+            timer = {};
+        else if (action == 0) {
+            if (timer.ms() >= num(item, "minutes", 25, 1, 180) * 60000ull)
+                timer = {};
+            timer.toggle();
+        }
+    } else if (family == Kind::zen) {
+        int key = reference_faces::mediaAction(xPos, w);
+        if (key >= 0 && yPos >= .665f * h && yPos <= .917f * h) {
+            J media = {{"type", "media"}};
+            press(media, key, 0);
+        }
+    } else if (type == "rings")
         unitIndex = (unitIndex + 1) % 3;
     else if (type == "waves" || type == "player") {
         J media = {{"type", "media"}};
@@ -74,7 +100,9 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
     int pink = dark ? 0xff587d : 0xd41b55, sub = dark ? 0xb3bbce : 0x53637a;
     // The tint follows the card's accent and fades toward the center.
     if (c.rt && !item.contains("bg") && str(item, "style", "modern") == "modern") {
-        int tone = type == "solar"                       ? gold
+        int tone = type == "glassfocus" || type == "prism" || type == "zenplayer" ? lilac
+                   : type == "terminaltrace" || type == "instrument" ? gold
+                   : type == "solar"                       ? gold
                    : type == "focus" || type == "orbit"  ? lilac
                    : type == "player" || type == "rings" ? pink
                    : type == "dial" || type == "trace"   ? mint
@@ -218,18 +246,20 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
         }
     } else if (type == "cells") {
         int n = num(stats, "battery", -1);
-        label(n >= 0 ? to_wstring(n) + L"%" : tr(L"No battery", L"لا توجد بطارية"), .5f, .205f, .93f, .25f,
-              n >= 0 ? 36 : 22, ink);
+        int presence = num(stats, "batteryPresence", -1);
+        auto level = n >= 0 ? to_wstring(n) + L"%"
+                            : presence == 0 ? tr(L"No battery", L"لا توجد بطارية") : L"—";
+        label(level, .5f, .205f, .93f, .25f, n >= 0 ? 36 : 22, ink);
         for (int i = 0; i < 5; i++) {
             float x = .112f + .161f * i, f = std::clamp(n / 20.f - i, 0.f, 1.f);
             bar(x, .365f, .13f, .316f, .027f, ink, .115f);
             bar(x, .681f - .316f * f, .13f, .316f * f, .026f, n < 20 ? pink : i < 3 ? blue : mint);
         }
         int seconds = num(stats, "seconds", -1);
-        auto supply = flag(stats, "ac") ? tr(L"Plugged in", L"موصول بالشاحن") : tr(L"On battery", L"على البطارية");
-        label(n < 0       ? L"AC"
-              : alternate ? (seconds < 0 ? L"—" : duration(seconds))
-                          : supply,
+        int source = num(stats, "powerSource", -1);
+        auto supply = source == 1 ? tr(L"Plugged in", L"موصول بالشاحن")
+                                 : source == 0 ? tr(L"On battery", L"على البطارية") : L"—";
+        label(alternate ? (seconds < 0 ? L"—" : duration(seconds)) : supply,
               .5f, .828f, .92f, .216f, 19, sub);
     } else if (type == "solar") {
         label(time, .225f, .207f, .41f, .33f, 29, ink);
@@ -286,6 +316,7 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
         label(alternate ? (now.wHour < 12 ? L"AM" : L"PM") : dateString(now, L"ddd d"), .5f, .604f, .58f, .18f, 16,
               sub);
         dot(polar(.301f, now.wSecond * 6.f), .021f, mint);
+#include "ReferenceDraw.inl"
     } else if (type == "player" || type == "waves") {
         bool deck = type == "player";
         int col = deck ? pink : blue;

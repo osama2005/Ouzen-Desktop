@@ -145,7 +145,7 @@ internal sealed partial class MainWindow
         if (tab == "updates")
         {
             Bool(p,L("Notify me about new GitHub releases","إشعاري بإصدارات GitHub الجديدة"),draft,"githubUpdates",true);
-            p.Children.Add(Hint(L("Checks for stable releases once a day while Ouzen runs. No automatic downloads or installs.","يفحص الإصدارات المستقرة مرة يوميًا أثناء عمل أوزن. لا يُنزّل التحديث ولا يثبّته تلقائيًا.")));
+            p.Children.Add(Hint(L("Checks stable releases daily. You choose when to download and open the installer.","يفحص الإصدارات المستقرة يوميًا. أنت تختار وقت التنزيل وفتح المُثبّت.")));
             p.Children.Add(Act(L("Check now","تحقّق الآن"),()=>{ _=ReleaseNotice(true); },true,"\uE72C"));
             Line(p);
             p.Children.Add(Txt(L("Offline verification","التحقق من ملف محلي"),15,true));
@@ -153,7 +153,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.3.0  ·  " + L("12 Live widgets with playback audio, performance graphs and clocks.", "12 ويدجت حيّة للصوت والأداء والساعات، مع الحفاظ على التصاميم السابقة.")));
+            p.Children.Add(Hint("1.4.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -188,7 +188,7 @@ internal sealed partial class MainWindow
                 bool changed = draft.B("startup") != S.B("startup");
                 bool wasEnabled=S.B("githubUpdates",true);
                 await Save(draft);
-                if (!S.B("githubUpdates",true)) { Notice.IsOpen=false;shownRelease=""; }
+                if (!S.B("githubUpdates",true) && downloadCancellation == null) { Notice.IsOpen=false;shownRelease=""; }
                 else if(!wasEnabled) _=ReleaseNotice(false);
                 if (changed)
                     Login(S.B("startup"));
@@ -250,7 +250,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.3.0");
+        var p = Section("Ouzen Desktop   1.4.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

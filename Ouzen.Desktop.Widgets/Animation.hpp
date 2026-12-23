@@ -8,7 +8,7 @@ inline void pace() {
     if (!ctx.locked && !ctx.game && !ctx.full && !policy.hideWidgets) {
         for (auto &p : all)
             if (liveFace(p->type) && visibleLive(*p)) {
-                audio |= p->type == "waves" || p->type == "player";
+                audio |= p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
                 moving |= p->easeUntil > now;
             }
     }
@@ -34,7 +34,7 @@ inline void animate() {
     auto now = ticks();
     for (auto &p : all)
         if (liveFace(p->type) && visibleLive(*p)) {
-            bool audio = p->type == "waves" || p->type == "player";
+            bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
             if (audio && !sampled) {
                 changed = output.read(now);
                 sampled = true;
