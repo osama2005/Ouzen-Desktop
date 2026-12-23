@@ -20,16 +20,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-e604b68ed0.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-b39382e361.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo 'a36c2609272463647281fabcdb090e566b5d4f0767b82d2d793b78db5277c02d  input.zip' | sha256sum -c -
+          echo 'c6a7343fa69f0f6a5f33f90ce51bdf4b699d97d8ea0e7666775c565715c14983  input.zip' | sha256sum -c -
           unzip -qo input.zip
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = '8a674094326587419474197fe357c1a068ff06f7'
           git add -A
-          test "$(git write-tree)" = 'e604b68ed06687ed8ee2a6ce392f68994fa00727'
+          test "$(git write-tree)" = 'b39382e361ba249cdb4826a79a57897087f83ad3'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -51,7 +51,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne 'a36c2609272463647281fabcdb090e566b5d4f0767b82d2d793b78db5277c02d') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne 'c6a7343fa69f0f6a5f33f90ce51bdf4b699d97d8ea0e7666775c565715c14983') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -63,9 +63,6 @@ jobs:
         shell: pwsh
         run: |
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-          # This trial uses quick compression and never stages a release.
-          $nsi="src/Ouzen.Desktop.Installer/Setup.nsi"
-          (Get-Content -LiteralPath $nsi -Raw).Replace("SetCompressor /SOLID lzma","SetCompressor zlib").Replace("SetCompressorDictSize 8","") | Set-Content -LiteralPath $nsi -Encoding utf8NoBOM
           ./src/Build.ps1 -NativeDirectory "$pwd\native"
       - name: Package portable files
         shell: pwsh
@@ -102,3 +99,90 @@ jobs:
           name: Windows-captures
           path: src/Ouzen.Desktop.Tests/Screens/*.png
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-and-checked
+          path: |
+            output/OuzenDesktop-1.1.0-x64-Portable.zip
+            output/OuzenDesktop-1.1.0-x64-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  deliver:
+    needs: [source, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: product
+      - uses: actions/download-artifact@v4
+        with:
+          name: installed-and-checked
+          path: output
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-input
+      - name: Publish the tested source and prepare the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s output/OuzenDesktop-1.1.0-x64-Setup.exe
+          test -s output/OuzenDesktop-1.1.0-x64-Portable.zip
+          unzip -tq output/OuzenDesktop-1.1.0-x64-Portable.zip
+          echo 'c6a7343fa69f0f6a5f33f90ce51bdf4b699d97d8ea0e7666775c565715c14983  input.zip' | sha256sum -c -
+          unzip -qo input.zip
+          cp -R src/. product/
+          cd product
+          test "$(git rev-parse HEAD)" = '8a674094326587419474197fe357c1a068ff06f7'
+          git add -A
+          test "$(git write-tree)" = 'b39382e361ba249cdb4826a79a57897087f83ad3'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh the Ouzen icon, streamline navigation and notify users about stable GitHub releases"
+            git push origin HEAD:main
+          fi
+          revision=$(git rev-parse HEAD)
+          cd ..
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$revision"
+          git -C product archive --format=zip --prefix=OuzenDesktop-1.1.0/ "$revision" > output/OuzenDesktop-1.1.0-Source.zip
+          cd output
+          unzip -tq OuzenDesktop-1.1.0-Source.zip
+          sha256sum *.exe *.zip | tee SHA256SUMS.txt
+          cat > ../changes.md <<'EOF'
+          ## أوزن لسطح المكتب 1.1.0
+
+          يبدأ البرنامج من **الرئيسية**. انتقل من القائمة اليسرى إلى أي قسم، واضغط على الشعار لطيّ القائمة. اختر العربية أو الإنجليزية من الإعدادات.
+
+          - **الخلفيات** تعرض خصائص الصورة أو الفيديو عند تحديد البطاقة. اضغط عليها مجددًا لفتح التفاصيل.
+          - **محرّر الويدجت** يتيح سحب العناصر وتغيير حجمها ونسخها والتراجع عن التعديلات.
+          - **شريط التطبيقات وتنظيم سطح المكتب** يتيحان معاينة الاختصارات وإنشاء مجموعات دون نقل ملفاتك.
+          - **الثيمات والأوضاع الذكية** تظهر كبطاقات. تعرض مراقبة النظام قراءات ويندوز المتاحة، وتظهر شرطة عند غياب البيانات.
+
+          - أيقونة جديدة بأحجام متعددة وانتقال قصير بين الصفحات يمكن إيقافه من إعدادات المظهر.
+          - تنبيه داخل البرنامج وبجوار الساعة عند توفّر إصدار مستقر أحدث. يمكن تعطيل الفحص اليومي أو اختيار **تحقّق الآن** من الإعدادات ثم التحديثات. التنزيل والتثبيت يدويان.
+
+          ## التثبيت والتحديث
+
+          - يستهدف البرنامج Windows 10 22H2 وWindows 11 بمعمارية x64.
+          - إذا كانت نسخة سابقة تعمل، اختر **خروج واستعادة** من قائمة الأيقونة بجانب الساعة، ثم شغّل ملف **OuzenDesktop-1.1.0-x64-Setup.exe** بالحساب نفسه.
+          - للنسخة المحمولة، فك ضغط **OuzenDesktop-1.1.0-x64-Portable.zip** بالكامل وشغّل **OuzenDesktop.exe**.
+          - يمكنك فتح **Ouzen Desktop - Quick** من قائمة ابدأ للواجهة الخفيفة.
+          - ملفات التشغيل غير موقّعة رقميًا. تتوفر بصمات التنزيلات في **SHA256SUMS.txt**.
+
+          شمل الفحص التثبيت والتشغيل وفتح 15 شاشة بكل لغة والتراجع عن إنشاء الويدجت والمجموعات وإزالة البرنامج على Windows Server 2025 في بيئة سحابية. لم يشمل هذا الاختبار جهاز Windows 10 فعليًا أو جميع أنواع بطاقات الرسوميات.
+
+          [الشرح والصور](https://github.com/osama2005/Ouzen-Desktop#readme) · [دليل الاستخدام والميزات المتاحة والقيود](https://github.com/osama2005/Ouzen-Desktop/blob/main/README.ar.md)
+
+          قام على المشروع أسامة محمد الحاج
+          EOF
+          printf '\n[نتيجة اختبار ويندوز](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> ../changes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name=="v1.1.0" and .draft and .target_commitish=="8a674094326587419474197fe357c1a068ff06f7")' > ../draft.json
+          test "$(jq -r .html_url ../draft.json)" = "https://github.com/osama2005/Ouzen-Desktop/releases/tag/untagged-a1bddb37d4a558633440"
+          test "$(jq -r '.assets[] | select(.name=="OuzenDesktop-1.1.0-x64-Setup.exe") | .digest' ../draft.json)" = "sha256:80de22a6a7b5667525458b7e1e6ee20ca1d7da3d00b711fd7307bc19b5334d88"
+          gh release upload v1.1.0 --repo "$GITHUB_REPOSITORY" --clobber *.exe *.zip SHA256SUMS.txt
+          gh release edit v1.1.0 --repo "$GITHUB_REPOSITORY" --draft --target "$revision" --notes-file ../changes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/$(jq -r .id ../draft.json)" --jq '.html_url,.target_commitish,(.assets[]|.digest)' 
