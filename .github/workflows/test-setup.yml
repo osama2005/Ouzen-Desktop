@@ -20,17 +20,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-265da19f09.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-e320a28d55.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo '00c32dda1f34e70f0aa88829b492f07add8a0cd1b5e6992531161947e4a1a2a8  input.zip' | sha256sum -c -
+          echo '86816e24eae0097138ab8daf77dd57ac0815e516f41e0220415ef728c575e866  input.zip' | sha256sum -c -
           unzip -qo input.zip
           git -C product rm -rq -- Ouzen.Desktop.Tests/Screens
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = 'ad684a4d30e2d3dfefb433aa090827951a8de51e'
           git add -A
-          test "$(git write-tree)" = '265da19f09307435e208760a386a5a57192c6b44'
+          test "$(git write-tree)" = 'e320a28d5503aa7276ba34720562f40a6b1ca018'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +52,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne '00c32dda1f34e70f0aa88829b492f07add8a0cd1b5e6992531161947e4a1a2a8') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne '86816e24eae0097138ab8daf77dd57ac0815e516f41e0220415ef728c575e866') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
@@ -64,9 +64,6 @@ jobs:
         shell: pwsh
         run: |
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-          # This trial uses quick compression and never stages a release.
-          $nsi="src/Ouzen.Desktop.Installer/Setup.nsi"
-          (Get-Content -LiteralPath $nsi -Raw).Replace("SetCompressor /SOLID lzma","SetCompressor zlib").Replace("SetCompressorDictSize 8","") | Set-Content -LiteralPath $nsi -Encoding utf8NoBOM
           ./src/Build.ps1 -NativeDirectory "$pwd\native"
       - name: Package portable files
         shell: pwsh
@@ -103,3 +100,101 @@ jobs:
           name: Windows-captures
           path: src/Ouzen.Desktop.Tests/Screens/*.png
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-and-checked
+          path: |
+            output/OuzenDesktop-1.3.0-x64-Portable.zip
+            output/OuzenDesktop-1.3.0-x64-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  deliver:
+    needs: [source, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: product
+      - uses: actions/download-artifact@v4
+        with:
+          name: installed-and-checked
+          path: output
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-captures
+          path: captures
+      - name: Publish the tested source and prepare the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s output/OuzenDesktop-1.3.0-x64-Setup.exe
+          test -s output/OuzenDesktop-1.3.0-x64-Portable.zip
+          unzip -tq output/OuzenDesktop-1.3.0-x64-Portable.zip
+          echo '86816e24eae0097138ab8daf77dd57ac0815e516f41e0220415ef728c575e866  input.zip' | sha256sum -c -
+          unzip -qo input.zip
+          git -C product rm -rq -- Ouzen.Desktop.Tests/Screens
+          cp -R src/. product/
+          cd product
+          test "$(git rev-parse HEAD)" = 'ad684a4d30e2d3dfefb433aa090827951a8de51e'
+          git add -A
+          test "$(git write-tree)" = 'e320a28d5503aa7276ba34720562f40a6b1ca018'
+          # Refresh only the screenshots named in the reviewed source tree.
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          dest=Path('Ouzen.Desktop.Tests/Screens')
+          for path in sorted(dest.glob('*.png')):
+              photo=Path('../captures') / path.name
+              raw=photo.read_bytes()
+              assert raw[:8].hex()=='89504e470d0a1a0a' and 4000<len(raw)<4000000,photo
+              if not path.name.startswith('Quick-'):
+                  assert struct.unpack('>II',raw[16:24])==(1536,864),photo
+              path.write_bytes(raw)
+          print('Windows screenshots:',len(list(dest.glob('*.png'))))
+          PY
+          git add -- Ouzen.Desktop.Tests/Screens
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "Ouzen Desktop 1.3.0: add 12 interactive Live widgets with adaptive playback and resource meters"
+            git push origin HEAD:main
+          fi
+          revision=$(git rev-parse HEAD)
+          cd ..
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$revision"
+          git -C product archive --format=zip --prefix=OuzenDesktop-1.3.0/ "$revision" > output/OuzenDesktop-1.3.0-Source.zip
+          cd output
+          unzip -tq OuzenDesktop-1.3.0-Source.zip
+          sha256sum *.exe *.zip | tee SHA256SUMS.txt
+          cat > ../changes.md <<'EOF'
+          ## أوزن لسطح المكتب 1.3.0
+
+          افتح **الويدجت ← حيّة** واختر الفاتح أو الداكن. يمكنك الجمع بين التصاميم الجديدة و«ناعم» و«منقّط» على نفس سطح المكتب. كل التصاميم السابقة متوفرة.
+
+          - اثنا عشر شكلًا جديدًا تشمل حلقات الأداء والعداد والمنحنيات، خلايا البطارية، الساعة القلّابة والمدارية، قوس اليوم، مؤقت التركيز، عداد الماء اليدوي، موجات الصوت وشريط الموسيقى.
+          - انقر على الحلقات للتبديل بين قراءات الجهاز أو انقر على شريط الموسيقى للتحكم بالمشغّل. مرّر عجلة الفأرة لضبط حجم الصوت. تتفاعل البطاقتان مع خرج ويندوز بما فيه أصوات التطبيقات الأخرى. لا تستخدمان الميكروفون.
+          - تخفّ الحركة عند الصمت أو على البطارية أو عندما ينشغل المعالج. لا تتوفر بعض القراءات على كل الأجهزة. يتطلب التحكم بالوسائط مشغّلًا متوافقًا.
+
+          ## التنزيل والتثبيت
+
+          - **OuzenDesktop-1.3.0-x64-Setup.exe** لتثبيت البرنامج على Windows 10 22H2 أو Windows 11 بمعمارية x64.
+          - للتحديث من 1.2.0 اختر «خروج واستعادة» من قائمة أوزن بجوار الساعة ثم شغّل المثبّت واختر المجلد السابق بنفس حساب ويندوز. عند تغيير القرص أزل التثبيت السابق أولًا حتى لا تبقى نسختان.
+          - للنسخة المحمولة فك ضغط **OuzenDesktop-1.3.0-x64-Portable.zip** إلى مجلد جديد ثم افتح **OuzenDesktop.exe**.
+          - ملفات التشغيل غير موقّعة رقميًا. تتوفّر بصمات التنزيلات في **SHA256SUMS.txt**.
+
+          تم فحص التثبيت والترقية والتفاعل والمعاينات على Windows Server 2025. استُخدمت إشارات اختبار لفحص سلوك المؤشر الصوتي. يحتاج تشغيل الموسيقى من السماعات إلى اختبار على جهاز مزوّد بمخرج صوت.
+
+          [الشرح والصور](https://github.com/osama2005/Ouzen-Desktop#readme) · [دليل الاستخدام والقيود](https://github.com/osama2005/Ouzen-Desktop/blob/main/README.ar.md)
+
+          قام على المشروع أسامة محمد الحاج
+          EOF
+          printf '\n[نتيجة اختبار ويندوز](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> ../changes.md
+          gh release create v1.3.0 --repo "$GITHUB_REPOSITORY" --draft --target "$revision" --title 'Ouzen Desktop 1.3.0 · Windows x64' --notes-file ../changes.md *.exe *.zip SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name=="v1.3.0" and .draft) | .html_url,.target_commitish,(.assets[]|.digest)'
