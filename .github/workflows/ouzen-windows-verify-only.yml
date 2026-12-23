@@ -30,7 +30,25 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $sdkRevision=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $fixWorkflowHead=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $fixWorkflowHead.Count -ne 2){throw 'Expected the single-parent compile-fix workflow commit'}
+          $fixHead=(git rev-list --parents -n 1 $fixWorkflowHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $fixHead.Count -ne 2 -or $fixHead[1] -cne '38732b14d4798c14e8bb851b7dff3da19743f81f'){
+            throw 'Expected only reviewed compile correction and workflow above exact SDK revision'
+          }
+          $fixWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $fixWorkflowHead[0])
+          if($LASTEXITCODE -ne 0 -or $fixWorkflowPaths.Count -ne 1 -or $fixWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'Compile repair workflow commit modified an unexpected path'
+          }
+          $fixPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $fixHead[0])
+          if($LASTEXITCODE -ne 0 -or $fixPaths.Count -ne 1 -or $fixPaths[0] -cne "A`t.github/qa/ouzen-desktop-1.5.0-winui-compile-fix.patch"){
+            throw 'Compile repair source commit must only add the one reviewed inert patch'
+          }
+          $priorSdkYaml=git rev-parse "$($fixHead[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $priorSdkYaml -cne 'fff703f2fba8290602d3176ed40c41b9d337d40a'){
+            throw 'Previous SDK-selection YAML did not match the approved blob'
+          }
+          $sdkRevision=(git rev-list --parents -n 1 $fixHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $sdkRevision.Count -ne 2 -or $sdkRevision[1] -cne '0d1239dc5aaa952a4563b25a154290791640d165'){
             throw 'Expected only the pinned SDK selection repair atop the approved LF worktree revision'
           }
@@ -80,7 +98,7 @@ jobs:
             throw 'Runner-only SDK manifest differs from pinned exact bytes'
           }
           $candidate=Join-Path $capsule 'source'
-          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $sdkRevision[0]
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $fixWorkflowHead[0]
           if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
           Set-Location -LiteralPath $candidate
           $env:GIT_CONFIG_COUNT='2'
@@ -89,7 +107,7 @@ jobs:
           $env:GIT_CONFIG_KEY_1='core.eol'
           $env:GIT_CONFIG_VALUE_1='lf'
           $gotHead=git rev-parse HEAD
-          if($LASTEXITCODE -ne 0 -or $gotHead -cne $sdkRevision[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $fixWorkflowHead[0]){throw 'Detached worktree does not point at exact verified HEAD'}
           $unexpected=@(git status --porcelain=v1 --untracked-files=all)
           if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
           if($unexpected.Count){
@@ -105,6 +123,17 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Patch preflight failed; no build'}
           git apply --index --whitespace=error-all $product $smoke
           if($LASTEXITCODE -ne 0){throw 'Patch application failed; no build'}
+          $compileFix='.github/qa/ouzen-desktop-1.5.0-winui-compile-fix.patch'
+          if((Get-FileHash -LiteralPath $compileFix -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179'){
+            throw 'Unreviewed inert compile correction'
+          }
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.Themes/ThemePage.cs' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '395001c3c96b8b030820ba816d0c0b0062cc09183a2c5f42f44e29f15d27c707'){
+            throw 'Compile fix first requires exact original reviewed ThemePage overlay'
+          }
+          git apply --check --index --whitespace=error-all $compileFix
+          if($LASTEXITCODE -ne 0){throw 'Compile correction preflight failed'}
+          git apply --index --whitespace=error-all $compileFix
+          if($LASTEXITCODE -ne 0){throw 'Compile correction did not apply'}
           $candidateFiles=@{
             'Build.ps1' = '5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9'
             'Ouzen.Desktop.Core/Core.rc' = '9b09494e8af402b958b64715deb154d81e424330b308ccc5f40b56b87872d333'
@@ -123,7 +152,7 @@ jobs:
             'Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md' = 'e8802898e6e28cb268c0106eeb53e420f887e84614e646f2114177b358468f2c'
             'Ouzen.Desktop.Tests/Widget-arrangement-checklist.md' = '5d1c9d2ec32219613fc76606a802c80f6aafef5e25446ed82a7937dc451a0a0e'
             'Ouzen.Desktop.Tests/WidgetArrangementTests.cpp' = '9d3b95086743000c7db4a7da476c1b7e1bd935e1d99d8e17a4518f613aa15bf9'
-            'Ouzen.Desktop.Themes/ThemePage.cs' = '395001c3c96b8b030820ba816d0c0b0062cc09183a2c5f42f44e29f15d27c707'
+            'Ouzen.Desktop.Themes/ThemePage.cs' = '87adf64fa5234e20c05f7ed0b843b5a74d193d644a53d76621abb24fa832a368'
             'Ouzen.Desktop.UI/Controls.cs' = '9f0695fa4224b6f4a0bc6f6ffa2417c29ef682b58af7d054ad3d79915f501f21'
             'Ouzen.Desktop.UI/LibraryCheck.cs' = '4d2fac1b3ca20fad3121beb436d78abbf34969ebe13918d5ad679588dbfae7f7'
             'Ouzen.Desktop.UI/MainWindow.cs' = '5e4cb789ab7a847ff28eb5e4f4d65a61da76e12929d00b2319d22cb67e0868b8'
@@ -268,7 +297,7 @@ jobs:
           } finally { $z.Dispose() }
           @(foreach($n in @($installer,$zip)){ "$( (Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() )  $n" }) |
             Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
-          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
+          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
             Set-Content -LiteralPath (Join-Path $out 'run-provenance.txt')
       - name: Exercise real portable launcher, WinUI, and supported native UI probes
         shell: pwsh
