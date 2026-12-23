@@ -30,7 +30,24 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $hwndWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $sidebarWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $sidebarWorkflow.Count -ne 2){throw 'Expected a single-parent narrow-sidebar verification workflow amendment'}
+          $sidebarFixHead=(git rev-list --parents -n 1 $sidebarWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $sidebarFixHead.Count -ne 2 -or $sidebarFixHead[1] -cne '6da0a8b3378ebb5753a61bd5444d1ac5ee6d0936'){
+            throw 'Expected only approved narrow-sidebar product and QA patches after exact R9'
+          }
+          $sidebarWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $sidebarWorkflow[0])
+          if($LASTEXITCODE -ne 0 -or $sidebarWorkflowPaths.Count -ne 1 -or $sidebarWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'Narrow-sidebar workflow commit must revise only the verification workflow'
+          }
+          $sidebarPatchPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $sidebarFixHead[0])
+          $sidebarExpected=@("A`t.github/qa/ouzen-desktop-1.5.0-sidebar-persistence.patch","A`t.github/qa/ouzen-desktop-1.5.0-narrow-sidebar-smoke.patch")
+          if($LASTEXITCODE -ne 0 -or $sidebarPatchPaths.Count -ne 2 -or @(Compare-Object $sidebarExpected $sidebarPatchPaths -CaseSensitive).Count -ne 0){
+            throw 'Sidebar repair commit must add only the two approved exact inert patches'
+          }
+          $priorSidebarWorkflow=git rev-parse "$($sidebarFixHead[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $priorSidebarWorkflow -cne '4d927793d4457fc29523e77fd82822a97c7f8972'){throw 'Prior R9 workflow did not match approved blob'}
+          $hwndWorkflow=(git rev-list --parents -n 1 $sidebarFixHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $hwndWorkflow.Count -ne 2){throw 'Expected a single-parent smoke-handle workflow update'}
           $hwndFixHead=(git rev-list --parents -n 1 $hwndWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $hwndFixHead.Count -ne 2 -or $hwndFixHead[1] -cne 'cb01fe460f10c54f39b037580cd8bd68ca9772e1'){
@@ -180,7 +197,7 @@ jobs:
             throw 'Runner-only SDK manifest differs from pinned exact bytes'
           }
           $candidate=Join-Path $capsule 'source'
-          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $hwndWorkflow[0]
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $sidebarWorkflow[0]
           if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
           Set-Location -LiteralPath $candidate
           $env:GIT_CONFIG_COUNT='2'
@@ -189,7 +206,7 @@ jobs:
           $env:GIT_CONFIG_KEY_1='core.eol'
           $env:GIT_CONFIG_VALUE_1='lf'
           $gotHead=git rev-parse HEAD
-          if($LASTEXITCODE -ne 0 -or $gotHead -cne $hwndWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $sidebarWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
           $unexpected=@(git status --porcelain=v1 --untracked-files=all)
           if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
           if($unexpected.Count){
@@ -249,6 +266,22 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Smoke-handle correction preflight failed'}
           git apply --index --whitespace=error-all $smokeHwndFix
           if($LASTEXITCODE -ne 0){throw 'Smoke-handle correction did not apply'}
+          $sidebarProduct='.github/qa/ouzen-desktop-1.5.0-sidebar-persistence.patch'
+          if((Get-FileHash -LiteralPath $sidebarProduct -Algorithm SHA256).Hash.ToLowerInvariant() -cne '4ec71d43ec3661fde8c3f2911828dfd45539bafa47e1c887c5b4da42d33dca35'){throw 'Unreviewed inert sidebarProduct correction'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.UI/MainWindow.cs' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '5e4cb789ab7a847ff28eb5e4f4d65a61da76e12929d00b2319d22cb67e0868b8'){throw 'sidebarProduct requires exact prior Ouzen.Desktop.UI/MainWindow.cs'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.UI/Navigation.cs' -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'f9116363ea0a9fa22e85ca66fcbbd63ebd4f1f07013170acfaa97545f4ae77c6'){throw 'sidebarProduct requires exact prior Ouzen.Desktop.UI/Navigation.cs'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.UI/Settings.cs' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '1594fd0300b010bc22d0896c5891d519fc2e136188801f50e476ac811b6f5b3a'){throw 'sidebarProduct requires exact prior Ouzen.Desktop.UI/Settings.cs'}
+          git apply --check --index --whitespace=error-all $sidebarProduct
+          if($LASTEXITCODE -ne 0){throw 'sidebarProduct preflight failed'}
+          git apply --index --whitespace=error-all $sidebarProduct
+          if($LASTEXITCODE -ne 0){throw 'sidebarProduct did not apply'}
+          $sidebarSmoke='.github/qa/ouzen-desktop-1.5.0-narrow-sidebar-smoke.patch'
+          if((Get-FileHash -LiteralPath $sidebarSmoke -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'e4484ac69ab3b78df35906aa463d9842e48c5d39dfa400a5fb7b8e47f7acdddb'){throw 'Unreviewed inert sidebarSmoke correction'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.Tests/Post150Smoke.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '041526e56568eb756c73e3074f1b3331b33634600e909a4e698e9e5fb6b01125'){throw 'sidebarSmoke requires exact prior Ouzen.Desktop.Tests/Post150Smoke.ps1'}
+          git apply --check --index --whitespace=error-all $sidebarSmoke
+          if($LASTEXITCODE -ne 0){throw 'sidebarSmoke preflight failed'}
+          git apply --index --whitespace=error-all $sidebarSmoke
+          if($LASTEXITCODE -ne 0){throw 'sidebarSmoke did not apply'}
           $candidateFiles=@{
             'Build.ps1' = '5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9'
             'Ouzen.Desktop.Core/Core.rc' = 'a7b75c2ebb08cf71ca5db6815f6dcf9f8b962a08301d0543bf5b3288f888e8b8'
@@ -270,12 +303,12 @@ jobs:
             'Ouzen.Desktop.Themes/ThemePage.cs' = '87adf64fa5234e20c05f7ed0b843b5a74d193d644a53d76621abb24fa832a368'
             'Ouzen.Desktop.UI/Controls.cs' = '9f0695fa4224b6f4a0bc6f6ffa2417c29ef682b58af7d054ad3d79915f501f21'
             'Ouzen.Desktop.UI/LibraryCheck.cs' = '4d2fac1b3ca20fad3121beb436d78abbf34969ebe13918d5ad679588dbfae7f7'
-            'Ouzen.Desktop.UI/MainWindow.cs' = '5e4cb789ab7a847ff28eb5e4f4d65a61da76e12929d00b2319d22cb67e0868b8'
-            'Ouzen.Desktop.UI/Navigation.cs' = 'f9116363ea0a9fa22e85ca66fcbbd63ebd4f1f07013170acfaa97545f4ae77c6'
+            'Ouzen.Desktop.UI/MainWindow.cs' = 'd645d3a9a3fa58745bfa0e579099f8b6ed86f33ed3ce67f49c1aef69bda3e056'
+            'Ouzen.Desktop.UI/Navigation.cs' = 'b44715d61fd8d70eeca5a9024a9e105d18bc3d9ce57a180f821b0501229e62de'
             'Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj' = '5aa9791e52f95b89e1696b7882d4340dab85c165871f3106a21cf2287360c867'
             'Ouzen.Desktop.UI/PageMotion.cs' = '62cb0572252b75ecbf4dee94a0efce5d6afcb1e4fc8d7caae5961b9f153294ab'
             'Ouzen.Desktop.UI/Program.cs' = '5b9209b4b26f7a8cc89adc9c4836a58d04b1618b76b87dec656878c319b3a959'
-            'Ouzen.Desktop.UI/Settings.cs' = '1594fd0300b010bc22d0896c5891d519fc2e136188801f50e476ac811b6f5b3a'
+            'Ouzen.Desktop.UI/Settings.cs' = 'c0bcdba5b282a8df23320f7001e539b0da4a138bd0af1db0ae1e261c5d72500e'
             'Ouzen.Desktop.UI/Shell.xaml' = '8288620f982656fcd608d0e6c3f0815adb22ff19b5cd6943cc84b53a1c051ce8'
             'Ouzen.Desktop.UI/StylePreferences.cs' = '020e7e453da7c6593195182201ae052ac80cc8e98568f0860482ad11ec8937de'
             'Ouzen.Desktop.UI/Visuals.cs' = 'd0497c654da19bf7600b5bd4c345a1205d7f350e0bc47a4c909bef0ee8284db8'
@@ -287,7 +320,7 @@ jobs:
             'Ouzen.Desktop.Widgets/LiveFaces.inl' = 'a1abe3dd858c76f556dedb3db0ad5874e94b5fa0c3869646b08bc2da849fa69f'
             'Ouzen.Desktop.Widgets/Surface.hpp' = '5601f57996922ab04faf6e00d42f3ccec5ac4f18054be572d75d7d4d4caf698b'
             'Ouzen.Desktop.Widgets/WidgetAppearance.hpp' = '85a1bc0939e60dad183456a7ed3781fe61116499dcdbacb462c636c5370509b0'
-            'Ouzen.Desktop.Tests/Post150Smoke.ps1' = '041526e56568eb756c73e3074f1b3331b33634600e909a4e698e9e5fb6b01125'
+            'Ouzen.Desktop.Tests/Post150Smoke.ps1' = '765bed7440434bf70c30f3c675e9e5a4a13be0231b3830b078c396df8283fe71'
           }
           $staged=@(git diff --cached --name-only)
           if($LASTEXITCODE -ne 0 -or @(Compare-Object @($candidateFiles.Keys | Sort-Object) @($staged | Sort-Object) -CaseSensitive).Count -ne 0){throw 'Unexpected added/deleted/unmodified product paths'}
@@ -644,7 +677,7 @@ jobs:
           } finally { $z.Dispose() }
           @(foreach($n in @($installer,$zip)){ "$( (Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() )  $n" }) |
             Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
-          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; PE metadata fix 5bc3d011429360c3300045b15303467cfbfce70acbce18977c0048657486fccb; smoke HWND fix 6efa06d98e6dd3e120df0ca2a22d441b2fd1efc1cf6601b82846cee1bc7107bc; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
+          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; PE metadata fix 5bc3d011429360c3300045b15303467cfbfce70acbce18977c0048657486fccb; smoke HWND fix 6efa06d98e6dd3e120df0ca2a22d441b2fd1efc1cf6601b82846cee1bc7107bc; narrow sidebar product fix 4ec71d43ec3661fde8c3f2911828dfd45539bafa47e1c887c5b4da42d33dca35; narrow sidebar fixture e4484ac69ab3b78df35906aa463d9842e48c5d39dfa400a5fb7b8e47f7acdddb; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
             Set-Content -LiteralPath (Join-Path $out 'run-provenance.txt')
       - name: Retain strictly verified build bytes temporarily for isolated QA only
         if: success()
@@ -678,8 +711,8 @@ jobs:
           if(-not $?){throw 'Actual portable launcher/WinUI smoke failed'}
           ./Ouzen.Desktop.Tests/Post150Smoke.ps1 -App $app -Evidence $out |
             Tee-Object -FilePath (Join-Path $out 'ui-acceptance.txt')
-          if(!(Select-String -LiteralPath (Join-Path $out 'ui-acceptance.txt') -Quiet -SimpleMatch 'PASS: Sidebar accessibility, widget category navigation, window close and sidebar persistence')){
-            throw 'Real WinUI sidebar, widgets and persistence assertions were not reached and passed'
+          if(!(Select-String -LiteralPath (Join-Path $out 'ui-acceptance.txt') -Quiet -SimpleMatch 'PASS: Sidebar accessibility, widget category navigation, and both explicit narrow preferences survived actual process reopen')){
+            throw 'Real WinUI widgets and both explicit narrow sidebar persistence assertions were not reached and passed'
           }
       - name: Retain scoped successful real UI evidence separately from build bytes
         if: success()
