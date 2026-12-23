@@ -1,0 +1,65 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+namespace Ouzen;
+internal sealed partial class MainWindow
+{
+    static readonly (string id,string en,string ar,string glyph)[] LiveDesigns=[
+        ("rings","Activity rings","حلقات الأداء","\uE9D9"),
+        ("waves","Listening","موجات الصوت","\uE8D6"),
+        ("dial","Speed dial","عداد الأداء","\uEC4A"),
+        ("flip","Flip clock","الساعة القلّابة","\uE823"),
+        ("solar","Day arc","قوس اليوم","\uE706"),
+        ("cells","Battery cells","خلايا البطارية","\uE850"),
+        ("orbit","Orbit clock","الساعة المدارية","\uE823"),
+        ("player","Audio strip","شريط الموسيقى","\uE768"),
+        ("trace","Resource graph","منحنى الأداء","\uE9D9"),
+        ("water","Water · manual","الماء · يدوي","\uE9C4"),
+        ("focus","Focus dial","مؤقت التركيز الدائري","\uE916"),
+        ("stream","Network graph","منحنى الشبكة","\uE968")];
+    static bool LiveDesign(string id)=>LiveDesigns.Any(d=>d.id==id);
+    bool liveMode;
+    string Gesture(string id)=>id switch{
+        "player"=>L("Previous, play or pause, next. Scroll for volume. Bars follow Windows audio output.","السابق، تشغيل أو إيقاف، التالي. مرّر لتعديل الصوت. الأعمدة تتبع صوت الجهاز."),
+        "waves"=>L("Click to play or pause. Scroll for volume. Waves follow the playback device.","انقر للتشغيل أو الإيقاف، ومرّر لتعديل الصوت. تتبع الموجات صوت الجهاز."),
+        "focus"=>L("Click to start or pause. Right-click to reset.","انقر للبدء أو الإيقاف. انقر بزر الفأرة الأيمن للتصفير."),
+        "water"=>L("Add 250 ml on the right or subtract on the left. The total stays until you edit it.","انقر يمين البطاقة لإضافة 250 مل أو يسارها للطرح. يبقى المجموع حتى تعدّله."),
+        "orbit"=>L("Click for 12 or 24 hours. The rings show day and hour progress.","انقر للتبديل بين 12 و24 ساعة. الحلقتان تعرضان تقدّم اليوم والساعة."),
+        "cells"=>L("Switch between battery status and remaining time when available.","انقر للتبديل بين حالة البطارية والوقت المتبقي عند توفّره."),
+        "solar"=>L("Switch between elapsed percentage and time left until midnight.","انقر للتبديل بين نسبة اليوم المنقضية والوقت المتبقي حتى منتصف الليل."),
+        "flip"=>L("Click for hours and minutes or minutes and seconds.","انقر للتبديل بين الساعات والدقائق أو الدقائق والثواني."),
+        "rings"=>L("Click to cycle through CPU, RAM and GPU. A dash means no reading.","انقر للتبديل بين المعالج والذاكرة والرسوميات. الشرطة تعني عدم توفّر القراءة."),
+        "stream"=>L("Click to switch between download and upload speed.","انقر للتبديل بين سرعة التنزيل والرفع."),
+        _=>L("Click to switch between CPU and RAM.","انقر للتبديل بين المعالج والذاكرة.")};
+    readonly Dictionary<(string,bool,bool),(long at,WriteableBitmap image)> thumbs=new();
+    readonly SemaphoreSlim renders=new(1);
+    FrameworkElement LiveArt(string id,bool dark){
+        var image=new Image{Stretch=Stretch.Uniform};
+        var key=(id,dark,Ar);
+        var wrapper=new Grid();
+        var wide=id is "flip" or "trace" or "player" or "solar" or "stream";
+        wrapper.Width=wide?268:198;wrapper.Height=wide?114:198;
+        wrapper.Children.Add(image);
+        if(thumbs.TryGetValue(key,out var prior))image.Source=prior.image;
+        image.Loaded+=async (_,_)=>{
+            await renders.WaitAsync();
+            try{
+                if(closed||!image.IsLoaded||vm.Page!="widgets")return;
+                if(thumbs.TryGetValue(key,out var cached)&&Environment.TickCount64-cached.at<8000){image.Source=cached.image;return;}
+                if(id is "trace" or "stream" or "rings")await Pipe.Ask(new Obj{{"cmd","metrics"}});
+                var frame=await Pipe.Ask(new Obj{{"cmd","livePreview"},{"type",id},{"night",dark}});
+                if(closed||!image.IsLoaded)return;
+                int w=frame.I("width"),h=frame.I("height");
+                byte[] data=Convert.FromBase64String(frame.S("pixels"));
+                if(w<1||w>320||h<1||h>208||data.Length!=w*h*4)throw new InvalidDataException("Frame size");
+                var bmp=new WriteableBitmap(w,h);
+                using(var stream=bmp.PixelBuffer.AsStream())stream.Write(data);
+                bmp.Invalidate();
+                thumbs[key]=(Environment.TickCount64,bmp);
+                image.Source=bmp;
+            }catch(Exception e){
+                Program.Log("Live preview "+id+" "+e.Message);
+                if(!closed&&image.IsLoaded&&image.Source==null)wrapper.Children.Add(CenterLabel(L("Preview unavailable","المعاينة غير متاحة"),16,false,dark?"#FFFFFF":"#111217"));
+            }finally{renders.Release();}
+        };
+        return new Viewbox{Child=wrapper,Stretch=Stretch.Uniform};
+    }
+}

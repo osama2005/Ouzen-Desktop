@@ -53,7 +53,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains("1.3.0"))
+            if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains("1.4.0"))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
             Notice.IsOpen=false;
@@ -99,8 +99,29 @@ internal sealed partial class MainWindow
         await Capture("Widgets");
         cardDark=true;dotFace=true;Draw();
         await Task.Delay(550);await Capture("Widgets-Dark");
-        cardDark=false;dotFace=false;Draw();await Task.Delay(450);
         int widgets=S.A("widgets").Count;
+        var previous=S.A("widgets").ToJsonString();
+        // Let charts accumulate real readings on the test machine.
+        for(int n=0;n<8;n++){
+            await Pipe.Ask(new Obj{{"cmd","metrics"}});
+            await Task.Delay(550);
+        }
+        await Press(L("Live","حيّة"));
+        foreach(bool night in new[]{true,false}){
+            if(!night)await Press(L("White","فاتح"));
+            int left=110;
+            while(LiveDesigns.Any(face=>!thumbs.ContainsKey((face.id,night,Ar)))&&--left>0)await Task.Delay(100);
+            if(!liveMode||left==0)throw new InvalidOperationException("Live previews "+thumbs.Count);
+            await Capture(night?"Live-Dark":"Live");
+        }
+        await Press(L("Activity rings","حلقات الأداء"));await Task.Delay(540);
+        if(!widgetEditor||S.A("widgets").Count!=widgets+1||CurrentPanel()?.S("type")!="rings")
+            throw new InvalidOperationException("Add activity rings");
+        await Press(L("Undo","تراجع"));await Task.Delay(500);
+        if(S.A("widgets").ToJsonString()!=previous)throw new InvalidOperationException("Previous widgets changed");
+        widgetEditor=false;Draw();await Task.Delay(340);
+        await Press(L("Studio","ناعم"));
+        Program.Log("Live collection passed. All 24 previews loaded and previous widgets preserved.");
         await Press(L("Digital clock","ساعة رقمية"));
         await Task.Delay(530);
         if(!widgetEditor || S.A("widgets").Count!=widgets+1)throw new InvalidOperationException("Create clock");

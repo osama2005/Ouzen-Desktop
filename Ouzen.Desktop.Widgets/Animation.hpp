@@ -1,0 +1,85 @@
+inline int frameMs = 0;
+inline bool visibleLive(const Panel &p) {
+    return p.window && !p.hidden && !p.drag && IsWindowVisible(p.window);
+}
+inline void pace() {
+    bool audio = false, moving = false;
+    auto now = ticks();
+    if (!ctx.locked && !ctx.game && !ctx.full && !policy.hideWidgets) {
+        for (auto &p : all)
+            if (liveFace(p->type) && visibleLive(*p)) {
+                audio |= p->type == "waves" || p->type == "player";
+                moving |= p->easeUntil > now;
+            }
+    }
+    if (!audio && output.checkAt)
+        output.reset();
+    int next = animationPeriod(policy, reduced(), ctx.battery, ctx.full || ctx.game || ctx.locked,
+                               output.lastLoud && now - output.lastLoud < 1450, audio, moving);
+    // Slow rapid drawing on a busy system, without affecting the metric collection interval.
+    if (next && num(stats, "cpu", 0) >= 85)
+        next = std::max(next, 83);
+    if (frameMs == next)
+        return;
+    if (frameMs)
+        KillTimer(host, 86);
+    frameMs = next;
+    if (next)
+        SetTimer(host, 86, next, nullptr);
+}
+inline void animate() {
+    if (menuDepth || ctx.full || ctx.locked || ctx.game || policy.hideWidgets)
+        return;
+    bool sampled = false, changed = false;
+    auto now = ticks();
+    for (auto &p : all)
+        if (liveFace(p->type) && visibleLive(*p)) {
+            bool audio = p->type == "waves" || p->type == "player";
+            if (audio && !sampled) {
+                changed = output.read(now);
+                sampled = true;
+            }
+            if ((audio && changed) || p->easeUntil) {
+                if (now >= p->easeUntil)
+                    p->easeUntil = 0;
+                try {
+                    p->paint();
+                } catch (const std::exception &e) {
+                    logError(e.what());
+                }
+            }
+        }
+    pace();
+}
+// Render previews through the same Direct2D code. Only fixed designs and bounded sizes are accepted.
+inline J thumbnail(const J &msg) {
+    auto type = str(msg, "type");
+    if (!liveFace(type))
+        throw std::runtime_error("Invalid widget design");
+    J entry = {{"type", type}, {"night", flag(msg, "night")}, {"face", "live"}, {"radius", 22}, {"title", false}};
+    Panel card("widgets", -1, entry);
+    auto [width, height] = card.faceSize();
+    card.w = width;
+    card.h = height;
+    card.paint(true);
+    auto &c = *card.canvas;
+    if (!c.bits)
+        throw std::runtime_error("Empty widget frame");
+    size_t size = size_t(width) * height * 4;
+    auto bytes = static_cast<unsigned char *>(c.bits);
+    if (!c.rt)
+        for (size_t i = 3; i < size; i += 4)
+            bytes[i] = 255;
+    static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    string data;
+    data.reserve((size + 2) / 3 * 4);
+    for (size_t i = 0; i < size; i += 3) {
+        unsigned bits =
+            (bytes[i] << 16) | (i + 1 < size ? bytes[i + 1] << 8 : 0) | (i + 2 < size ? bytes[i + 2] : 0);
+        data += alphabet[bits >> 18];
+        data += alphabet[(bits >> 12) & 63];
+        data += i + 1 < size ? alphabet[(bits >> 6) & 63] : '=';
+        data += i + 2 < size ? alphabet[bits & 63] : '=';
+    }
+    return {{"pixels", data}, {"width", width}, {"height", height}};
+}

@@ -5,10 +5,10 @@ internal sealed partial class MainWindow
 {
     int WidgetCategory(string type) => type switch
     {
-        "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
-        "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
-        "media" or "volume" or "music" => 3,
-        "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
+        "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
+        "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
+        "waves" or "player" or "media" or "volume" or "music" => 3,
+        "focus" or "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
         "text" or "photo" => 6,
         _ => 5
     };
@@ -44,6 +44,7 @@ internal sealed partial class MainWindow
     FrameworkElement WidgetArt(string type,string icon,Obj? value=null)
     {
         bool dark=value?.B("night",true)??cardDark??!light;
+        if(LiveDesign(type))return LiveArt(type,dark);
         bool dots=value==null?dotFace:value.S("face")=="dots";
         string ink=value.S("fg",dark?"#FFFFFF":"#131623"), subdued=dark?"#A7ABB6":"#616677";
         string mark=dots?ink:dark?"#92B5FF":"#184FE5";
@@ -151,13 +152,14 @@ internal sealed partial class MainWindow
         else heading.Children.Add(filters);
         bool dark=cardDark??!light;
         var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
-        var faces=FilterBar(Ar?["ناعم","منقّط"]:["Studio","Dots"],dotFace?1:0,i=>{dotFace=i==1;JumpTop();});
+        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة"]:["Studio","Dots","Live"],liveMode?2:dotFace?1:0,i=>{liveMode=i==2;dotFace=i==1;tab="";JumpTop();});
         heading.Children.Add(Pair(modes,faces));
         int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
         var tiles=new List<UIElement>();
         string[] order=["clock","calendar","dayprogress","yearprogress","agenda","week","date","steps","analog","vertical","media","battery","planner","forecast","weather","meeting","compass","volume","cpu","ram","gpu","pomodoro"];
         var generation=++galleryGeneration;
-        var matches=Widgets.OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
+        if(liveMode)order=Array.Empty<string>();
+        var matches=(liveMode?LiveDesigns:Widgets).OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
             .Where(x=>(which==0||WidgetCategory(x.id)==which)&&(x.en+" "+x.ar+" "+x.id).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)).ToArray();
         if(matches.Length==0){items.Children.Add(Hint(L("No widgets match the current filter.","لا يوجد ويدجت يطابق البحث.")));return;}
         int next=0;
@@ -176,6 +178,7 @@ internal sealed partial class MainWindow
             col.Children.Add(Pair(Txt(name,15,true,dark?"#FFFFFF":"#111217"),plus));
             var tile=Tile(name,col,()=>Run(()=>CreatePanel(id,name)),false,14);
             tile.Background=Brush(dark?"#0B0B0D":"#FFFFFF");tile.BorderBrush=Brush(dark?"#21242B":"#E9EBF0");
+            if(liveMode)ToolTipService.SetToolTip(tile,Gesture(id));
             if(id is "temperature" or "fps")
             {
                 tile.IsEnabled=false;

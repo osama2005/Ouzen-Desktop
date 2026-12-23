@@ -10,6 +10,18 @@ On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the 
 
 ![Home with desktop preview and quick actions](Ouzen.Desktop.Tests/Screens/Home-EN.png)
 
+## Live widgets in 1.3.0
+
+Choose Widgets → Live → White or Dark. Studio and Dots remain available. Hover over a card for instructions, then click to place it. The gallery uses snapshots rendered by the native engine. Interaction happens on the desktop. Leave click-through off for direct input.
+
+![Live designs](Ouzen.Desktop.Tests/Screens/Live-Dark-EN.png)
+![Light designs](Ouzen.Desktop.Tests/Screens/Live-EN.png)
+
+- Click the activity rings to select CPU, RAM or GPU. Switch between CPU and RAM on the dial or resource graph. Click the network graph for uploads or downloads and the battery cells for estimated runtime. Missing data is shown as a dash.
+- Listening and Audio strip share a playback peak meter. No microphone input or audio recording is involved. Scroll for system volume. Click to toggle playback, or use previous and next on the strip. Controls depend on player support for Windows media commands.
+- Click the flip clock to show minutes and seconds, the orbit clock for 12/24 hours or the day arc for remaining time. Click the focus dial to start or pause, right-click to reset.
+- Use the left and right halves of the manual water tracker to subtract or add 250 ml. Set the amount and goal in the editor. There is no automatic reset.
+
 ## Desktop controls
 
 In Widgets, select a card to add it. Drag a widget in the editor or resize it from the lower-right corner. Position changes save on release. Use Apply changes to save property edits. Review the sample dock before enabling it, or create a dock and pin your own shortcuts. Desktop Organization creates virtual groups and leaves the source files in place.
@@ -29,7 +41,7 @@ Select a card to see its settings. Press it again for a separate details view. C
 
 ## Updates and motion
 
-Starting with version 1.1.0 the native engine checks the latest stable GitHub release once per day, including when only the tray is active. Disable automatic checks under Settings → Updates or choose Check now. Only a normal public HTTPS request is made. The helper sends no personal settings or telemetry. The download button opens this repository’s release page. Installation stays manual. Older versions require a manual upgrade. To notify users, publish a full release with a three-part numeric tag like v1.2.0 and the Windows installer, and mark it as latest.
+Starting with version 1.1.0 the native engine checks the latest stable GitHub release once per day, including when only the tray is active. Disable automatic checks under Settings → Updates or choose Check now. Only a normal public HTTPS request is made. The helper sends no personal settings or telemetry. The download button opens this repository’s release page. Installation stays manual. Older versions require a manual upgrade. To notify users, publish a full release with a three-part numeric tag like v1.3.0 and the Windows installer, and mark it as latest.
 
 The short page transition follows Windows animation preferences. Use Settings → Appearance → Reduce page motion to turn it off.
 

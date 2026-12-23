@@ -22,7 +22,7 @@ internal sealed partial class MainWindow
             var data = Node.Parse(await File.ReadAllTextAsync(feed))!.AsObject();
             if (data.S("app") != "Ouzen Desktop" || !Version.TryParse(data.S("version"), out var version))
                 throw new InvalidDataException("Ouzen Desktop manifest");
-            if (version <= new Version(1, 2, 0))
+            if (version <= new Version(1, 3, 0))
             {
                 if (manual)
                     Warn(L("This manifest has no newer release.", "لا يحتوي هذا الملف على إصدار أحدث."), true);

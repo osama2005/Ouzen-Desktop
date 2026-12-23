@@ -160,11 +160,21 @@ inline Policy compute(const J &s, const Context &c, bool safe) {
                               : num(s, "limit", str(s, "quality") == "high" ? 60 : 30, 15, 60)};
 }
 // Timers are needed for changing data, user rules and time-based media only.
+inline bool liveFace(const string &type){
+    static const std::set<string> types={"rings","dial","trace","stream","flip","orbit","solar","focus","water","cells","waves","player"};
+    return types.count(type)!=0;
+}
+inline int animationPeriod(const Policy &p,bool reduced,bool battery,bool full,bool loud,bool audio,bool moving){
+    if(p.hideWidgets||p.base=="minimal"||full||(!audio&&!moving))return 0;
+    if(p.low||reduced)return audio?400:0;
+    if(!moving&&!loud)return 160;
+    return battery?83:p.frameLimit>=30?33:p.frameLimit>=24?42:67;
+}
 inline bool periodicPanel(const J &item) {
     const auto type = str(item, "type");
     if (type == "dock")
         return flag(item, "replaceBar") || flag(item, "indicator", true) || flag(item, "running");
-    static const std::set<string> fixed = {"compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
+    static const std::set<string> fixed = {"water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
                                            "launcher", "actions", "media", "fps",  "temperature"};
     return !fixed.count(type);
 }

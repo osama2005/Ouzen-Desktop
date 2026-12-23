@@ -1,5 +1,6 @@
 #pragma once
 #include "Values.hpp"
+#include "Envelope.hpp"
 #include "../Ouzen.Desktop.Dock/Launch.hpp"
 #include <windowsx.h>
 #include <dwrite_3.h>
@@ -36,10 +37,14 @@ inline void resources() {
 }
 struct Canvas {
     HDC dc = nullptr;
+    void *bits=nullptr;
     HBITMAP pixels = nullptr;
     HGDIOBJ old = nullptr;
     ComPtr<ID2D1DCRenderTarget> rt;
     ComPtr<ID2D1SolidColorBrush> brush;
+    ComPtr<ID2D1RadialGradientBrush> glow;
+    int glowTone=0;
+    bool glowDark=false;
     int w, h;
     float scale;
     Canvas(int width, int height, float zoom) : w(width), h(height), scale(zoom) {
@@ -60,7 +65,7 @@ struct Canvas {
         header.biHeight = -h;
         header.biPlanes = 1;
         header.biBitCount = 32;
-        void *bits;
+        bits=nullptr;
         dc = CreateCompatibleDC(nullptr);
         pixels = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
         if (!pixels) {
@@ -99,6 +104,7 @@ struct Canvas {
             check(rt->EndDraw(), "Render widget");
         else
             GdiFlush();
+        if(!window){GdiFlush();return;}
         SIZE size{w, h};
         POINT zero{};
         BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, BYTE(rt ? AC_SRC_ALPHA : 0)};
@@ -189,6 +195,7 @@ struct Canvas {
     }
 };
 inline J applied;
+#include "Output.hpp"
 struct Panel {
     string kind, id, type;
     int index;
@@ -223,6 +230,7 @@ struct Panel {
         return int(std::round(n * scale));
     }
     #include "Cards.inl"
+    #include "LiveFaces.inl"
     int titleH() const {
         return px(group ? 36 : flag(item, "title", true) ? 28 : 0);
     }
@@ -291,8 +299,8 @@ struct Panel {
             SetWindowPos(window, after, x, y, w, h, flags);
         }
     }
-    void paint() {
-        if (!window || w <= 0 || h <= 0 || hidden)
+    void paint(bool preview=false) {
+        if ((!window&&!preview) || w <= 0 || h <= 0 || hidden)
             return;
         if (!canvas || canvas->w != w || canvas->h != h)
             canvas = std::make_unique<Canvas>(w, h, scale);
@@ -331,7 +339,7 @@ struct Panel {
             c.rt->FillRoundedRectangle(frame, c.color(bg, alpha));
         if (outline && c.rt)
             c.rt->DrawRoundedRectangle(frame, c.color(accent, .9f), 1.5f);
-        int top = titleH();
+        int top = liveFace(type)?0:titleH();
         if (!dock && top)
             c.label(wide(item, "name") + (group ? (folded ? L"   +" : L"   −") : L""), pad, px(5), w - 2 * pad,
                     top, 16, fg, L"Harmattan", true);
@@ -342,7 +350,8 @@ struct Panel {
             c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  ↩",w-px(112),0,px(110),h,15,fg);
             previousText=two(tm.wMinute);
         }
-        if (dock || group) {
+        if(liveFace(type)&&!dock&&!group){drawLive(c,fg,bg,accent,preview);}
+        else if (dock || group) {
             if (links.empty() && !folded)
                 c.label(tr(L"Drop files here", L"اسحب الملفات هنا"), 0, top, w, h - top, 12, fg);
             for (int i = 0; !folded && i < slots && i + page < (int)links.size(); i++) {
@@ -443,7 +452,7 @@ struct Panel {
                                       2, 2),
                     c.color(accent));
         }
-        if (c.rt && !dock && !folded && !flag(item, "locked"))
+        if (c.rt && !preview && !dock && !folded && !flag(item, "locked"))
             c.rt->DrawLine(D2D1::Point2F(w - 14.f, h - 6.f), D2D1::Point2F(w - 6.f, h - 14.f), c.color(fg, .45f),
                            1.7f);
         c.present(window, replaces?255:(BYTE)(255 * num(item, "opacity", 98, 12, 100) / 100));
@@ -501,7 +510,8 @@ struct Panel {
                     paint();
                 }
             }
-        } else if (!group && periodicPanel(item)) {
+        } else if(!group&&liveFace(type)){sampleLive();}
+        else if (!group && periodicPanel(item)) {
             if ((type == "clock" || type == "date" || type == "calendar" || type == "world" || type == "cpu" ||
                  type == "ram" || type == "battery" || type == "gpu") &&
                 content(item) == previousText)
@@ -550,7 +560,7 @@ struct Panel {
         }
         if (group)
             AppendMenuW(menu, MF_STRING, 5, tr(L"Collapse / expand", L"طي أو توسيع"));
-        if (type == "pomodoro" || type == "stopwatch")
+        if (type == "pomodoro" || type == "stopwatch" || type=="focus")
             AppendMenuW(menu, MF_STRING, 6, tr(L"Reset timer", L"تصفير المؤقت"));
         if(!dock&&!group&&index>=0)AppendMenuW(menu,MF_STRING,9,tr(L"Light / dark card",L"تبديل البطاقة بين الفاتح والداكن"));
         if (index >= 0 && !dock)
@@ -605,6 +615,9 @@ struct Panel {
             box = {x, y, w, h};
             SetCapture(window);
             return 0;
+        }
+        if(msg==WM_MOUSEWHEEL && (type=="waves"||type=="player")){
+            J v={{"type","volume"}};press(v,GET_WHEEL_DELTA_WPARAM(wp)>0?2:0,0);return 0;
         }
         if(msg==WM_MOUSEWHEEL && (type=="calendar"||type=="week"||type=="planner")){
             shift=std::clamp(shift+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),-1200,1200);
@@ -696,7 +709,8 @@ struct Panel {
                 if (type == "volume")
                     column = a < w / 2 ? 0 : 2;
                 int line = int((b - titleH()) / (num(item, "size", 20, 9, 136) * 1.4f * scale));
-                if(type=="dayprogress"||type=="yearprogress"||type=="date"||type=="vertical"||type=="analog"||type=="compass"||type=="weather"||type=="forecast")alternate=!alternate;
+                if(liveFace(type))liveClick(a,b);
+                else if(type=="dayprogress"||type=="yearprogress"||type=="date"||type=="vertical"||type=="analog"||type=="compass"||type=="weather"||type=="forecast")alternate=!alternate;
                 else if(type=="calendar"||type=="week"||type=="planner"){
                     int off=type=="planner"?int(w*.35):0;
                     shift=std::clamp(a<off+(w-off)/4?shift-1:a>off+3*(w-off)/4?shift+1:0,-1200,1200);
@@ -740,6 +754,7 @@ struct Panel {
 };
 inline vector<std::unique_ptr<Panel>> all;
 inline int menuDepth = 0;
+#include "Animation.hpp"
 inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Panel *p = (Panel *)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (m == WM_NCCREATE) {
@@ -864,6 +879,7 @@ inline void tick(bool dockOnly = false) {
             }
 }
 inline void clear() {
+    KillTimer(host,86); output.reset();
     taskbar::restore();
     all.clear();
     mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);

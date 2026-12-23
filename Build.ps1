@@ -43,7 +43,7 @@ $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length)
 Copy-Item Notices -Destination $App -Recurse -Force
 Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
 if (-not $SkipInstaller) {
-    $Setup=Join-Path $Build 'OuzenDesktop-1.2.0-x64-Setup.exe'
+    $Setup=Join-Path $Build 'OuzenDesktop-1.3.0-x64-Setup.exe'
     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }

@@ -99,7 +99,7 @@ internal sealed partial class MainWindow
 
             if (i == 10 && !collapsed)
             {
-                var number = Txt("v1.2.0",13,false,muted);
+                var number = Txt("v1.3.0",13,false,muted);
                 number.Margin = new Thickness(20,0,0,0);
                 foot.Children.Add(number);
             }

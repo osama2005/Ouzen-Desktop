@@ -1,6 +1,7 @@
 #include "../Ouzen.Desktop.Updater/Version.hpp"
 #include "../Ouzen.Desktop.Profiles/Rules.hpp"
 #include <iostream>
+#include "../Ouzen.Desktop.Widgets/Envelope.hpp"
 using namespace ouzen;
 int main() {
     int checked = 0;
@@ -10,9 +11,9 @@ int main() {
         ++checked;
         std::cout << "PASS " << name << '\n';
     };
-    J release={{"tag_name","v1.3.0"},{"draft",false},{"prerelease",false}};
+    J release={{"tag_name","v1.4.0"},{"draft",false},{"prerelease",false}};
     expect(updates::stable(release)>updates::installed,"new stable release");
-    expect(updates::number("v1.2.0")==updates::installed,"installed version is current");
+    expect(updates::number("v1.3.0")==updates::installed,"installed version is current");
     expect(updates::number("1.10.0")>updates::number("1.9.12"),"numeric version ordering");
     expect(updates::number("v1.0.2")<updates::installed,"older release");
     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
@@ -20,7 +21,27 @@ int main() {
     expect(!updates::stable(release),"ignore unpublished drafts");
     release["draft"]=false;release["prerelease"]=true;
     expect(!updates::stable(release),"ignore previews");
-    expect(!updates::number("v1.3.0-beta")&&!updates::number("v1.3.0/shell")&&!updates::number("999999.0.0"),"ignore invalid release tags");
+    expect(!updates::number("v1.4.0-beta")&&!updates::number("v1.4.0/shell")&&!updates::number("999999.0.0"),"ignore invalid release tags");
+    auto standard=compute(J::object(),{},false);
+    expect(liveFace("rings")&&!liveFace("clock")&&!liveFace(""),"separate new and legacy designs");
+    expect(!animationPeriod(standard,false,false,false,false,false,false),"no unnecessary frames");
+    expect(animationPeriod(standard,false,false,false,false,true,false)==160,"silence backoff");
+    expect(animationPeriod(standard,false,true,false,true,true,false)==83,"adaptive on battery");
+    expect(animationPeriod(standard,true,false,false,true,true,false)==400,"reduce motion");
+    expect(!animationPeriod(standard,false,false,true,true,true,true),"fullscreen pauses animation");
+    expect(animationPeriod(standard,false,false,false,true,true,true)==33,"balanced audio cadence");
+    expect(!periodicPanel(J{{"type","water"}}),"manual tracker sleeps");
+    PlaybackHistory sound;
+    expect(!sound.push(100,false,0),"no output stays idle");
+    expect(sound.push(120,true,0)&&!sound.push(130,true,0),"silent output draws once");
+    expect(sound.push(160,true,.25f)&&sound.level>0&&sound.level<.5f&&sound.raw==.25f,"audio attack");
+    auto high=sound.level;
+    sound.push(190,true,0);
+    expect(sound.level<high&&sound.level>0&&sound.trail[32]==high,"audio release and history");
+    expect(sound.push(210,true,2)&&sound.raw==1,"peak bounded");
+    expect(sound.push(240,true,NAN)&&!sound.available&&sound.raw==0,"bad level treated as unavailable");
+    for(int i=0;i<80;++i)sound.push(250+i*33,true,0);
+    expect(!sound.push(3900,true,0)&&sound.level==0,"silence stops redrawing");
     J settings = {
         {"schema", 1},
         {"profile", "work"},

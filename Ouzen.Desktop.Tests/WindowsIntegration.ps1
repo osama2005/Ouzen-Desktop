@@ -15,6 +15,17 @@ using System;
 using System.Runtime.InteropServices;
 public static class OuzenWindow {
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string caption);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent,IntPtr child,string cls,string caption);
+  public static int VisiblePanels(){
+      int count=0;
+      IntPtr h=IntPtr.Zero;
+      for(int n=0;n<100;n++){
+          h=FindWindowEx(IntPtr.Zero,h,"OuzenPanel","Ouzen Panel");
+          if(h==IntPtr.Zero)break;
+          if(IsWindowVisible(h))count++;
+      }
+      return count;
+  }
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
@@ -85,22 +96,22 @@ $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne "$installation\$exe") {throw 'Incorrect desktop shortcut'}
 # Seed a private local fixture for the notice. This never creates a public release.
 New-Item -ItemType Directory -Path $state -Force | Out-Null
-@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.3.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
+@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.4.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $env:OUZEN_CHECK_UI='1'
 $env:OUZEN_CHECK_NOTICE='1'
 function Check-Library($language) {
     $file="$state\Library-$language.png"
     Wait-For {
         if ((Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern 'System.InvalidOperationException:|Transition unavailable')) {throw 'UI interaction or animation failed'}
-        (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 260
+        (Test-Path "$state\ui.log") -and (Select-String -Path "$state\ui.log" -Pattern "Interaction checks passed $language") } "No successful $language library test" 360
     if (!(Select-String -Path "$state\ui.log" -Pattern "Release notification passed $language")) {throw 'Release notice missing'}
     if ((Get-Item $file).Length -lt 10000) {throw "Empty capture $language"}
-    foreach ($screen in @('Home','Library','Details','Widgets','Widgets-Dark','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance','Updates')) {
+    foreach ($screen in @('Home','Library','Details','Widgets','Widgets-Dark','Live','Live-Dark','Editor','Dock','Groups','Themes','Profiles','Personalization','Settings','Monitor','About','Appearance','Updates')) {
         $img="$state\$screen-$language.png"
         if (!(Test-Path $img) -or (Get-Item $img).Length -lt 10000) {throw "Missing $screen $language"}
         Copy-Item $img "$PSScriptRoot\Screens\" -Force
     }
-    Write-Host "PASS $language 16 views, empty library, local import, search, favorites, details, widget creation, duplication, groups, undo and redo"
+    Write-Host "PASS $language 18 views, empty library, local import, search, favorites, details, widget creation, duplication, groups, undo and redo"
 }
 $launcher=Start-Process $shortcut.TargetPath -PassThru
 if (!$launcher.WaitForExit(30000)) {throw 'Default shortcut did not open the full editor'}
@@ -159,7 +170,7 @@ if (!(Test-Path "$state\settings.json")) {throw 'Uninstaller removed personal se
 Write-Host 'PASS clean shutdown and uninstall with preserved user data'
 Remove-Item Env:\OUZEN_CHECK_UI
 Remove-Item Env:\OUZEN_CHECK_NOTICE
-@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.1.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
+@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.2.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $q=Get-Quick "$portableApp\$exe"
 Close-UI $q
 Close-Engine
@@ -168,8 +179,8 @@ Write-Host 'PASS extracted portable program started, connected and exited'
 # Exercise the real upgrade path only against the previously verified Ouzen release.
 if ($PreviousInstaller) {
     $installation=$defaultInstall
-    $oldHash='7da0956b3836c24a72915315081dc7a8ddbd478ebc087ad8fd5f025cc0688d3e'
-    if ((Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne $oldHash) {throw 'Unexpected 1.1.0 installer hash'}
+    $oldHash='0d8d2eded62e4e04b17d4da7dd3ac862207fdaee45163275408d55f0e04fb944'
+    if ((Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne $oldHash) {throw 'Unexpected 1.2.0 installer hash'}
     $old=Start-Process $PreviousInstaller -ArgumentList '/S' -PassThru
     if (!$old.WaitForExit(120000) -or $old.ExitCode -ne 0) {throw 'Old installer did not finish'}
     $previous=Get-Quick "$installation\$exe"
@@ -190,7 +201,7 @@ if ($PreviousInstaller) {
     if ($retained.lang -ne 'ar' -or $retained.limit -ne 15) {throw 'Upgraded app lost preferences'}
     Close-UI $after
     Close-Engine
-    Write-Host 'PASS in-place update from 1.1.0 and desktop link, Arabic and low power preference retained'
+    Write-Host 'PASS in-place update from 1.2.0 and desktop link, Arabic and low power preference retained'
 }
 $check=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--release-check' -PassThru
 if (!$check.WaitForExit(22000)) {throw 'Online check timeout'}
@@ -215,6 +226,37 @@ try {
     Wait-For { (Get-Content $settingsFile -Raw|ConvertFrom-Json).widgets[0].count -eq 140 } 'Widget click was not saved'
     Close-Engine
     Write-Host 'PASS native card click increased the manual step counter and persisted'
+    $data.widgets=@(@{id='water-1';type='water';title=$false;night=$false;face='live';width=208;height=208;enabled=$true;amount=500;goal=2000})
+    $data|ConvertTo-Json -Depth 7|Set-Content $settingsFile -Encoding utf8NoBOM
+    $app=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--background' -PassThru
+    Wait-For { [OuzenWindow]::IsWindowVisible([OuzenWindow]::FindWindow('OuzenPanel','Ouzen Panel')) } 'Missing live hydration widget'
+    $hw=[OuzenWindow]::FindWindow('OuzenPanel','Ouzen Panel')
+    foreach ($x in 157,47){
+        $pos=168*65536+$x
+        [void][OuzenWindow]::PostMessage($hw,513,1,$pos)
+        [void][OuzenWindow]::PostMessage($hw,514,0,$pos)
+        $expected=if($x -gt 104){750}else{500}
+        Wait-For { (Get-Content $settingsFile -Raw|ConvertFrom-Json).widgets[0].amount -eq $expected } 'Manual tracker click failed'
+    }
+    Close-Engine
+    Write-Host 'PASS live card, both click zones and persistence'
+    $i=0
+    $data.widgets=@(foreach ($id in 'flip','waves','rings','dial','solar','stream','trace','focus','orbit','water','cells','player'){
+        $wide=$id -in @('trace','flip','stream','solar','player')
+        $w=if($wide){320}else{208}
+        $h=if($wide){136}else{208}
+        @{id="live-$i";type=$id;face='live';title=$false;enabled=$true;night=($i%2 -eq 1);width=$w;height=$h;x=(($i%4)*330);y=([int][Math]::Floor($i/4)*218)}
+        $i++
+    })
+    $data|ConvertTo-Json -Depth 7|Set-Content $settingsFile -Encoding utf8NoBOM
+    $app=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--background' -PassThru
+    Wait-For { [OuzenWindow]::VisiblePanels() -eq 12 } 'Could not start all 12 widgets'
+    Start-Sleep -Seconds 3
+    Write-Host 'Measuring twelve concurrent live widgets'
+    & "$PSScriptRoot\Measure.ps1" -Seconds 10 -Scenario twelve -Output "$env:RUNNER_TEMP\twelve.csv" | Format-Table
+    if ($app.HasExited -or [OuzenWindow]::VisiblePanels() -ne 12){throw 'Concurrent live cards failed'}
+    Close-Engine
+    Write-Host 'PASS 12 visible native live cards together'
     $data.widgets=@()
     $tray=[OuzenWindow]::FindWindow('Shell_TrayWnd','')
     if($tray -and [OuzenWindow]::IsWindowVisible($tray)){

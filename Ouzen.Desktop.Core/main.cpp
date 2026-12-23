@@ -19,12 +19,12 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.2.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.3.0");
     Shell_NotifyIconW(NIM_ADD, &tray);
 }
 inline bool measuring() {
     return want("cpu") || want("ram") || want("battery") || want("gpu") || want("network") || want("disk") ||
-           want("storage");
+           want("storage") || want("rings") || want("dial") || want("trace") || want("stream");
 }
 inline void updateTimers() {
     bool live = !walls::movies.empty();
@@ -45,7 +45,8 @@ inline void updateTimers() {
             SetTimer(host, 1, period, nullptr);
         heartbeat = period;
     }
-    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("disk")))
+    panels::pace();
+    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("rings") && !want("disk")))
         metrics.close();
 }
 inline void refresh(bool force) {
@@ -122,6 +123,7 @@ J response(const J &msg) {
         shell::shortcut(msg);
         return J{{"ok", true}};
     }
+    if (cmd == "livePreview")return panels::thumbnail(msg);
     if (cmd == "status")
         return J{{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
     if (cmd == "idle") {
@@ -345,6 +347,7 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             refresh();
             return 0;
         case WM_TIMER:
+            if(wp==86)panels::animate();
             if(wp==71){KillTimer(host,71);updates::start(false);}
             if(wp==72)updates::finish(tray);
             if (wp == 1)

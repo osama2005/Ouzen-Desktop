@@ -1,9 +1,17 @@
 #pragma once
 #include "../Ouzen.Desktop.Core/Common.hpp"
 #include <netioapi.h>
+#include <deque>
 #include <shellscalingapi.h>
 namespace ouzen {
 inline uint64_t lastUI = 0;
+inline std::map<string,std::deque<float>> traces;
+inline void remember(const string& name){
+    if(!stats.contains(name)||!stats[name].is_number())return;
+    auto& series=traces[name];
+    if(series.size()>=42)series.pop_front();
+    series.push_back(stats[name].get<float>());
+}
 inline bool want(const string &type) {
     if (policy.hideWidgets || policy.base == "minimal")
         return false;
@@ -150,7 +158,7 @@ struct Metrics {
         if (GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof(pm)))
             stats["engineMB"] = pm.WorkingSetSize / 1048576;
         stats["uptime"] = now / 1000;
-        if (detail || want("network")) {
+        if (detail || want("network") || want("stream")) {
             MIB_IF_TABLE2 *table = nullptr;
             if (!GetIfTable2(&table)) {
                 uint64_t rx = 0, tx = 0;
@@ -182,7 +190,7 @@ struct Metrics {
                 networkTime = now;
             }
         }
-        if (detail || want("gpu") || want("disk")) {
+        if (detail || want("rings") || want("gpu") || want("disk")) {
             if (!query && PdhOpenQueryW(nullptr, 0, &query) == ERROR_SUCCESS) {
                 PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &gpu);
                 PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", 0, &read);
@@ -225,6 +233,9 @@ struct Metrics {
             }
         } else
             close();
+        if(now-last>15000)traces.clear();
+        if(detail||want("trace")){remember("cpu");remember("ram");}
+        if(detail||want("stream")){remember("up");remember("down");}
         last = now;
         sampledDetails = detail;
     }

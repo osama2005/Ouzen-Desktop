@@ -62,6 +62,14 @@ internal sealed partial class MainWindow
                 "forecast"=>(385,163),"weather"=>(246,160),_=>(v.I("width"),Math.Max(v.I("height"),146))};
             v["width"]=cw;v["height"]=ch;
             if(type is "dayprogress" or "yearprogress" or "calendar" or "week" or "planner" or "date")v["refresh"]=45;
+            if(LiveDesign(type)){
+                v["face"]="live";v["title"]=false;
+                bool wide=type is "trace" or "flip" or "solar" or "stream" or "player";
+                v["width"]=wide?320:208;v["height"]=wide?136:208;
+                if(type=="water"){v["amount"]=0;v["goal"]=2000;}
+                if(type=="focus")v["minutes"]=25;
+                if(type=="cells")v["refresh"]=5;
+            }
             if(type=="steps"){v["count"]=0;v["goal"]=10000;}
             if(type=="meeting"){
                 var what=await Prompt(L("Appointment title","عنوان الموعد"));
@@ -206,7 +214,13 @@ internal sealed partial class MainWindow
             Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن"]:["Light","Dark"],dark?1:0,k=>{
                 o["night"]=k==1;o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
             });
-            Choice(p,L("Design","التصميم"),o,"face",["studio","dots"],Ar?["ناعم","منقّط"]:["Studio","Dots"],"studio");
+            if(LiveDesign(type)){
+                p.Children.Add(Hint(Gesture(type)));
+                if(type=="water"){
+                    Num(p,L("Water in ml","كمية الماء بالملليلتر"),o,"amount",0,0,20000);
+                    Num(p,L("Goal in ml","الهدف بالملليلتر"),o,"goal",2000,250,20000);
+                }
+            }else Choice(p,L("Design","التصميم"),o,"face",["studio","dots"],Ar?["ناعم","منقّط"]:["Studio","Dots"],"studio");
             if(type=="steps"){
                 Num(p,L("Steps entered manually","الخطوات المدخلة يدويًا"),o,"count",0,0,999999);
                 Num(p,L("Goal","الهدف"),o,"goal",10000,1,999999);
@@ -239,7 +253,7 @@ internal sealed partial class MainWindow
         {
             if (type is "notes" or "todo" or "text" or "agenda" or "meeting")
                 SetText(p, L("Content", "المحتوى"), o, "text", "", true);
-            if (type == "pomodoro")
+            if (type is "pomodoro" or "focus")
                 Num(p, L("Minutes", "الدقائق"), o, "minutes", 25, 1, 180);
             if (type is "countdown" or "meeting")
             {
@@ -264,9 +278,9 @@ internal sealed partial class MainWindow
                 Bool(p, L("Show seconds", "عرض الثواني"), o, "seconds", true);
             if (type is "pomodoro" or "stopwatch")
                 p.Children.Add(Hint(L("Click the timer to start or pause. Right-click to reset.", "انقر للتشغيل أو الإيقاف، وانقر بالزر الأيمن للتصفير.")));
-            if (widget)
+            if (widget && !LiveDesign(type))
                 Bool(p, L("Show title", "عرض العنوان"), o, "title", true);
-            else
+            else if(!widget)
                 Bool(p, L("Collapse", "طي المحتويات"), o, "collapsed");
             Bool(p, L("Lock position", "تثبيت الموقع"), o, "locked");
             Bool(p, L("Click through", "تمرير النقرات"), o, "through");
@@ -306,15 +320,15 @@ internal sealed partial class MainWindow
                 Run(() => Mutate(arr => arr[i] = o.Copy()));
         });
         if(!widget) SetText(p, L("Text color", "لون النص"), o, "fg", "#F4F5F7");
-        SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
-        if (widget)
+        if(!LiveDesign(type))SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
+        if (widget && !LiveDesign(type))
         {
             SetText(p, L("Font", "الخط"), o, "font", "Harmattan");
             Num(p, L("Font size", "حجم الخط"), o, "size", 20, 9, 136);
         }
-        if (!dock)
+        if (!dock && !LiveDesign(type))
             Num(p, L("Padding", "الهوامش الداخلية"), o, "pad", 12, 0, 50);
-        if (widget || dock)
+        if ((widget || dock) && !LiveDesign(type))
             Num(p, L("Refresh · seconds", "التحديث بالثواني"), o, "refresh", dock ? 4 : 1, 1, 3600);
         Bool(p, L("Border", "الحدود"), o, "border");
         Bool(p, L("Shadow", "الظل"), o, "shadow");

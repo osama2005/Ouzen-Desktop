@@ -48,7 +48,11 @@ internal sealed partial class MainWindow
     }
     FrameworkElement FilterBar(string[] names,int active,Action<int> choose)
     {
-        return Strip(names.Select((name,i)=>Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i)).ToArray());
+        return Strip(names.Select((name,i)=>{
+            var button=Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,name);
+            return button;
+        }).ToArray());
     }
     Slider RangeControl(StackPanel panel, string title, Obj data, string key, int value, int min, int max, string suffix, Action<int>? update=null)
     {

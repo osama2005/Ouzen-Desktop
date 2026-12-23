@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
             if(manual && (reply.B("failed") || reply.B("checking")))throw new IOException();
             if(!manual && !S.B("githubUpdates",true))return;
             if(manual)Warn("");
-            if(reply.B("available") && Version.TryParse(reply.S("latest"),out var release) && release>new Version(1,2,0))
+            if(reply.B("available") && Version.TryParse(reply.S("latest"),out var release) && release>new Version(1,3,0))
             {
                 if(!manual && shownRelease==release.ToString())return;
                 shownRelease=release.ToString();
