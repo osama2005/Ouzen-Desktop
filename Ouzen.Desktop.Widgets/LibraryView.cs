@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
         var categories=Ar?new[]{"الكل","الوقت والتاريخ","النظام","الوسائط","الإنتاجية","الأدوات","التخصيص"}:
             new[]{"All","Time","System","Media","Productivity","Tools","Personal"};
         int.TryParse(tab,out int which);
-        var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();});
+        var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();},prominent:true);
         var actions=Row(4);
         if(undo.Count>0)actions.Children.Add(IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo))));
         if(redo.Count>0)actions.Children.Add(IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo))));
@@ -152,7 +152,7 @@ internal sealed partial class MainWindow
         else heading.Children.Add(filters);
         bool dark=cardDark??!light;
         var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
-        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة"]:["Studio","Dots","Live"],liveMode?2:dotFace?1:0,i=>{liveMode=i==2;dotFace=i==1;tab="";JumpTop();});
+        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة"]:["Studio","Dots","Live"],liveMode?2:dotFace?1:0,i=>{liveMode=i==2;dotFace=i==1;tab="";JumpTop();},prominent:true);
         heading.Children.Add(Pair(modes,faces));
         int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
         var tiles=new List<UIElement>();

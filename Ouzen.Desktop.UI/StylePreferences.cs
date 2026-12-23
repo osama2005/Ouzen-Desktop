@@ -1,0 +1,157 @@
+using Microsoft.Win32;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Automation;
+namespace Ouzen;
+
+internal sealed partial class MainWindow
+{
+    readonly record struct WorkspacePalette(string Background,string Rail,string Surface,string Elevated,string Border,string Text,string Muted,string Accent);
+    WorkspacePalette Palette => (S.S("workspacePalette","garnet"), light) switch
+    {
+        ("theme",_) => PaletteFromTheme(),
+        ("garnet",true) => new("#F8ECEE","#35151D","#FFF9FA","#F3DFE5","#DEC1CC","#35222C","#624552","#A33359"),
+        ("garnet",false) => new("#32141D","#211116","#4A232D","#5C2E3C","#774655","#FFF1F5","#E0B7C3","#FFAD9D"),
+        ("cocoa",true) => new("#F5EEE6","#271B14","#FFF9F1","#EFE0D0","#D8C2AA","#38271D","#614A39","#914B24"),
+        ("cocoa",false) => new("#231711","#19100D","#37271E","#493326","#674D3D","#FFF3E7","#D7BDAB","#EDAB79"),
+        ("lagoon",true) => new("#EAF4F3","#F6FCFB","#FCFFFE","#E4F0EF","#B8D3D0","#123031","#405E60","#06666A"),
+        ("lagoon",false) => new("#0B181A","#102326","#182D31","#203A3D","#345358","#EDF9F8","#AAC7C8","#68DDD0"),
+        ("clay",true) => new("#F7EEE7","#FFFAF6","#FFFDFB","#F3E6DD","#DAC5B6","#352820","#665146","#9A442A"),
+        ("clay",false) => new("#1D1512","#2B201B","#352822","#423228","#5F4738","#FFF2E8","#D2B9A9","#FFAA81"),
+        ("ink",true) => new("#EEF0F3","#F9FAFC","#FFFFFF","#E8EBF1","#CCD2DE","#192131","#4A556A","#355989"),
+        ("ink",false) => new("#101318","#171C24","#1F2630","#28323E","#435063","#F1F5FC","#B7C2D2","#9EC0F6"),
+        (_,true) => new("#EEF0FA","#F8F8FF","#FFFFFF","#EBEDFA","#CDCFE7","#202440","#535A79","#49419C"),
+        _ => new("#111321","#191D33","#232740","#303654","#484E70","#F5F4FF","#B7BED9","#BAB2FF")
+    };
+
+    static string Tint(string from,string to,double amount)
+    {
+        var x=Colour(from);var y=Colour(to);
+        int C(int a,int b)=>(int)Math.Round(a+(b-a)*amount);
+        return $"#{C(x.R,y.R):X2}{C(x.G,y.G):X2}{C(x.B,y.B):X2}";
+    }
+    static double Contrast(string a,string b)
+    {
+        static double L(string hex)
+        {
+            var c=Colour(hex);
+            static double F(byte b) { double x=b/255d;return x<=.04045?x/12.92:Math.Pow((x+.055)/1.055,2.4); }
+            return .2126*F(c.R)+.7152*F(c.G)+.0722*F(c.B);
+        }
+        double x=L(a), y=L(b);
+        return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);
+    }
+    WorkspacePalette PaletteFromTheme()
+    {
+        string raw = S.S("workspaceThemeBackground");
+        if(!ValidColor(raw))raw = light?"#ECEFF4":"#211823";
+        var baseColor=Tint(raw,light?"#FFFFFF":"#08080D",light ? .72 : .74);
+        var surface=Tint(baseColor,"#FFFFFF",light ? .40 : .07);
+        var elevated=Tint(baseColor,light?raw:"#FFFFFF",light ? .18 : .12);
+        var rail=Tint(raw,"#08080C",.74);
+        var text=S.S("workspaceThemeForeground");
+        if(!ValidColor(text)||new[]{baseColor,surface,elevated}.Any(bg=>Contrast(text,bg)<4.5))
+            text=light?"#211722":"#FFF4FA";
+        var muted=Tint(text,baseColor,.21);
+        if(new[]{baseColor,surface,elevated}.Any(bg=>Contrast(muted,bg)<4.5))muted=text;
+        return new(baseColor,rail,surface,elevated,Tint(baseColor,text,.28),text,muted,accent);
+    }
+    static readonly string[] PaletteIds = ["garnet","cocoa","indigo","lagoon","clay","ink","theme"];
+    static readonly string[] ArabicFontIds = ["harmattan","segoe","naskh","ruqah","thuluth"];
+    static readonly Lazy<HashSet<string>> FontRegistryNames=new(() =>
+    {
+        var result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var store in new[]{Registry.CurrentUser,Registry.LocalMachine})
+        {
+            try
+            {
+                using var key=store.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
+                if(key==null)continue;
+                foreach(var entry in key.GetValueNames())
+                {
+                    var family=entry.Split(" (",2,StringSplitOptions.None)[0].Trim();
+                    result.Add(family);
+                }
+            }
+            catch { /* Read-only discovery is optional; use the bundled fallback. */ }
+        }
+        return result;
+    });
+    static string? InstalledArabicFamily(string id)
+    {
+        if(id=="harmattan")return "Harmattan";
+        if(id=="segoe")return "Segoe UI";
+        (string family,string[] variants)[] choices=id switch
+        {
+            "naskh" => [("Noto Naskh Arabic",["Noto Naskh Arabic","Noto Naskh Arabic Regular"])],
+            "ruqah" => [("Aref Ruqaa",["Aref Ruqaa","Aref Ruqaa Regular"]),("Ruqaa",["Ruqaa","Ruqaa Regular"])],
+            "thuluth" => [("Diwan Thuluth",["Diwan Thuluth","Diwan Thuluth Regular"]),("Thuluth",["Thuluth","Thuluth Regular"])],
+            _ => []
+        };
+        foreach(var (family,variants) in choices)
+            if(variants.Any(FontRegistryNames.Value.Contains))return family;
+        return null;
+    }
+    const string BundledArabicRegular="ms-appx:///Assets/Fonts/Harmattan-Regular.ttf#Harmattan";
+    const string BundledArabicBold="ms-appx:///Assets/Fonts/Harmattan-Bold.ttf#Harmattan";
+    static readonly FontFamily LatinUiFont=new("Segoe UI");
+    static readonly FontFamily ArabicRegular=new(BundledArabicRegular+", Segoe UI");
+    static readonly FontFamily ArabicBold=new(BundledArabicBold+", Segoe UI");
+    readonly Dictionary<string,FontFamily> selectedFonts=new(StringComparer.Ordinal);
+    FontFamily ReadingFont(bool bold, bool heading=false)
+    {
+        if(!Ar)return LatinUiFont;
+        var id=S.S("arabicTypeface","harmattan");
+        // The two decorative choices are deliberately limited to display headings.
+        if(id is "ruqah" or "thuluth" && !heading)return bold?ArabicBold:ArabicRegular;
+        var family=InstalledArabicFamily(id);
+        if(family is null or "Harmattan")return bold?ArabicBold:ArabicRegular;
+        if(family=="Segoe UI")return LatinUiFont;
+        if(!selectedFonts.TryGetValue(family,out var font))
+            selectedFonts[family]=font=new FontFamily(family+", "+BundledArabicRegular+", Segoe UI");
+        return font;
+    }
+    void WorkspaceStyleOptions(StackPanel panel, Obj draft)
+    {
+        var names=Ar?new[]{"عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
+        var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette","garnet")),i=>draft["workspacePalette"]=PaletteIds[i]);
+        var samples=Row(6);
+        foreach(var color in new[]{"#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
+            samples.Children.Add(new Border{ Width=18,Height=8,CornerRadius=new(4),Background=Brush(color) });
+        panel.Children.Add(samples);
+        AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
+        var fonts=Ar?new[]{"حرمتان (مضمّن)","Segoe UI (النظام)","نسخ نوتو","رقعة (للعناوين)","ثلث (للعناوين)"}
+            :new[]{"Harmattan (bundled)","Segoe UI (system)","Noto Naskh","Ruq’ah (headings)","Thuluth (headings)"};
+        for(int i=2;i<fonts.Length;i++)
+            if(InstalledArabicFamily(ArabicFontIds[i])==null)fonts[i]+=L(" · not installed"," · غير مثبّت");
+        var selected=draft.S("arabicTypeface","harmattan");
+        var preview=Txt("أوزن لسطح المكتب",22,true,fg,true);
+        void Preview(string id)
+        {
+            var family=InstalledArabicFamily(id);
+            preview.FlowDirection=FlowDirection.RightToLeft;
+            preview.FontFamily=family is null or "Harmattan" ? ArabicBold
+                : new FontFamily(family+", "+BundledArabicBold+", Segoe UI");
+        }
+        var combo=Select(panel,L("Arabic typeface","الخط العربي"),fonts,Array.IndexOf(ArabicFontIds,selected));
+        var status=Hint("");
+        combo.SelectionChanged+=(_,_)=>
+        {
+            if(combo.SelectedIndex<0)return;
+            var id=ArabicFontIds[combo.SelectedIndex];
+            if(InstalledArabicFamily(id)==null)
+            {
+                status.Text=L("This font is not installed. The saved typeface is unchanged.","هذا الخط غير مثبّت. لم يتغيّر اختيار الخط المحفوظ.");
+                return;
+            }
+            draft["arabicTypeface"]=id;
+            Preview(id);
+            status.Text=id is "ruqah" or "thuluth"
+                ?L("Applies to Arabic headings; menus and controls stay readable.","ينطبق على العناوين العربية؛ تبقى القوائم والأزرار بخط مقروء.")
+                :"";
+        };
+        Preview(selected);
+        panel.Children.Add(Box(preview,10));
+        panel.Children.Add(status);
+        Bool(panel,L("Interface sounds (off by default)","أصوات الواجهة (مطفأة افتراضيًا)"),draft,"uiSounds");
+    }
+}

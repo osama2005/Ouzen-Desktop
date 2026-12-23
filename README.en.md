@@ -1,6 +1,6 @@
 # Ouzen Desktop
 
-[العربية](README.md) · [Download 1.4.0: installer or portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.4.0)
+[العربية](README.md) · [Download 1.5.0: installer or portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.5.0)
 
 A Windows x64 desktop customization app by أسامة محمد الحاج. The desktop shortcut opens Home in WinUI 3. The left sidebar gives direct access to all sections. Arabic controls use right-to-left text. Select the logo to collapse the sidebar. Choose Ouzen Desktop - Quick from Start for the lightweight native controls. The launcher also falls back to Quick if WinUI cannot start. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
 
@@ -8,9 +8,19 @@ A Windows x64 desktop customization app by أسامة محمد الحاج. The d
 
 On Windows 10 22H2 or Windows 11 x64, use the per-user installer or extract the portable archive in full and open `OuzenDesktop.exe`. Exit the previous installation before updating and select its folder. New installs can use any empty writable folder. The installer is unsigned. Check the published sums after downloading. The desktop application, the full editor and the engine must stay together.
 
-## Live widgets in 1.4.0
+## Appearance and navigation
 
-In **Widgets → Live**, eight new designs join the 12 existing ones, for **20 live designs**. Earlier widgets and their configuration are retained. Choose light or dark and click a card to place it. Previews are static snapshots. On the desktop, leave click-through off to interact.
+Select the Ouzen logo to collapse the sidebar to icons or expand it again. Narrow windows collapse it by default. If you explicitly expand the sidebar while the window is narrow, Ouzen remembers that choice on reopening. Explicitly collapsing it clears the narrow expansion override. You can also use **Compact sidebar** in **Settings → Appearance**. The animation follows Windows motion preferences and can be reduced under **Settings → Appearance**. Interface sounds are off by default.
+
+Under **Settings → Appearance → Interface palette**, choose Garnet, Cocoa, Indigo, Lagoon, Clay or Ink and save. Or apply a theme from **Themes** with **Interface** enabled. Applying a theme does not recolor existing widgets unless you explicitly enable that option; review the separate dock and groups options before applying. Harmattan is bundled. Only installed supported Arabic fonts are selectable; Ruq’ah and Thuluth apply to Arabic headings. Missing fonts fall back safely. The English UI uses Segoe UI.
+
+## Widget arrangement and styling
+
+Choose **Widgets → Edit widgets** and select a card. **Arrange in desktop grid** is per-card and opt-in. Set **Grid spacing** from 0 to 64 px at 100% scaling and apply. Dragging a card manually opts it out of the grid; existing manual positions are not moved. If a card does not fit, reduce its size or spacing, or select another display. Colors can be light, dark or follow Windows for each widget. The pill/island shape and translucency options are appearance settings, not desktop background blur. The 20 live widget designs remain available.
+
+## Live widgets
+
+In **Widgets → Live**, the eight designs introduced in 1.4.0 join 12 earlier ones, for **20 live designs**. Earlier widgets and their configuration are retained. Choose light or dark and click a card to place it. Previews are static snapshots. On the desktop, leave click-through off to interact.
 
 | New design | How to use it |
 | --- | --- |
@@ -25,17 +35,17 @@ In **Widgets → Live**, eight new designs join the 12 existing ones, for **20 l
 
 A dash or status message indicates unavailable data, such as an unavailable battery or audio output. Media controls require a player that responds to Windows media keys. Audio meters use the default playback output, not the microphone, and do not record audio. Activity is throttled by visibility and power conditions; live widget motion stops in gaming mode.
 
-![New live widget designs in the light English gallery](docs/screens/v1.4.0/Live-References-Light-EN.png)
-
-![New live widget designs in the dark English gallery](docs/screens/v1.4.0/Live-References-Dark-EN.png)
-
 ## Desktop controls
 
 In Widgets, select a card to add it. Drag a widget in the editor or resize it from the lower-right corner. Position changes save on release. Use Apply changes to save property edits. Review the sample dock before enabling it, or create a dock and pin your own shortcuts. Desktop Organization creates virtual groups and leaves the source files in place.
 
 The widget gallery supports Studio and Dots designs in both light and dark. Right-click a desktop card to change its colors. Scroll through the calendar, click agenda entries to mark them done and toggle day/year progress with a click. Steps use a manually entered total. Forecasts are snapshots from Open-Meteo.
 
-The optional desktop dock can hide the primary Explorer taskbar temporarily. Click the clock to restore it. A separate recovery process watches for unexpected engine termination. The Windows notification area is unavailable while hidden. Replacement uses a solid fixed bar at the bottom of the primary display; floating-only style and position controls do not apply. The Start button opens the real Windows Start menu, and the clock restores the Windows taskbar. Secondary taskbars remain in place. Start with Windows and starting minimized are separate options under Settings → General.
+## Ouzen Start and taskbar replacement
+
+The optional Dock replacement covers only a compatible visible bottom taskbar on the primary display. Click its **Start** button to search apps by the start of their name. The Windows key still opens native Windows Start. Click **Restore** on the Ouzen bar to return to the original taskbar.
+
+Compatible Windows pins are read-only and loaded from available shortcut files. Some Store, system and policy pins may be unavailable; the original Explorer pins and order are not changed. The running-app list has its own toggle. Secondary taskbars are left alone, and the Windows tray and notifications are not reproduced.
 
 ## Wallpapers
 
@@ -43,9 +53,9 @@ Select a card to see its settings. Press it again for a separate details view. C
 
 ## Updates and motion
 
-**Upgrading from 1.3.0:** exit via **Exit and restore** in the tray and run the x64 installer from [the 1.4.0 release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.4.0) manually once. Use the same Windows account and installation folder. The installer keeps the user data directory.
+**From 1.4.0 onward:** in the installed full UI, use **Settings → Updates → Check now** and choose **Download update** when a newer stable version appears. After the size and GitHub SHA‑256 check, choose **Open installer**. This restores temporary Windows changes and opens the normal installer. No download or install starts automatically. The checksum is not a publisher signature.
 
-**After installing 1.4.0:** in the full UI, choose **Settings → Updates → Check now**. When a newer stable release is shown, choose **Download update**. The app checks the installer’s size and GitHub’s SHA-256. Then confirm **Open installer** to close Ouzen, restore its temporary Windows changes and open the normal installer. Neither download nor installation starts automatically. The checksum is not a publisher signature, and Windows may still show an unsigned-publisher warning.
+**From 1.3.0 or earlier, or if the in-app update is unavailable:** exit via **Exit and restore** in the tray and run the x64 installer from [the 1.5.0 release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.5.0) with the same Windows account and existing installation folder. The installer keeps the user data directory.
 
 Portable and unregistered copies are updated manually: close the previous instance, extract the full portable ZIP into a separate folder and open `OuzenDesktop.exe`. Keep the application files together and do not run both versions at the same time. The daily stable-release check can be disabled under Settings → Updates; local manifest verification is separate.
 
@@ -55,7 +65,23 @@ The short page transition follows Windows animation preferences. Use Settings �
 
 ## Release verification
 
-**Verification for 1.4.0:** CI on Windows Server 2025 covered a custom installation path, a match across 545 portable payload files, and an upgrade from 1.3.0 preserving settings and the shortcut. Primary taskbar replacement and restoration after normal exit and an engine crash passed. The updater passed 27 fixtures with simulated GitHub responses; a live newer-release installer was not downloaded and launched. These gallery captures show native previews from the tested build, not verification of every new gesture or a Start-button click. Physical Windows 10 and 11 devices were not tested.
+The exact 1.5.0 package was tested on Windows Server 2025. A fresh installation to a custom path and an in-place 1.4.0 upgrade both succeeded; the shortcut target and the migration profile’s Arabic language and 15 fps preference were retained. All 545 application files matched the portable package in both tests, and the native engine and WinUI opened afterward. The portable app also passed real widget-category navigation and retained both explicit sidebar choices on reopening at 984 DIPs. These are hosted-runner checks, not physical Windows 10 or Windows 11 testing.
+
+A separate Windows Server 2025 run of the same package created the replacement Dock, hid the original primary taskbar only after the Dock was visible, and opened the native Ouzen Start popup through real mouse input. The popup listed installed apps. Its **Restore Windows taskbar** button restored the same Explorer taskbar and original work area and cleared the replacement flag. The compatible-pins setting was visible, but the test did not cover every pin or launch every listed app. The Windows key remains assigned to native Windows Start.
+
+![Ouzen Start lists apps installed in the test environment](docs/screens/v1.5.0/native-start-EN.png)
+
+### Actual application screenshots and Arabic walkthroughs
+
+These are real English-language stills from the tested 1.5.0 app. The three silent videos use those screenshots with Arabic explanatory captions; they are not live recordings.
+
+![Home with collapsed sidebar](docs/screens/v1.5.0/home-EN.png)
+
+![Appearance settings and interface palette](docs/screens/v1.5.0/settings-appearance-EN.png)
+
+![Widget gallery and visible categories](docs/screens/v1.5.0/widgets-EN.png)
+
+[Sidebar](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.5.0/OuzenDesktop-1.5.0-Screenshot-Guide-Sidebar-AR.mp4) · [Appearance](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.5.0/OuzenDesktop-1.5.0-Screenshot-Guide-Appearance-AR.mp4) · [Widget gallery](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.5.0/OuzenDesktop-1.5.0-Screenshot-Guide-Widgets-Gallery-AR.mp4)
 
 ## Build on Windows
 

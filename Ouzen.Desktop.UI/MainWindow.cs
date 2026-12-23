@@ -35,7 +35,11 @@ internal sealed partial class MainWindow : Window
     FlowDirection Reading => Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
     bool widgetEditor;
     bool ready, busy, rendering, closed, refreshing, light, collapsed, modal, willExit;
-    bool minimized, requestedMetrics, expandNarrow;
+    bool minimized, requestedMetrics;
+    const double AutoSidebarWidth = 1040;
+    static bool SidebarCollapsed(double width, bool compact, bool allowNarrowExpansion)
+        => compact || (width < AutoSidebarWidth && !allowNarrowExpansion);
+    bool SidebarCollapsed(double width) => SidebarCollapsed(width,S.B("compact"),S.B("expandSidebarOnNarrow"));
     readonly Stack<string> backStack = new();
     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     int bucket = -1;
@@ -147,7 +151,7 @@ internal sealed partial class MainWindow : Window
         root.SizeChanged += (_, e) =>
         {
             var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
-            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != (S.B("compact") || (e.NewSize.Width < 1040 && !expandNarrow))))
+            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != SidebarCollapsed(e.NewSize.Width)))
             {
                 bucket = newBucket;
                 layoutDelay.Stop();
@@ -243,7 +247,7 @@ internal sealed partial class MainWindow : Window
         var started=Stopwatch.GetTimestamp();
         var previous=vm.Page;
         vm.NavigateCommand.Execute(page);
-        if(previous!=vm.Page)Transition(started);
+        if(previous!=vm.Page) { Transition(started); PlayWorkspaceSound(); }
     }
     async void ReleaseMetrics()
     {
@@ -323,17 +327,13 @@ internal sealed partial class MainWindow : Window
             foreach (var p in new[] { heading, items, details, quick })
                 p.Children.Clear();
 
-            if (root.ActualWidth >= 1040) expandNarrow=false;
-            collapsed = S.B("compact") || (root.ActualWidth < 1040 && !expandNarrow);
+            collapsed = SidebarCollapsed(root.ActualWidth);
             light = S.S("appearance","light") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
             if(accent=="#287EFF")accent="#2155E8";
-            surface = light ? "#FFFDFC" : "#202128";
-            border = light ? "#DBD7D1" : "#41434E";
-            muted = light ? "#555451" : "#BAC0CF";
-            fg = light ? "#222128" : "#F5F4FA";
-            elevated = light ? "#F3F0EC" : "#2A2C35";
+            var palette=Palette;
+            (surface,border,muted,fg,elevated)=(palette.Surface,palette.Border,palette.Muted,palette.Text,palette.Elevated);
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
             root.FlowDirection = FlowDirection.LeftToRight;
             // Mirror the scrolling viewport and its content together. Mirroring just
@@ -341,11 +341,18 @@ internal sealed partial class MainWindow : Window
             scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
             ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
             heading.FlowDirection = FlowDirection.LeftToRight;
-            rail.BorderBrush=Brush(border);
+            rail.BorderBrush=Brush("#FFFFFF",31);
+            var workspace=Find<Grid>("WorkspacePanel");
+            workspace.Background=WorkspaceVeil(palette.Background,palette.Surface);
+            workspace.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = Brush(light ? "#EDEAE5" : "#14151A");
-            rail.Background = Brush(light ? "#F9F7F4" : "#1C1D23");
+            root.Background = Brush(palette.Background);
+            rail.Background = WorkspaceVeil(palette.Rail, "#121014");
+            search.FontFamily=InterfaceFont;
+            if(shell.Resources["ToggleSwitchFillOn"] is SolidColorBrush onFill)onFill.Color=Colour(WorkspaceAccent);
+            if(shell.Resources["ToggleSwitchStrokeOn"] is SolidColorBrush onStroke)onStroke.Color=Colour(WorkspaceAccent);
+            if(shell.Resources["ToggleSwitchKnobFillOn"] is SolidColorBrush onKnob)onKnob.Color=Colour(OnFill(WorkspaceAccent));
             try
             {
                 if (AppWindowTitleBar.IsCustomizationSupported())

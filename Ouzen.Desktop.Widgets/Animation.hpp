@@ -12,6 +12,16 @@ inline void pace() {
                 moving |= p->easeUntil > now;
             }
     }
+    const bool animateGrid = !reduced() && !policy.low && !ctx.battery && !ctx.locked && !ctx.game &&
+                             !ctx.full && !policy.hideWidgets && policy.base != "minimal" && num(stats,"cpu",0) < 85;
+    for (auto& p : all)
+        if (p->gridFadeAt) {
+            if (!animateGrid || now - p->gridFadeAt >= 180) {
+                p->gridFadeAt = 0;
+                if (p->canvas && p->window && !p->hidden) p->canvas->presentCached(p->window,p->widgetOpacity());
+            } else
+                moving = true;
+        }
     if (!audio && output.checkAt)
         output.reset();
     int next = animationPeriod(policy, reduced(), ctx.battery, ctx.full || ctx.game || ctx.locked,
@@ -32,7 +42,8 @@ inline void animate() {
         return;
     bool sampled = false, changed = false;
     auto now = ticks();
-    for (auto &p : all)
+    for (auto &p : all) {
+        if (p->gridFadeAt && p->canvas && visibleLive(*p)) p->canvas->presentCached(p->window,p->widgetOpacity());
         if (liveFace(p->type) && visibleLive(*p)) {
             bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
             if (audio && !sampled) {
@@ -49,6 +60,7 @@ inline void animate() {
                 }
             }
         }
+    }
     pace();
 }
 // Render previews through the same Direct2D code. Only fixed designs and bounded sizes are accepted.

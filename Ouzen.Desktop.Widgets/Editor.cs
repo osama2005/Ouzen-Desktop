@@ -210,10 +210,19 @@ internal sealed partial class MainWindow
         string type = o.S("type");
         ButtonFull(p, L("Apply changes", "تطبيق التغييرات"), () => Mutate(arr => arr[i] = o.Copy()), true, "\uE73E");
         if(widget){
-            var dark=o.B("night",true);
-            Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن"]:["Light","Dark"],dark?1:0,k=>{
-                o["night"]=k==1;o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
+            var themes = new[] {"light", "dark", "system"};
+            var currentTheme = o.S("widgetTheme", o.B("night",true) ? "dark" : "light");
+            Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن","حسب ويندوز"]:["Light","Dark","Follow Windows"],
+                Math.Max(0,Array.IndexOf(themes,currentTheme)),k=>{
+                o["widgetTheme"]=themes[k];
+                if(k!=2)o["night"]=k==1;
+                o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
             });
+            Bool(p,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o,"autoGrid");
+            Num(p,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
+            Bool(p,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
+            Bool(p,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
+            p.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
             if(LiveDesign(type)){
                 p.Children.Add(Hint(Gesture(type)));
                 if(type=="water"){

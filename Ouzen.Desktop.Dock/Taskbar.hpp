@@ -1,5 +1,6 @@
 #pragma once
 #include "../Ouzen.Desktop.Core/Common.hpp"
+#include "ReplacementOptions.hpp"
 
 namespace ouzen::taskbar {
 // Use the existing Explorer work-area reservation. No shell settings are written.
@@ -11,13 +12,18 @@ inline bool owns(HWND h){
     GetWindowThreadProcessId(GetShellWindow(),&b);
     return a && a==b && h==FindWindowW(L"Shell_TrayWnd",nullptr);
 }
-inline void reveal(HWND h){
-    if(owns(h))ShowWindowAsync(h,SW_SHOWNOACTIVATE);
+inline void reveal(HWND h,bool raised=false){
+    if(!owns(h))return;
+    ShowWindowAsync(h,SW_SHOWNOACTIVATE);
+    // The engine may be frozen with its topmost dock still mapped. Queue a raise
+    // on responsive Explorer itself; never wait on or terminate the frozen engine.
+    if(raised)SetWindowPos(h,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|
+                                            SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
 }
 // A second, sleeping process can restore the original bar even after a core crash.
 inline int watch(const wchar_t* args){
-    DWORD pid=0;unsigned long long hwnd=0,n=0;
-    if(swscanf(args,L"--watch-bar %lu %llu %llu",&pid,&hwnd,&n)!=3)return 2;
+    DWORD pid=0;unsigned long long hwnd=0,hostId=0,n=0;
+    if(swscanf(args,L"--watch-bar %lu %llu %llu %llu",&pid,&hwnd,&hostId,&n)!=4)return 2;
     auto bar=(HWND)(uintptr_t)hwnd;
     auto key=L"Local\\Ouzen.Taskbar."+to_wstring(pid)+L"."+to_wstring(n);
     HANDLE done=OpenEventW(SYNCHRONIZE,FALSE,key.c_str());
@@ -25,8 +31,22 @@ inline int watch(const wchar_t* args){
     HANDLE engine=OpenProcess(SYNCHRONIZE,FALSE,pid);
     if(!engine||!ready||!done||!owns(bar))return 3;
     HANDLE waitFor[]={done,engine};
+    HWND watched=(HWND)(uintptr_t)hostId;
+    DWORD owner=0;GetWindowThreadProcessId(watched,&owner);
+    if(owner!=pid)return 4;
     SetEvent(ready);
-    if(WaitForMultipleObjects(2,waitFor,FALSE,INFINITE)==WAIT_OBJECT_0+1)reveal(bar);
+    unsigned missed=0;
+    for(;;) {
+        const auto result=WaitForMultipleObjects(2,waitFor,FALSE,1250);
+        if(result==WAIT_OBJECT_0)break;
+        if(result!=WAIT_TIMEOUT) {reveal(bar);break;}
+        DWORD_PTR response=0;
+        owner=0;GetWindowThreadProcessId(watched,&owner);
+        missed=watchdogMiss(missed,owner==pid && SendMessageTimeoutW(watched,WM_NULL,0,0,
+                                  SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,750,&response)!=0);
+        if(missed==3){reveal(bar,true);break;}
+    }
+    CloseHandle(done);CloseHandle(ready);CloseHandle(engine);
     return 0;
 }
 inline void restore(){
@@ -35,17 +55,28 @@ inline void restore(){
     if(stop){SetEvent(stop);CloseHandle(stop);stop=nullptr;}
     if(guard){CloseHandle(guard);guard=nullptr;}
 }
-inline bool begin(){
+inline bool begin(HWND replacement){
     HWND bar=FindWindowW(L"Shell_TrayWnd",nullptr);
-    if(original && original==bar && owns(bar) && guard && WaitForSingleObject(guard,0)==WAIT_TIMEOUT)return true;
+    if(original && original==bar && owns(bar) && !IsWindowVisible(bar) && guard && WaitForSingleObject(guard,0)==WAIT_TIMEOUT)return true;
     restore();
-    if(!owns(bar)||!IsWindowVisible(bar))return false;
+    if(!owns(bar))return false;
+    APPBARDATA abb{sizeof(abb)};
+    RECT target{};
+    MONITORINFO mon{sizeof(mon)};
+    if(!SHAppBarMessage(ABM_GETTASKBARPOS,&abb) || !GetWindowRect(replacement,&target) ||
+       !GetMonitorInfoW(MonitorFromWindow(bar,MONITOR_DEFAULTTONEAREST),&mon))return false;
+    const auto dpi=GetDpiForWindow(replacement);
+    if(!canReplace((mon.dwFlags&MONITORINFOF_PRIMARY)!=0,abb.uEdge==ABE_BOTTOM,
+       (SHAppBarMessage(ABM_GETSTATE,&abb)&ABS_AUTOHIDE)!=0,IsWindowVisible(bar)!=FALSE,
+       mon.rcMonitor.bottom-mon.rcWork.bottom,target.bottom-target.top,target.right-target.left, MulDiv(378,dpi?dpi:96,96)) ||
+       target.left!=mon.rcMonitor.left || target.right!=mon.rcMonitor.right ||
+       target.bottom!=mon.rcMonitor.bottom)return false;
     auto pid=GetCurrentProcessId();auto n=ticks();
     auto key=L"Local\\Ouzen.Taskbar."+to_wstring(pid)+L"."+to_wstring(n);
     stop=CreateEventW(nullptr,TRUE,FALSE,key.c_str());
     HANDLE ready=CreateEventW(nullptr,TRUE,FALSE,(key+L".ready").c_str());
     auto exe=(folder/L"Ouzen.Desktop.Core.exe").wstring();
-    auto cmd=L"\""+exe+L"\" --watch-bar "+to_wstring(pid)+L" "+to_wstring((uintptr_t)bar)+L" "+to_wstring(n);
+    auto cmd=L"\""+exe+L"\" --watch-bar "+to_wstring(pid)+L" "+to_wstring((uintptr_t)bar)+L" "+to_wstring((uintptr_t)host)+L" "+to_wstring(n);
     STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
     if(stop&&ready&&CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,folder.c_str(),&si,&pi)){
         CloseHandle(pi.hThread);guard=pi.hProcess;
@@ -58,14 +89,5 @@ inline bool begin(){
     }
     if(ready)CloseHandle(ready);
     restore();return false;
-}
-inline bool startMenu(){
-    if(GetAsyncKeyState(VK_LWIN)&0x8000)return false;
-    INPUT keys[2]{};
-    for(auto &k:keys){k.type=INPUT_KEYBOARD;k.ki.wVk=VK_LWIN;}
-    keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
-    const auto sent=SendInput(2,keys,sizeof(INPUT));
-    if(sent==1)SendInput(1,&keys[1],sizeof(INPUT));
-    return sent==2;
 }
 }

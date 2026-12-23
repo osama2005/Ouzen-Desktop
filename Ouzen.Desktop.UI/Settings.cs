@@ -51,6 +51,8 @@ internal sealed partial class MainWindow
             }
             p.Children.Add(Strip(pick));
             Line(p);
+            WorkspaceStyleOptions(p,draft);
+            Line(p);
             var colors=Row(13);
             var swatches=new List<Button>();
             foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19"})
@@ -74,7 +76,8 @@ internal sealed partial class MainWindow
             p.Children.Add(Pair(Txt(L("Custom color","لون مخصّص")),custom));
             Line(p);
             RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
-            Bool(p, L("Compact sidebar", "قائمة جانبية مطوية"), draft, "compact");
+            Toggle(p,L("Compact sidebar","قائمة جانبية مطوية"),draft.B("compact"),
+                compact=>SetSidebarPreference(draft,compact));
             Bool(p,L("Reduce page motion","تقليل حركة التنقّل"),draft,"reduceMotion");
             Bool(p, L("Reduce dock motion", "تقليل حركة الشريط"), draft, "reduce");
         }
@@ -153,7 +156,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.4.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+            p.Children.Add(Hint("1.5.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -250,7 +253,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.4.0");
+        var p = Section("Ouzen Desktop   1.5.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

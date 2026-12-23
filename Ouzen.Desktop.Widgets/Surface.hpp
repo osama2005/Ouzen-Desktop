@@ -1,10 +1,13 @@
 #pragma once
 #include "Values.hpp"
 #include "Envelope.hpp"
+#include "Arrangement.hpp"
+#include "WidgetAppearance.hpp"
 #include "../Ouzen.Desktop.Dock/Launch.hpp"
 #include <windowsx.h>
 #include <dwrite_3.h>
 #include "../Ouzen.Desktop.Dock/Taskbar.hpp"
+#include "../Ouzen.Desktop.Dock/StartMenu.hpp"
 #include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
@@ -100,16 +103,19 @@ struct Canvas {
         rt->Clear(D2D1::ColorF(0, 0.f));
         rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     }
-    void present(HWND window, BYTE opacity) {
+    bool present(HWND window, BYTE opacity) {
         if (rt)
             check(rt->EndDraw(), "Render widget");
         else
             GdiFlush();
-        if(!window){GdiFlush();return;}
+        if(!window){GdiFlush();return false;}
+        return presentCached(window,opacity);
+    }
+    bool presentCached(HWND window, BYTE opacity) {
         SIZE size{w, h};
         POINT zero{};
         BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, BYTE(rt ? AC_SRC_ALPHA : 0)};
-        UpdateLayeredWindow(window, nullptr, nullptr, &size, dc, &zero, 0, &blend, ULW_ALPHA);
+        return UpdateLayeredWindow(window, nullptr, nullptr, &size, dc, &zero, 0, &blend, ULW_ALPHA)!=FALSE;
     }
     ID2D1SolidColorBrush *color(int rgb, float alpha = 1.f) {
         brush->SetColor(D2D1::ColorF(UINT32(rgb), alpha));
@@ -196,7 +202,26 @@ struct Canvas {
     }
 };
 inline J applied;
+inline bool readWidgetSystemDark() {
+    DWORD setting = 0, size = sizeof(setting);
+    const auto rc = RegGetValueW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &setting, &size);
+    if (rc == ERROR_SUCCESS) return setting == 0;
+    const COLORREF c = GetSysColor(COLOR_WINDOW);
+    return 299 * GetRValue(c) + 587 * GetGValue(c) + 114 * GetBValue(c) < 128000;
+}
+inline bool widgetSystemDark = readWidgetSystemDark();
 #include "Output.hpp"
+inline bool restoreReplacement() {
+    startPanel::dismiss();
+    taskbar::restore();
+    if(auto docks=state.find("docks");docks!=state.end() && docks->is_array())
+        for(auto &dock:*docks)if(flag(dock,"replaceBar"))dock["replaceBar"]=false;
+    saveState();
+    requestRefresh();
+    return true;
+}
 struct Panel {
     string kind, id, type;
     int index;
@@ -204,7 +229,7 @@ struct Panel {
     bool dock, group, vertical = false, drag = false, moved = false, resize = false, folded = false,
                       hidden = false;
     HWND window = nullptr;
-    bool replaces=false;
+    bool replaces=false,replacementPaintOk=false;
     int lead=0;
     RECT box{};
     POINT origin{};
@@ -213,6 +238,20 @@ struct Panel {
     float scale = 1;
     Links links;
     std::unique_ptr<Canvas> canvas;
+    std::optional<widget_grid::Point> gridPosition;
+    uint64_t gridFadeAt = 0;
+    bool autoArrange() const { return !dock && !group && index >= 0 && flag(item, "autoGrid"); }
+    bool widgetDark(bool fallback) const {
+        if (dock || group) return flag(item,"night",fallback);
+        return widget_appearance::dark(str(item,"widgetTheme"), flag(item,"night",fallback), widgetSystemDark);
+    }
+    BYTE widgetOpacity() const {
+        float alpha = 1.f;
+        if (gridFadeAt && !policy.low && !reduced() && !ctx.full && !ctx.game && !ctx.locked &&
+            policy.base != "minimal" && num(stats, "cpu", 0) < 85)
+            alpha = widget_appearance::arrivalAlpha(unsigned(std::min<uint64_t>(ticks() - gridFadeAt, 180)));
+        return BYTE(255 * num(item, "opacity", 98, 12, 100) / 100 * alpha);
+    }
     wstring previousText;
     Panel(string name, int i, const J &v)
         : kind(name), id(str(v, "id")), type(str(v, "type")), index(i), item(v), dock(name == "docks"),
@@ -275,6 +314,7 @@ struct Panel {
         }
         w = std::min({w, aw, replaces?16384:4096});
         h = std::min({h, ah, 4096});
+        if (autoArrange() && gridPosition) { x = gridPosition->x; y = gridPosition->y; }
         x = std::clamp(x, int(a.left), int(a.right) - w);
         y = std::clamp(y, int(a.top), int(a.bottom) - h);
         page = std::clamp(page, 0, std::max(0, (int)links.size() - slots));
@@ -312,7 +352,7 @@ struct Panel {
             accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
         auto style = str(item, "style", "modern");
         if(card() && item.contains("face")){
-            bool dark=flag(item,"night");
+            bool dark=widgetDark(false);
             bg=rgb(item,"bg",dark?0x0b0b0d:0xffffff);
             fg=rgb(item,"fg",dark?0xffffff:0x111217);
             if(!item.contains("accent"))accent=dark?0x6594ff:0x2557de;
@@ -322,6 +362,7 @@ struct Panel {
         if (style == "classic")
             radius = 2;
         if(type=="analog"||type=="compass")radius=.5f*std::min(w,h);
+        if (!dock && !group && flag(item,"island")) radius=widget_appearance::corner(radius,w,h,true);
         int pad = std::min(w/6,px(num(item, "pad", 12, 0, 50)));
         bool outline = flag(item, "border") || style == "outline" || style == "glass",
              shadow = flag(item, "shadow", false);
@@ -329,11 +370,7 @@ struct Panel {
         auto frame = D2D1::RoundedRect(D2D1::RectF(inset, inset, w - inset, h - inset), radius, radius);
         if (shadow && c.rt)
             c.rt->DrawRoundedRectangle(frame, c.color(0x000000, .18f), 7);
-        float alpha = style == "transparent" || style == "minimal" ? .03f
-                      : style == "glass"                           ? .52f
-                      : style == "outline"                         ? .18f
-                      : style == "solid"                           ? 1.f
-                                                                   : .9f;
+        float alpha = widget_appearance::background(style);
         if(card()&&item.contains("face")&&style=="modern")alpha=.98f;
         if (!c.rt)
             c.fill({0, 0, w, h}, bg);
@@ -349,7 +386,7 @@ struct Panel {
             c.label(L"\uE782",0,0,px(53),h,19,fg,L"Segoe MDL2 Assets");
             c.label(L"Ouzen",px(53),0,px(63),h,15,fg);
             SYSTEMTIME tm{};GetLocalTime(&tm);
-            c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  ↩",w-px(112),0,px(110),h,15,fg);
+            c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  "+tr(L"Restore",L"استعادة"),w-px(112),0,px(110),h,13,fg);
             previousText=two(tm.wMinute);
         }
         if(liveFace(type)&&!dock&&!group){drawLive(c,fg,bg,accent,preview);}
@@ -459,11 +496,13 @@ struct Panel {
         if (c.rt && !preview && !dock && !folded && !flag(item, "locked"))
             c.rt->DrawLine(D2D1::Point2F(w - 14.f, h - 6.f), D2D1::Point2F(w - 6.f, h - 14.f), c.color(fg, .45f),
                            1.7f);
-        c.present(window, replaces?255:(BYTE)(255 * num(item, "opacity", 98, 12, 100) / 100));
+        replacementPaintOk=c.present(window,replaces?255:widgetOpacity());
     }
+    vector<windowsPins::Pin> importedPins;
     void create() {
+        if(replaces && flag(item,"importWindowsPins",true)) importedPins=windowsPins::read();
         if (group || dock)
-            populate(links, item, dock);
+            populate(links, item, dock, replaces, &importedPins);
         place();
         auto ex =
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | (flag(item, "through") ? WS_EX_TRANSPARENT : 0);
@@ -474,6 +513,7 @@ struct Panel {
         if (group || dock)
             DragAcceptFiles(window, TRUE);
         place();
+        if (autoArrange()) { hidden = true; return; }
         paint();
         ShowWindow(window, SW_SHOWNOACTIVATE);
         place();
@@ -482,10 +522,11 @@ struct Panel {
     void tick() {
         auto now = ticks();
         if(replaces && taskbar::original){
-            if(!taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT){
-                taskbar::restore();SetTimer(host,3,500,nullptr);return;
+            if(!replacementPaintOk || !taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT ||
+               (now>=hideAt && IsWindowVisible(taskbar::original))){
+                restoreReplacement();return;
             }
-            if(IsWindowVisible(taskbar::original))ShowWindowAsync(taskbar::original,SW_HIDE);
+
         }
         if (dock && flag(item, "autohide")) {
             POINT p;
@@ -509,7 +550,7 @@ struct Panel {
         if (dock) {
             if (replaces || flag(item, "running") || flag(item, "indicator", true)) {
                 SYSTEMTIME tm{};GetLocalTime(&tm);
-                if (populate(links, item, true) || (replaces && previousText!=two(tm.wMinute))) {
+                if (populate(links, item, true, replaces, &importedPins) || (replaces && previousText!=two(tm.wMinute))) {
                     place();
                     paint();
                 }
@@ -686,27 +727,32 @@ struct Panel {
                 for (auto &mon : displays)
                     if (PtInRect(&mon.bounds, p))
                         d = mon;
-                item["screen"] = d.id;
-                item["x"] = int((x - d.work.left) * 96 / d.dpi);
-                item["y"] = int((y - d.work.top) * 96 / d.dpi);
+                if (!autoArrange() || !resize) {
+                    if (autoArrange()) { item["autoGrid"] = false; gridPosition.reset(); }
+                    item["screen"] = d.id;
+                    item["x"] = int((x - d.work.left) * 96 / d.dpi);
+                    item["y"] = int((y - d.work.top) * 96 / d.dpi);
+                }
                 item["width"] = int(w / scale);
                 if (!folded)
                     item["height"] = int(h / scale);
                 persist();
+                if (!dock && !group) requestRefresh();
                 place();
                 paint();
             } else if (replaces) {
-                auto restoreWindowsBar = [&] {
-                    taskbar::restore();
-                    if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
-                    requestRefresh();
+                auto restoreWindowsBar = [] {
+                    return restoreReplacement();
                 };
                 switch (taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))) {
                     case taskbar::BarHit::Outside: break;
                     case taskbar::BarHit::Start:
-                        if (!taskbar::startMenu()) {
+                        if (!startPanel::show()) {
                             restoreWindowsBar();
-                            logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Windows Start input failed; restored Windows taskbar.");
+                            logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Ouzen Start unavailable; restored Windows taskbar.");
+                            MessageBoxW(host,tr(L"Ouzen Start couldn't open. The Windows taskbar was restored.",
+                                                L"تعذّر فتح قائمة أوزن. تم استعادة شريط ويندوز."),
+                                        L"Ouzen Desktop",MB_OK|MB_ICONWARNING);
                         }
                         break;
                     case taskbar::BarHit::Ouzen: launchUI(L"--full dock"); break;
@@ -772,6 +818,52 @@ struct Panel {
 };
 inline vector<std::unique_ptr<Panel>> all;
 inline int menuDepth = 0;
+inline int gridParked = 0;
+inline void refreshWidgetTheme() {
+    const bool current = readWidgetSystemDark();
+    if (current == widgetSystemDark) return;
+    widgetSystemDark = current;
+    for (auto& p : all)
+        if (!p->dock && !p->group && str(p->item,"widgetTheme") == "system" && !p->hidden)
+            p->paint();
+}
+inline void arrangeWidgets() {
+    auto areaFor = [](const Panel& p) { return widget_grid::Area{p.x,p.y,p.x+p.w,p.y+p.h}; };
+    std::vector<widget_grid::Taken> occupied;
+    for (auto& p : all)
+        if (!p->autoArrange() && !p->hidden && p->w > 0 && p->h > 0)
+            occupied.push_back({areaFor(*p),0});
+    int parked = 0;
+    auto now = ticks();
+    for (auto& p : all) {
+        if (!p->autoArrange()) continue;
+        const auto d = screen(str(p->item,"screen"));
+        const int gap = widget_grid::gapPx(num(p->item,"gridGap",12,0,64),d.dpi);
+        auto pos = widget_grid::locate({int(d.work.left),int(d.work.top),int(d.work.right),int(d.work.bottom)},
+                                      p->w,p->h,gap,ar,occupied);
+        if (!pos) { ++parked; continue; }
+        p->gridPosition = pos;
+        p->place();
+        occupied.push_back({areaFor(*p),gap});
+        p->hidden = false;
+        if (flag(p->item,"gridMotion",true) && !reduced() && !policy.low && !ctx.battery &&
+            !ctx.full && !ctx.game && !ctx.locked && num(stats,"cpu",0) < 85)
+            p->gridFadeAt = now;
+        try {
+            p->paint();
+            ShowWindow(p->window,SW_SHOWNOACTIVATE);
+        } catch (const std::exception& e) {
+            p->hidden = true;
+            p->gridFadeAt = 0;
+            occupied.pop_back();
+            logError(e.what());
+        }
+    }
+    if (parked && parked != gridParked)
+        logError(ar ? "بعض الودجت لا تتسع تلقائيًا. صغّر البطاقات أو التباعد أو اختر شاشة أخرى."
+                    : "Some auto-arranged widgets do not fit. Reduce spacing or size, or choose another monitor.");
+    gridParked = parked;
+}
 #include "Animation.hpp"
 inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Panel *p = (Panel *)GetWindowLongPtrW(h, GWLP_USERDATA);
@@ -822,8 +914,9 @@ inline void rebuild(bool force) {
             }
             panel->create();
             if(panel->replaces){
-                if(!IsWindowVisible(panel->window)||!taskbar::begin()){
-                    panel->replaces=false;panel->place();panel->paint();
+                if(!panel->replacementPaintOk||!IsWindowVisible(panel->window)||!startPanel::prepare(panel->window,restoreReplacement)||!taskbar::begin(panel->window)){
+                    startPanel::destroy();panel->replaces=false;
+                    populate(panel->links,panel->item,true);panel->place();panel->paint();
                     logError(ar?"تعذر استبدال شريط المهام، تم إبقاء شريط ويندوز.":"Windows taskbar replacement unavailable");
                 }else replaced=true;
             }
@@ -852,14 +945,14 @@ inline void rebuild(bool force) {
                     entry["style"] = "minimal";
                     entry["zoom"] = false;
                 }
-                if (policy.base == "night")
+                if (policy.base == "night" && (k != "widgets" || str(entry,"widgetTheme").empty()))
                     entry["bg"] = "#10131B";
                 if (policy.base == "anime")
                     entry["accent"] = "#F29EC8";
                 add(k, i, entry);
             }
         }
-    if(!replaced)taskbar::restore();
+    if(!replaced){startPanel::destroy();taskbar::restore();}
     if (!policy.hideWidgets) {
         if (policy.base == "minimal")
             add("widgets", -1,
@@ -879,8 +972,9 @@ inline void rebuild(bool force) {
                  {"width", 260},
                  {"height", 230}});
     }
+    arrangeWidgets();
     for (auto &p : all)
-        if (p->dock && flag(p->item, "autohide")) {
+        if (p->dock && (p->replaces || flag(p->item, "autohide"))) {
             SetTimer(host, 5, 240, nullptr);
             break;
         }
@@ -889,7 +983,7 @@ inline void tick(bool dockOnly = false) {
     if (menuDepth)
         return;
     for (auto &p : all)
-        if (!dockOnly || (p->dock && flag(p->item, "autohide")))
+        if (!dockOnly || (p->dock && (p->replaces || flag(p->item, "autohide"))))
             try {
                 p->tick();
             } catch (std::exception &e) {
@@ -898,7 +992,7 @@ inline void tick(bool dockOnly = false) {
 }
 inline void clear() {
     KillTimer(host,86); output.reset();
-    taskbar::restore();
+    startPanel::destroy();taskbar::restore();
     all.clear();
     mciSendStringW(L"close ouzenSong", nullptr, 0, nullptr);
     wic.Reset();

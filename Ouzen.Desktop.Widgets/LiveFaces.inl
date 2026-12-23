@@ -94,7 +94,7 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
     GetLocalTime(&now);
     auto [baseW, baseH] = faceSize();
     float W = w, H = h, S = std::min(W, H), z = std::min(W / baseW, H / baseH);
-    bool dark = flag(item, "night", true);
+    bool dark = widgetDark(true);
     int mint = dark ? 0x32e2bd : 0x008471, blue = dark ? 0x54b8ff : 0x1468db;
     int lilac = dark ? 0xbf95ff : 0x7541df, gold = dark ? 0xffce55 : 0xa45600;
     int pink = dark ? 0xff587d : 0xd41b55, sub = dark ? 0xb3bbce : 0x53637a;

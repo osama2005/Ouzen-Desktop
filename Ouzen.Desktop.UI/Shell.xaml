@@ -11,7 +11,7 @@
             <ColumnDefinition Width="272"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Grid x:Name="Rail" Background="#FFFFFF" Margin="7,9,0,9" CornerRadius="22" BorderThickness="1" BorderBrush="#182030">
+        <Grid x:Name="Rail" Background="#F8F8FF" Margin="12,12,2,12" CornerRadius="23" BorderThickness="1" BorderBrush="#CDCFE7">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -19,11 +19,11 @@
             </Grid.RowDefinitions>
             <Grid x:Name="Brand" Height="99" Padding="16,12,10,8"/>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="Navigation" Padding="7,1" Spacing="4"/>
+                <StackPanel x:Name="Navigation" Padding="8,4" Spacing="5"/>
             </ScrollViewer>
             <StackPanel Grid.Row="2" x:Name="Foot" Padding="8,10,8,20" Spacing="2"/>
         </Grid>
-        <Grid Grid.Column="1">
+        <Grid Grid.Column="1" x:Name="WorkspacePanel" Margin="0,12,12,12" CornerRadius="27" BorderThickness="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="56"/>
                 <RowDefinition Height="Auto"/>
@@ -37,7 +37,7 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Grid x:Name="DragArea" Background="Transparent"/>
-                <Grid Grid.Column="1" x:Name="SearchBox" Width="485" Height="40">
+                <Grid Grid.Column="1" x:Name="SearchBox" Width="440" Height="42">
                     <TextBox x:Name="Search" FontSize="18" Padding="15,2,41,3" CornerRadius="20" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
                     <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="17" Margin="15,0" HorizontalAlignment="Right" IsHitTestVisible="False"/>
                 </Grid>

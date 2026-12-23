@@ -5,8 +5,8 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    readonly FontFamily InterfaceFont=new("ms-appx:///Assets/Fonts/Harmattan-Regular.ttf#Harmattan, Segoe UI");
-    readonly FontFamily StrongFont=new("ms-appx:///Assets/Fonts/Harmattan-Bold.ttf#Harmattan, Segoe UI");
+    FontFamily InterfaceFont=>ReadingFont(false);
+    FontFamily StrongFont=>ReadingFont(true);
     static bool ValidColor(string s) => s.Length == 7 && s[0] == '#' && uint.TryParse(s[1..], NumberStyles.HexNumber, null, out _);
     static Color Colour(string s, byte a = 255)
     {
@@ -16,7 +16,7 @@ internal sealed partial class MainWindow
         return Color.FromArgb(a, (byte)(n >> 16), (byte)(n >> 8), (byte)n);
     }
     static SolidColorBrush Brush(string s, byte alpha = 255) => new(Colour(s, alpha));
-    string WorkspaceAccent => accent == "#2155E8" ? (light ? "#5445AA" : "#BCABFF") : accent;
+    string WorkspaceAccent => accent == "#2155E8" ? Palette.Accent : accent;
     static string OnFill(string value)
     {
         var c = Colour(value);
@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
         TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
         TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center,
-        FontFamily = bold?StrongFont:InterfaceFont
+        FontFamily = ReadingFont(bold, size >= 22)
     };
     TextBlock Hint(string text) => Txt(text, 13, false, muted, true);
     static FontIcon Glyph(string code, double size = 17) => new() { Glyph = code, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
             row.Children.Add(child);
         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
     }
-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(25), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceVeil(surface,elevated), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
     StackPanel Section(string title, string? note = null)
     {
         var p = Stack(12);
@@ -179,7 +179,7 @@ internal sealed partial class MainWindow
     static Border Round(UIElement content, double radius = 8) => new() { Child = content, CornerRadius = new CornerRadius(radius) };
     TextBox Field(StackPanel parent, string label, string text = "", bool multiline = false)
     {
-        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17,Header = label, Text = text, CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
+        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17,Header = label, Text = text, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
         parent.Children.Add(t);
         return t;
     }
@@ -193,7 +193,7 @@ internal sealed partial class MainWindow
     }
     ComboBox Select(StackPanel parent, string label, IList<string> labels, int index, Action<int>? change = null)
     {
-        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(13) };
+        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13) };
         if (label.Length != 0)
             c.Header = label;
         c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && !rendering) change?.Invoke(c.SelectedIndex); };
@@ -207,7 +207,7 @@ internal sealed partial class MainWindow
     }
     NumberBox Num(StackPanel p, string label, Obj o, string key, int fallback, int min, int max)
     {
-        var box = new NumberBox { Header = label, Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+        var box = new NumberBox { Header = label, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
         box.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) o[key] = (int)Math.Round(e.NewValue); };
         p.Children.Add(box);
         return box;
@@ -231,7 +231,7 @@ internal sealed partial class MainWindow
         modal = true;
         try
         {
-            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
+            var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Background=Brush(surface), Foreground=Brush(fg), BorderBrush=Brush(border), Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
             return await d.ShowAsync() == ContentDialogResult.Primary;
         }
         finally { modal = false; }

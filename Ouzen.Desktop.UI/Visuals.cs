@@ -2,6 +2,23 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
+    static LinearGradientBrush WorkspaceVeil(string first,string last)
+    {
+        var fill=new LinearGradientBrush { StartPoint=new(0,0),EndPoint=new(1,1) };
+        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(first) });
+        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(last) });
+        return fill;
+    }
+    LinearGradientBrush RailSelection(bool rtl)
+    {
+        var fill=new LinearGradientBrush { StartPoint=new(rtl?1:0,.5),EndPoint=new(rtl?0:1,.5) };
+        string ink=RailHighlight;
+        bool custom=S.S("workspacePalette","garnet")=="theme";
+        fill.GradientStops.Add(new GradientStop { Offset=0,Color=Colour(custom?Tint(ink,Palette.Rail,.82):"#6C267E") });
+        fill.GradientStops.Add(new GradientStop { Offset=.65,Color=Colour(custom?Tint(ink,Palette.Rail,.91):"#38233F") });
+        fill.GradientStops.Add(new GradientStop { Offset=1,Color=Colour(Palette.Rail) });
+        return fill;
+    }
     void DrawWorkspaceIdentity()
     {
         var (glyph, name, label) = vm.Page switch
@@ -33,11 +50,16 @@ internal sealed partial class MainWindow
             strip.Children.Add(Txt("·", 13, true, muted));
             strip.Children.Add(Txt(label, 13, false, muted));
         }
+        var hero=Stack(7);
+        var previous=heading.Children.ToArray();
+        heading.Children.Clear();
+        hero.Children.Add(strip);
+        foreach(var element in previous)hero.Children.Add(element);
+        if(previous.Length==0)hero.Children.Add(Txt(name,22,true,fg,true));
         heading.Children.Add(new Border
         {
-            Child = strip, HorizontalAlignment = Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Padding = new Thickness(7, 4, 13, 4), Background = Brush(surface), BorderBrush = Brush(border),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22)
+            Child=hero, Padding=root.ActualWidth<1050?new Thickness(13,8,13,9):new Thickness(17,12,17,13),
+            Background=WorkspaceVeil(elevated,surface),BorderBrush=Brush(border),BorderThickness=new(1),CornerRadius=new(23)
         });
     }
 
@@ -85,13 +107,24 @@ internal sealed partial class MainWindow
         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
             Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
     }
-    FrameworkElement FilterBar(string[] names,int active,Action<int> choose)
+    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false)
     {
-        return Strip(names.Select((name,i)=>{
+        var strip=Strip(names.Select((name,i)=>{
             var button=Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,name);
+            if(prominent)
+            {
+                button.MinHeight=45;
+                button.Padding=new Thickness(15,5,15,6);
+                button.FontSize=19*zoom;
+                button.BorderThickness=new Thickness(active==i?2:1);
+                button.BorderBrush=Brush(active==i?WorkspaceAccent:border);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,active==i?L("Selected","محدد"):"");
+            }
             return button;
         }).ToArray());
+        if(prominent)strip.FlowDirection=Reading;
+        return strip;
     }
     Slider RangeControl(StackPanel panel, string title, Obj data, string key, int value, int min, int max, string suffix, Action<int>? update=null)
     {

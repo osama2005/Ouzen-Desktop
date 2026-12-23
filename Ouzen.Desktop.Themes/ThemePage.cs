@@ -8,7 +8,7 @@ internal sealed partial class MainWindow
  ("Ocean","#027EA0","#0A3345","glass",false),("Forest","#248660","#183D31","modern",false),("Sunset","#C74E31","#3E2230","rounded",false),
  ("Anime","#CE4D92","#271D3C","glass",false),("Gaming","#2969CE","#121722","outline",false),("AMOLED","#008871","#000000","minimal",false),
  ("Purple","#8453C9","#2E2042","rounded",false),("Nordic","#3F708A","#E6EDF1","classic",true),("Classic Windows","#1657AA","#D3D8DB","classic",true)];
-    static Obj Palette(int i)
+    static Obj BuiltInThemePreset(int i)
     {
         var x = Palettes[i];
         var value = new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
@@ -74,9 +74,9 @@ internal sealed partial class MainWindow
     void Themes()
     {
         var saved = db.Load("themes");
-        chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? Palette(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
+        chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? BuiltInThemePreset(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
         var t = chosenTheme;
-        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(Palette(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = Palette(0); await ApplyTheme(chosenTheme, true, true, true, true, false, false); })));
+        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(BuiltInThemePreset(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = BuiltInThemePreset(0); await ApplyTheme(chosenTheme, true, false, true, true, false, false); })));
         string[] filters=Ar?["الكل","مدمجة","محفوظة","داكنة","فاتحة"]:["All","Built-in","Saved","Dark","Light"];
         heading.Children.Add(FilterBar(filters,themeFilter,i=>{themeFilter=i;Draw();}));
         var p = Inspect(t.S("name"));
@@ -91,7 +91,7 @@ internal sealed partial class MainWindow
         var preview = new Border { Background = Brush(t.S("bg")), Padding = new Thickness(10), Child = Txt("Ouzen   "+DateTime.Now.ToString("HH:mm"), 16, true, t.S("fg")), CornerRadius = new(10), BorderThickness = new(2), BorderBrush = Brush(t.S("accent")) };
         p.Children.Add(preview);
         var ui = Toggle(p, L("Interface", "الواجهة"), true);
-        var widgets = Toggle(p, L("Widgets", "الويدجت"), true);
+        var widgets = Toggle(p, L("Also recolor existing widgets", "تلوين الويدجت الحالية أيضًا"), false);
         var dock = Toggle(p, L("Dock", "الشريط"), true);
         var groups = Toggle(p, L("Groups", "المجموعات"), true);
         var performance = Toggle(p, L("Frame limit", "سقف الإطارات"), false);
@@ -110,7 +110,7 @@ internal sealed partial class MainWindow
             ButtonFull(p, L("Remove local theme", "إزالة الثيم المحلي"), async () => { if (await Confirm(L("Remove theme?", "إزالة الثيم؟"))) { db.Exec("DELETE FROM saved WHERE kind='themes' AND name=$p0", t.S("name")); chosenTheme = null; Draw(); } });
         var cards = new List<UIElement>();
         int[] indices=[0,1,2,5,8,9,10,3,6,7,4,11,12,13,14];
-        var catalogue=indices.Select(Palette).Concat(saved.Values);
+        var catalogue=indices.Select(BuiltInThemePreset).Concat(saved.Values);
         foreach(var item in catalogue)
         {
             var name=item.S("name");
@@ -148,6 +148,9 @@ internal sealed partial class MainWindow
         {
             s["appearance"] = t.S("appearance");
             s["accent"] = t.S("accent");
+            s["workspacePalette"] = "theme";
+            s["workspaceThemeBackground"] = t.S("bg");
+            s["workspaceThemeForeground"] = t.S("fg");
         }
         foreach (var (kind, enabled) in new[] { ("docks", dock), ("groups", groups), ("widgets", widget) })
             if (enabled)

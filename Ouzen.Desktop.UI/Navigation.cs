@@ -5,11 +5,18 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    double RailWidth => collapsed ? 74 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
+    double RailWidth => collapsed ? 84 : Math.Clamp(Math.Round(root.ActualWidth * .188), 225, 272);
+    string RailHighlight=>S.S("workspacePalette","garnet")=="theme" ? Tint(WorkspaceAccent,"#FFFFFF",.32) : "#E488FF";
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
     bool gallery;
+    void SetSidebarPreference(Obj draft,bool compact)
+    {
+        draft["compact"]=compact;
+        if (compact || root.ActualWidth<AutoSidebarWidth)
+            draft["expandSidebarOnNarrow"]=!compact;
+    }
     void GoBack()
     {
         if (busy || modal || closed || !ready) return;
@@ -66,28 +73,34 @@ internal sealed partial class MainWindow
         heading.Margin = library ? new Thickness(0, compact ? 5 : 12, 0, compact ? 13 : 22) : new Thickness(0, 0, 0, 14);
         inspector.Width = PanelWidth;
         inspector.Padding = compact ? new Thickness(14,15,14,18) : new Thickness(20,22,18,20);
-        inspector.Background = Brush(light ? "#FFFFFF" : "#151E2D");
+        inspector.Background = Brush(surface);
         details.Spacing = compact ? 8 : 11;
         root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
+        UpdateRailMotion();
         brand.Height = root.ActualHeight < 700 ? 70 : 89;
         brand.Padding = collapsed ? new Thickness(0, 5, 0, 0) : new Thickness(Ar ? 6 : compact ? 12 : 17, 5, Ar ? 17 : 6, 0);
-        rail.Margin = new Thickness(7, 9, 0, 9);
-        rail.CornerRadius = new CornerRadius(collapsed ? 31 : 23);
+        rail.Margin = new Thickness(compact ? 8 : 12, 12, 2, 12);
+        rail.CornerRadius = new CornerRadius(collapsed ? 38 : 27);
         nav.Spacing = collapsed ? 6 : 4;
-        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{root.ActualHeight}";
+        string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{S.S("workspacePalette")}|{S.S("arabicTypeface")}";
         string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
         if(railSignature!=signature){
         nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
         var name = Stack(1);
-        name.Children.Add(Txt("Ouzen Desktop", compact ? 17 : 19, true));
-        name.Children.Add(Txt("Your Desktop, Your Rules.", compact ? 12 : 14, false, muted));
+        name.Children.Add(Txt("Ouzen Desktop",compact?17:19,true,"#F8F5FF"));
+        name.Children.Add(Txt(L("Desktop workspace","مساحة سطح المكتب"),compact?12:13,false,"#D3C6DE"));
         var brandRow = Row(13);
         brandRow.VerticalAlignment = VerticalAlignment.Center;
         brandRow.FlowDirection = Reading;
         brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
         if (!collapsed) brandRow.Children.Add(name);
-        var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && width < 1040; S["compact"] = !collapsed; await Save(); }));
+        var collapse = Act("", () => Run(async () =>
+        {
+            var draft=S.Copy();
+            SetSidebarPreference(draft, !collapsed);
+            await Save(draft);
+        }));
         collapse.Padding = new Thickness(1);
         collapse.Background = Brush("#000000", 0);
         collapse.BorderThickness = new Thickness(0);
@@ -95,6 +108,7 @@ internal sealed partial class MainWindow
         collapse.Content = brandRow;
         Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
         brand.Children.Add(collapse);
+        brand.Children.Add(new Border { Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,0),Background=Brush("#FFFFFF",25),IsHitTestVisible=false });
         if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
         string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946"];
         for(int i=0;i<labels.Length;++i)
@@ -103,7 +117,7 @@ internal sealed partial class MainWindow
 
             if (i == 10 && !collapsed)
             {
-                var number = Txt("v1.4.0",13,false,muted);
+                var number = Txt("v1.5.0",13,false,"#D3C6DE");
                 number.Margin = new Thickness(20,0,0,0);
                 foot.Children.Add(number);
             }
@@ -114,14 +128,25 @@ internal sealed partial class MainWindow
             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
             if (!collapsed)
                 inner.Children.Add(Txt(labels[i], i == 10 ? 14 : compact ? 14 : 15));
-            b.Content = inner;
-            b.Height = i==10 ? 35 : Math.Clamp(Math.Floor((root.ActualHeight-208)/10),36,49);
+            var entry = new Grid { ColumnSpacing=collapsed?0:10 };
+            entry.FlowDirection=Reading;
+            entry.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
+            entry.ColumnDefinitions.Add(new() { Width=new(1,GridUnitType.Star) });
+            var marker = new Border { Width=3,Height=15,CornerRadius=new(2),Background=Brush(RailHighlight),VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed,IsHitTestVisible=false };
+            entry.Children.Add(marker);
+            Grid.SetColumn(inner,1);
+            entry.Children.Add(inner);
+            b.Content = entry;
+            b.MinHeight=35;
             double leadingPadding = collapsed ? 4 : compact ? 10 : 13;
             b.Padding = Ar ? new Thickness(4, 0, leadingPadding, 0) : new Thickness(leadingPadding, 0, 4, 0);
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            inner.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
             b.BorderThickness = new Thickness(1);
-            b.CornerRadius = new CornerRadius(collapsed ? 17 : 14);
+            b.CornerRadius = new CornerRadius(collapsed?24:21);
+            if(i is 2 or 6 or 9)
+                nav.Children.Add(new Border{Height=1,Margin=new Thickness(9,3,9,3),Background=Brush("#FFFFFF",23),IsHitTestVisible=false});
             Tip(b,labels[i]);railButtons.Add(b);
             (i==10?foot:nav).Children.Add(b);
         }
@@ -129,14 +154,19 @@ internal sealed partial class MainWindow
         }
         for(int i=0;i<railButtons.Count;i++){
             var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
-            string railAccent = WorkspaceAccent;
-            b.Background = active ? Brush(railAccent, light ? (byte)24 : (byte)43) : Brush("#000000", 0);
-            b.BorderBrush = active ? Brush(railAccent, light ? (byte)90 : (byte)116) : Brush("#000000", 0);
-            b.Foreground = Brush(fg);
-            foreach (var child in ((StackPanel)b.Content).Children)
+            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/10),36,49);
+            b.Background = active ? RailSelection(Ar) : Brush("#000000",0);
+            b.BorderBrush = active ? Brush(RailHighlight,156) : Brush("#000000",0);
+            b.Foreground = Brush("#F8F4FF");
+            var entry=(Grid)b.Content;
+            var marker=(Border)entry.Children[0];
+            marker.Visibility=active?Visibility.Visible:Visibility.Collapsed;
+            marker.Background=Brush(RailHighlight);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
+            foreach(var child in ((StackPanel)entry.Children[1]).Children)
             {
-                if (child is TextBlock label) label.Foreground = b.Foreground;
-                if (child is FontIcon icon) icon.Foreground = active && !light ? Brush(railAccent) : b.Foreground;
+                if(child is TextBlock label)label.Foreground=b.Foreground;
+                if(child is FontIcon icon)icon.Foreground=active?Brush("#F4D5FF"):b.Foreground;
             }
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));

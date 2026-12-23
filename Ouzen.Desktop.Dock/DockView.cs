@@ -119,15 +119,21 @@ internal sealed partial class MainWindow
             if(v&&S.B("hideDock"))S["hideDock"]=false;
             await CommitDock();
         }));
+        var replacementOnly=Stack(6);
         Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
             draft["replaceBar"]=v;
+            if(v && !draft.ContainsKey("running"))draft["running"]=true;
             RenderPreview();
         });
-        top.Children.Add(Hint(L("Replacement uses the bottom of the main screen and a solid bar. The Start button opens Windows Start; click the clock to restore the Windows taskbar.","الاستبدال يستخدم أسفل الشاشة الرئيسية وشريطًا ثابت المظهر. زر ابدأ يفتح قائمة ويندوز؛ انقر على الساعة لاستعادة شريط ويندوز.")));
+        Bool(replacementOnly,L("Bring compatible Windows taskbar pins","إظهار اختصارات شريط ويندوز المتوافقة"),draft,"importWindowsPins",true);
+        replacementOnly.Children.Add(Hint(L("Ouzen Start searches installed apps. The Windows key stays with Windows. Only the visible main bottom taskbar can be replaced; secondary taskbars, system tray and notifications are not copied. Use Restore on the bar to switch back.","قائمة أوزن تبحث في التطبيقات المثبتة. مفتاح ويندوز يضل يفتح قائمة ويندوز. الاستبدال للشريط الرئيسي الظاهر أسفل الشاشة فقط؛ أشرطة الشاشات الثانية ومنطقة الساعة والإشعارات ما بتنتقل. اضغط استعادة على الشريط للرجوع.")));
+        replacementOnly.Children.Add(Hint(L("Compatible shortcut files are read when the dock loads. Some Microsoft Store, system and policy pins are not exposed by Windows; the original pins and ordering are never changed.","بيقرأ الشريط الاختصارات المتوافقة وقت التحميل. ويندوز ما بيوفّر بعض اختصارات المتجر والنظام والسياسات، وترتيب اختصاراتك الأصلية ما بيتغيّر.")));
+        top.Children.Add(replacementOnly);
         items.Children.Add(Box(top,12));
 
         void RenderPreview()
         {
+            replacementOnly.Visibility=draft.B("replaceBar")?Visibility.Visible:Visibility.Collapsed;
             foreach(var element in floatingOnly) element.Visibility=draft.B("replaceBar")?Visibility.Collapsed:Visibility.Visible;
             mount.Children.Clear();
             mount.Children.Add(DockPreview(draft,Math.Clamp(root.ActualHeight*.265,146,268)));

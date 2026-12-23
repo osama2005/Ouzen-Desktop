@@ -1,6 +1,7 @@
 #pragma once
 #include "../Ouzen.Desktop.Core/Common.hpp"
 #include <tuple>
+#include "WindowsPins.hpp"
 namespace ouzen {
 struct Link {
     wstring file, label;
@@ -30,7 +31,7 @@ struct Link {
 };
 using Links = vector<std::unique_ptr<Link>>;
 // Keep HICONs across discovery passes. Only repaint a dock if its visible state changed.
-inline bool populate(Links &links, const J &cfg, bool dock) {
+inline bool populate(Links &links, const J &cfg, bool dock, bool replacement=false, const vector<windowsPins::Pin>* pins=nullptr) {
     using Stamp = std::tuple<wstring, wstring, HWND, bool>;
     vector<Stamp> old;
     std::multimap<wstring, std::unique_ptr<Link>> cache;
@@ -62,13 +63,21 @@ inline bool populate(Links &links, const J &cfg, bool dock) {
             label = file;
         insert(file, label, nullptr);
     }
-    if (!dock || (!flag(cfg, "running") && !flag(cfg, "indicator", true)))
+    if(replacement && pins)for(const auto& pin:*pins) {
+        const bool duplicate=std::any_of(links.begin(),links.end(),[&](const auto& link){
+            return !_wcsicmp(link->file.c_str(),pin.shortcut.c_str()) ||
+                   (!pin.matchExe.empty()&&!_wcsicmp(link->file.c_str(),pin.matchExe.c_str()));
+        });
+        if(!duplicate && links.size()<80)insert(pin.shortcut,pin.label,nullptr);
+    }
+    if (!dock || (!flag(cfg, "running", replacement) && !flag(cfg, "indicator", true)))
         return true;
     struct Args {
         Links *links;
         bool add;
         decltype(insert) *append;
-    } args{&links, flag(cfg, "running"), &insert};
+        const vector<windowsPins::Pin>* pins;
+    } args{&links, flag(cfg, "running", replacement), &insert, pins};
     EnumWindows(
         [](HWND h, LPARAM data) -> BOOL {
             if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) ||
@@ -94,7 +103,10 @@ inline bool populate(Links &links, const J &cfg, bool dock) {
                 return TRUE;
             auto &a = *reinterpret_cast<Args *>(data);
             for (auto &link : *a.links)
-                if (!_wcsicmp(link->file.c_str(), file)) {
+                if (!_wcsicmp(link->file.c_str(), file) || (a.pins && std::any_of(a.pins->begin(),a.pins->end(),[&](const auto& pin){
+                    return !pin.matchExe.empty() && !_wcsicmp(pin.shortcut.c_str(),link->file.c_str()) &&
+                           !_wcsicmp(pin.matchExe.c_str(),file);
+                }))) {
                     if (!link->running || GetForegroundWindow() == h) {
                         link->running = h;
                         link->active = GetForegroundWindow() == h;

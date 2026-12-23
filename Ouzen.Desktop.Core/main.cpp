@@ -19,7 +19,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.4.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.5.0");
     Shell_NotifyIconW(NIM_ADD, &tray);
 }
 inline bool measuring() {
@@ -384,6 +384,12 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SETTINGCHANGE:
             if (wp == SPI_SETWORKAREA)
                 SetTimer(hwnd, 3, 500, nullptr);
+            else
+                panels::refreshWidgetTheme();
+            return 0;
+        case WM_THEMECHANGED:
+        case WM_SYSCOLORCHANGE:
+            panels::refreshWidgetTheme();
             return 0;
         case WM_POWERBROADCAST:
             if (wp == PBT_APMSUSPEND) {
