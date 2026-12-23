@@ -13,7 +13,7 @@ internal static class Program
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string message);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, nint w, nint l);
-    internal static readonly string[] Pages = ["home", "walls", "widgets", "dock", "groups", "themes", "personal", "profiles", "monitor", "settings", "about"];
+    internal static readonly string[] Pages = ["home", "walls", "widgets", "dock", "groups", "themes", "personal", "profiles", "monitor", "settings", "about", "files"];
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint h, out int pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint h);
     [DllImport("user32.dll")] static extern bool IsIconic(nint h);
@@ -136,7 +136,7 @@ internal static class Program
             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
-            Log("1.6.0 x64 managed entry");
+            Log("1.7.0 x64 managed entry");
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
             ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");

@@ -31,6 +31,7 @@ internal sealed partial class MainWindow
             "profiles" => ("\uE945", L("Smart Profiles", "الأوضاع الذكية"), L("Profiles and switching", "الأوضاع والتبديل")),
             "monitor" => ("\uE9D9", L("System Monitor", "مراقبة النظام"), L("Live resource usage", "استخدام الموارد مباشرة")),
             "settings" => ("\uE713", L("Settings", "الإعدادات"), L("Preferences and controls", "التفضيلات والتحكم")),
+            "files" => ("\uE8B7", L("File Manager","مدير الملفات"), L("Local folders and previews","المجلدات المحلية والمعاينات")),
             "about" => ("\uE946", L("About", "حول البرنامج"), L("Version and credits", "الإصدار والحقوق")),
             _ => ("\uE80F", L("Home", "الرئيسية"), L("Desktop overview", "نظرة على سطح المكتب"))
         };

@@ -1,0 +1,130 @@
+using Ouzen.Files;
+
+int passes=0;
+void Check(bool value,string reason){
+    if(!value)throw new InvalidOperationException(reason);
+    ++passes;Console.WriteLine("PASS "+reason);
+}
+async Task Refused(Func<Task> action,string reason){
+    try{await action();}catch(IOException){Check(true,reason);return;}
+    catch(UnauthorizedAccessException){Check(true,reason);return;}
+    catch(ArgumentException){Check(true,reason);return;}
+    catch(System.ComponentModel.Win32Exception){Check(true,reason);return;}
+    throw new InvalidOperationException("Unexpected success: "+reason);
+}
+async Task Cancelled(Func<Task> action,string reason){
+    try{await action();}catch(OperationCanceledException){Check(true,reason);return;}
+    throw new InvalidOperationException("Unexpected success: "+reason);
+}
+var temp=Directory.CreateTempSubdirectory("Ouzen-file-fixture-").FullName;
+try{
+    string source=Directory.CreateDirectory(Path.Combine(temp,"source")).FullName;
+    string target=Directory.CreateDirectory(Path.Combine(temp,"target")).FullName;
+    string file=Path.Combine(source,"Report.txt");
+    await File.WriteAllTextAsync(file,"أوزن\nFile data");
+    Directory.CreateDirectory(Path.Combine(source,"Photos"));
+    await File.WriteAllTextAsync(Path.Combine(source,"تقرير.txt"),"Arabic filename");
+    var listing=await LocalFileManager.ListAsync(source,"",default);
+    Check(listing.Entries.Length==3&&listing.Entries[0].Directory,"real directory listing and directories-first sort");
+    Check((await LocalFileManager.ListAsync(source,"report",default)).Entries.Single().Path==file,"case-insensitive filter");
+    Check((await LocalFileManager.ListAsync(source,"تقرير",default)).Entries.Single().Name=="تقرير.txt","Arabic filename filter");
+    Check((await LocalFileManager.ListAsync(source,"not-found",default)).Entries.Length==0,"empty filter");
+    Check((await LocalFileManager.ListAsync(source,"Report",default)).Entries.Length==1&&
+        (await LocalFileManager.ListAsync(source,"",default)).Entries.Length==3,"clearing a previously narrowed filename filter restores all entries");
+
+    var report=listing.Entries.Single(e=>e.Path==file);
+    var first=await LocalFileManager.CopyAsync(report,target,default);
+    Check(File.Exists(file)&&File.ReadAllBytes(file).SequenceEqual(File.ReadAllBytes(first.Destination)),"copy preserves original and exact contents");
+    await Refused(()=>LocalFileManager.CopyAsync(report,target,default),"existing copy destination refused");
+    Check(File.ReadAllText(first.Destination)=="أوزن\nFile data","copy collision preserved destination");
+    var move=await LocalFileManager.MoveAsync(report,target,"Renamed.txt",default);
+    Check(!File.Exists(file)&&File.Exists(move.Destination)&&move.Undo!=null,"same-volume move and verified undo receipt");
+    await LocalFileManager.UndoAsync(move.Undo!,default);
+    Check(File.Exists(file)&&!File.Exists(move.Destination),"unchanged file undo restores original path");
+    var again=await LocalFileManager.MoveAsync(report,target,"Renamed.txt",default);
+    await File.WriteAllTextAsync(again.Destination,"changed");
+    await Refused(()=>LocalFileManager.UndoAsync(again.Undo!,default),"undo refuses modified file");
+    Check(!File.Exists(file)&&File.ReadAllText(again.Destination)=="changed","changed file remains at destination");
+    File.Move(again.Destination,file,false);
+    await Refused(()=>LocalFileManager.MoveAsync(report,target,"Renamed.txt",default),"outdated selection refuses changed file");
+    report=(await LocalFileManager.ListAsync(source,"Report",default)).Entries.Single();
+    var collision=await LocalFileManager.MoveAsync(report,target,"Renamed.txt",default);
+    await File.WriteAllTextAsync(file,"new original");
+    await Refused(()=>LocalFileManager.UndoAsync(collision.Undo!,default),"undo refuses new original-path occupant");
+    Check(File.ReadAllText(file)=="new original"&&File.Exists(collision.Destination),"undo does not overwrite new file");
+    if(OperatingSystem.IsWindows()){
+        string idSource=Path.Combine(source,"identity.txt");
+        await File.WriteAllTextAsync(idSource,"identical bytes");
+        var idEntry=(await LocalFileManager.ListAsync(source,"identity",default)).Entries.Single();
+        var idMove=await LocalFileManager.MoveAsync(idEntry,target,idEntry.Name,default);
+        var old=Path.Combine(target,"original-identity.txt");
+        var time=File.GetLastWriteTimeUtc(idMove.Destination);
+        File.Move(idMove.Destination,old);
+        await File.WriteAllTextAsync(idMove.Destination,"identical bytes");
+        File.SetLastWriteTimeUtc(idMove.Destination,time);
+        await Refused(()=>LocalFileManager.UndoAsync(idMove.Undo!,default),"undo refuses different Windows file identity with identical bytes");
+        Check(File.Exists(old)&&File.Exists(idMove.Destination)&&!File.Exists(idSource),"replacement and original remain intact");
+    }
+    var photos=listing.Entries.Single(e=>e.Directory);
+    await File.WriteAllTextAsync(Path.Combine(photos.Path,"child.txt"),"nested");
+    await Refused(()=>LocalFileManager.CopyAsync(photos,photos.Path,default),"copy into source descendant rejected");
+    var folderCopy=await LocalFileManager.CopyAsync(photos,target,default);
+    Check(File.ReadAllText(Path.Combine(folderCopy.Destination,"child.txt"))=="nested"&&Directory.Exists(photos.Path),"recursive staged folder copy");
+    var folderMove=await LocalFileManager.MoveAsync(photos,target,"MovedPhotos",default);
+    Check(folderMove.Undo==null&&File.Exists(Path.Combine(folderMove.Destination,"child.txt"))&&!Directory.Exists(photos.Path),"folder move without unsupported undo");
+    await Refused(()=>LocalFileManager.NewFolderAsync(target,"../outside",default),"traversal name rejected");
+    await Refused(()=>LocalFileManager.NewFolderAsync(target,"CON",default),"reserved Windows device name rejected");
+    await Refused(()=>LocalFileManager.NewFolderAsync(target,"x:stream",default),"alternate stream name rejected");
+    await Refused(()=>LocalFileManager.NewFolderAsync(target,"MovedPhotos",default),"existing folder creation refused");
+    var made=await LocalFileManager.NewFolderAsync(target,"new directory",default);
+    Check(Directory.Exists(made),"actual folder creation");
+    using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+    await Cancelled(()=>LocalFileManager.ListAsync(source,"",cancelled.Token),"pre-cancelled listing");
+    await Cancelled(()=>LocalFileManager.CopyAsync(report,made,cancelled.Token),"pre-cancelled copy");
+    Check(!Directory.EnumerateFileSystemEntries(made).Any(),"cancelled copy left no destination");
+    Check(await LocalFileManager.TextPreviewAsync(file,default)=="new original","UTF8 text preview");
+    string binary=Path.Combine(source,"binary.txt");await File.WriteAllBytesAsync(binary,[0,1,2]);
+    await Refused(()=>LocalFileManager.TextPreviewAsync(binary,default),"binary-as-text rejected");
+    string linked=Path.Combine(source,"linked");
+    bool hasLink=false;
+    try{Directory.CreateSymbolicLink(linked,target);hasLink=true;}
+    catch(UnauthorizedAccessException){Console.WriteLine("SKIP symlink fixture: Windows privilege not available");}
+    catch(IOException){Console.WriteLine("SKIP symlink fixture: filesystem capability not available");}
+    if(hasLink){
+        var link=(await LocalFileManager.ListAsync(source,"linked",default)).Entries.Single();
+        Check(link.Link,"link shown without following target");
+        await Refused(()=>LocalFileManager.ListAsync(linked,"",default),"linked directory navigation refused");
+        await Refused(()=>LocalFileManager.CopyAsync(link,made,default),"linked directory copy refused");
+    }
+    var bulk=Directory.CreateDirectory(Path.Combine(temp,"bulk")).FullName;
+    for(int i=0;i<LocalFileManager.ResultLimit+2;i++)File.WriteAllText(Path.Combine(bulk,$"name{i:D5}.txt"),"");
+    var bounded=await LocalFileManager.ListAsync(bulk,"",default);
+    Check(bounded.Limited&&bounded.Entries.Length==LocalFileManager.ResultLimit,"bounded large folder listing");
+    var shown=bounded.Entries.Select(e=>e.Name).ToHashSet(StringComparer.Ordinal);
+    var missing=Enumerable.Range(0,LocalFileManager.ResultLimit+2).Select(i=>$"name{i:D5}.txt").First(n=>!shown.Contains(n));
+    Check((await LocalFileManager.ListAsync(bulk,missing,default)).Entries.Single().Name==missing,"narrowing filter finds item beyond initial result limit");
+    string pins=Path.Combine(temp,"prefs","pins.json");
+    LocalFileManager.SavePins(pins,[source,target]);
+    Check(LocalFileManager.LoadPins(pins).SequenceEqual(new[]{source,target}),"atomic local pin persistence");
+    LocalFileManager.SavePins(pins,[target]);
+    Check(LocalFileManager.LoadPins(pins).SequenceEqual(new[]{target}),"pin update");
+    await File.WriteAllTextAsync(pins,"not-json");
+    Check(LocalFileManager.LoadPins(pins).Length==0,"corrupted pins fail safely");
+    Check(!Directory.EnumerateFileSystemEntries(target).Any(p=>Path.GetFileName(p).StartsWith(".ouzen-copy-")),"successful stages cleaned");
+    if(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("OUZEN_CHECK_RECYCLE")=="1" &&
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted"){
+        // Unique disposable file. A separate hosted check verifies the native bin entry.
+        string unique="Ouzen-Recycle-QA-"+Guid.NewGuid().ToString("N")+".txt";
+        string toRecycle=Path.Combine(temp,unique);
+        await File.WriteAllTextAsync(toRecycle,"disposable file");
+        await RecycleFile.SendAsync(toRecycle,0);
+        Check(!File.Exists(toRecycle),"native Windows Recycle Bin operation completed");
+        Console.WriteLine("RECYCLE_FIXTURE="+unique);
+    }
+    Console.WriteLine("All "+passes+" file-manager fixture checks passed.");
+}finally{
+    // This fixture is the only owner of this randomly named disposable directory.
+    var linkPath=Path.Combine(temp,"source","linked");
+    try{if(Directory.Exists(linkPath)&&(File.GetAttributes(linkPath)&FileAttributes.ReparsePoint)!=0)Directory.Delete(linkPath,false);}catch{}
+    Directory.Delete(temp,true);
+}

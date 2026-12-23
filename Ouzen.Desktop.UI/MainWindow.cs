@@ -139,6 +139,7 @@ internal sealed partial class MainWindow : Window
         delay.Tick += (_, _) =>
         {
             delay.Stop();
+            if(vm.Page=="files"){FileFilterChanged(search.Text.Trim());return;}
             if (search.Text.Trim() == vm.Query)
                 return;
             vm.Query = search.Text.Trim();
@@ -153,7 +154,7 @@ internal sealed partial class MainWindow : Window
         root.SizeChanged += (_, e) =>
         {
             var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
-            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != SidebarCollapsed(e.NewSize.Width)))
+            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" or "files" || collapsed != SidebarCollapsed(e.NewSize.Width)))
             {
                 bucket = newBucket;
                 layoutDelay.Stop();
@@ -165,17 +166,17 @@ internal sealed partial class MainWindow : Window
             root.AllowDrop = true;
         }
         catch (Exception ex) { Program.Log("Drag and drop " + ex.Message); }
-        root.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
+        root.DragOver += (_, e) => { if (vm.Page!="files"&&e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
         root.Drop += (_, e) =>
         {
-            if (busy || closed || !e.DataView.Contains(StandardDataFormats.StorageItems))
+            if (vm.Page=="files" || busy || closed || !e.DataView.Contains(StandardDataFormats.StorageItems))
                 return;
             var def = e.GetDeferral();
             var data = e.DataView;
             Run(async () => { try { var files = await data.GetStorageItemsAsync(); await OnDrop(files); } finally { def.Complete(); } });
         };
         polling.Tick += async (_, _) => await Poll();
-        Closed += (_, _) => { closed = true; polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); vm.DisposeLibrary(); };
+        Closed += (_, _) => { closed = true; polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); CloseFileManager(); vm.DisposeLibrary(); };
         AppWindow.Closing += (_, e) =>
         {
             // The native tray's Exit removes running.lock before asking this
@@ -271,6 +272,7 @@ internal sealed partial class MainWindow : Window
         delay.Stop();
         var started=Stopwatch.GetTimestamp();
         var previous=vm.Page;
+        if(previous=="files"&&page!="files")CancelFileLoads();
         vm.NavigateCommand.Execute(page);
         if(previous!=vm.Page) { Transition(started); PlayWorkspaceSound(); }
     }
@@ -334,6 +336,7 @@ internal sealed partial class MainWindow : Window
     }
     async Task Refresh()
     {
+        if(vm.Page=="files"){await ReloadFilePanes();return;}
         await vm.Read(true);
         optionsId = "";
         Draw();
@@ -415,6 +418,9 @@ internal sealed partial class MainWindow : Window
                     break;
                 case "about":
                     About();
+                    break;
+                case "files":
+                    FilePage();
                     break;
             }
             if (vm.Safe)

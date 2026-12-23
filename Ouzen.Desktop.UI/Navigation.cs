@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
         }
         void Cycle(int step)
         {
-            var pages = Program.Pages[..10];
+            var pages = Program.Pages.Where(p=>p!="about").ToArray();
             int current = Array.IndexOf(pages,vm.Page);
             Go(pages[(Math.Max(0,current)+step+pages.Length)%pages.Length]);
         }
@@ -51,8 +51,8 @@ internal sealed partial class MainWindow
         Bind(VirtualKey.Tab, ctrl, () => Cycle(1));
         Bind(VirtualKey.Tab, ctrl | VirtualKeyModifiers.Shift, () => Cycle(-1));
         Bind(VirtualKey.Left, VirtualKeyModifiers.Menu, GoBack);
-        Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => Run(Refresh));
-        Bind(VirtualKey.O, ctrl, () => Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path))));
+        Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);});
+        Bind(VirtualKey.O, ctrl, () => {if(vm.Page=="files")_=ChooseFileFolder(activeFilePane);else Run(async () => await AddFiles((await Pick(true, Extensions)).Select(item => item.Path)));});
     }
     readonly List<Button> railButtons=new();
     string railSignature="";
@@ -106,8 +106,8 @@ internal sealed partial class MainWindow
         rail.CornerRadius = new CornerRadius(collapsed ? 38 : 27);
         nav.Spacing = collapsed ? 6 : 4;
         string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}";
-        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
-            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
+        string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج", "مدير الملفات"] :
+            ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About", "File Manager"];
         if(railSignature!=signature){
         nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
         var name = Stack(1);
@@ -158,7 +158,7 @@ internal sealed partial class MainWindow
         brand.Children.Add(collapse);
         brand.Children.Add(new Border { Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,0),Background=Brush("#FFFFFF",25),IsHitTestVisible=false });
         if (!Program.Launched) collapse.Focus(FocusState.Programmatic);
-        string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946"];
+        string[] icons = ["\uE80F","\uEB9F","\uECA5","\uE7F4","\uE81E","\uE790","\uE771","\uE945","\uE9D9","\uE713","\uE946","\uE8B7"];
         for(int i=0;i<labels.Length;++i)
         {
             string page = Program.Pages[i];
@@ -213,7 +213,7 @@ internal sealed partial class MainWindow
         }
         for(int i=0;i<railButtons.Count;i++){
             var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
-            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/10),36,49);
+            b.Height=i==10?35:Math.Clamp(Math.Floor((root.ActualHeight-215)/11),36,49);
             b.Background = active ? RailSelection(Ar) : Brush("#000000",0);
             b.BorderBrush = active ? Brush(RailHighlight,156) : Brush("#000000",0);
             b.Foreground = Brush("#F5F6F1");
@@ -230,7 +230,7 @@ internal sealed partial class MainWindow
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
-        shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => Run(Refresh)));
+        shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);}));
         shortcuts.Children.Add(QuickSearchButton());
         if (width>1000)
             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
@@ -242,7 +242,7 @@ internal sealed partial class MainWindow
             shortcut.CornerRadius=new CornerRadius(21);
             shortcut.MinHeight=36;
         }
-        search.PlaceholderText = library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
+        search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(search,"Ouzen.Toolbar.Search");
         search.Background = Brush(elevated);
@@ -297,6 +297,7 @@ internal sealed partial class MainWindow
             "widgets"=>L("Add useful tools to your desktop.", "أضف أدوات تفاعلية إلى سطح مكتبك."),
             "dock"=>L("Customize your application dock.", "رتّب تطبيقاتك واضبط شكل الشريط وموقعه."),
             "groups"=>L("Organize your files with virtual groups.", "نظّم اختصاراتك في مجموعات دون نقل الملفات."),
+            "files"=>L("Browse local folders and manage files safely.", "تصفّح المجلدات المحلية وأدِر ملفاتك بأمان."),
             "themes"=>L("Choose a look for your entire desktop.", "اختر مظهرًا متناسقًا لسطح مكتبك."),
             "profiles"=>L("Switch desktop modes manually or automatically.", "بدّل إعدادات سطح المكتب حسب نشاطك."),
             "personal"=>L("Customize Windows appearance and desktop icons.", "خصّص مظهر ويندوز وأيقونات سطح المكتب."),

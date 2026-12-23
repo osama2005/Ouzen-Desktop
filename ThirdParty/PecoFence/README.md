@@ -14,3 +14,24 @@ core process, and stop gracefully when Ouzen stops. PecoFence's independent
 startup, usage statistics, updater, and automatic plugin checks are disabled.
 Plugin browsing/install remains an explicit user action. File operations
 initiated by the user in a native fence retain the original PecoFence semantics.
+
+Desktop icon restoration uses an exclusive crash-recovery marker in
+`%LOCALAPPDATA%/OuzenDesktop/OrganizerEngine/icons-hidden.marker` (or the same
+branded path under the temporary directory only if Windows cannot resolve local
+application data). A verified marker write must succeed before our hide is sent.
+An in-flight current marked hide is reconciled before cancelling retries so a
+rapid Show Windows desktop request restores only icons the embedded engine owns.
+If Explorer cannot confirm restoration after a bounded retry, fences stay visible
+and the temporary Windows-desktop transition rolls back; a notification explains
+the failed change. Initially user-hidden icons are left alone. The watchdog
+receives only this exact private marker path and validates the recognized marker
+contents and exact bundled executable on its retained process handle. A watchdog
+that starts too late to verify the engine fails closed; the next embedded start
+can recover only a recognized marker in its own private directory. PecoFence/OpenFence standalone
+markers are neither consulted, migrated nor removed.
+
+Close Ouzen normally before upgrading from 1.6.0. A crashed earlier embedded build
+may have left a legacy shared marker or hidden icons. This version cannot safely
+infer who owns that old marker; if necessary restore the desired desktop icon
+visibility using Windows' own desktop View menu after closing the old engine.
+The new version does not modify legacy markers of uncertain ownership.

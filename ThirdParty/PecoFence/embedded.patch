@@ -1,3 +1,286 @@
+diff --git a/crates/app/src/anchor.rs b/crates/app/src/anchor.rs
+index b4161e0..6577309 100644
+--- a/crates/app/src/anchor.rs
++++ b/crates/app/src/anchor.rs
+@@ -404,0 +405,5 @@ struct DesktopIcons {
++    // A crash marker present before this embedded run (never one from standalone PecoFence).
++    recovery_marker: bool,
++    // This run successfully wrote its private marker and sent a hide request that can
++    // still be outstanding. Mere marker existence is not proof of a current request.
++    marked_hide_requested: bool,
+@@ -406,2 +411 @@ struct DesktopIcons {
+-    /// Exit left the icons hidden on purpose (`keep_icons_hidden`). Always in our own folder,
+-    /// where the next start and the uninstaller look, also when `marker` is the legacy one.
++    /// Exit left the icons hidden on purpose (`keep_icons_hidden`), in our own folder.
+@@ -423 +427 @@ struct DesktopIcons {
+-        std::sync::mpsc::Receiver<()>,
++        std::sync::mpsc::Receiver<bool>,
+@@ -430,0 +435,24 @@ struct DesktopIcons {
++const HIDE_MARKER_MAGIC: &[u8] = b"pecofence hid desktop icons\n";
++const KEPT_MARKER_MAGIC: &[u8] = b"pecofence keeps desktop icons hidden\n";
++
++fn marker_matches(path: &Path, magic: &[u8]) -> bool {
++    use std::io::Read;
++    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
++    if !meta.file_type().is_file() || meta.len() != magic.len() as u64 {
++        return false;
++    }
++    let Ok(file) = std::fs::File::open(path) else { return false };
++    let mut bytes = Vec::with_capacity(magic.len() + 1);
++    file.take(magic.len() as u64 + 1).read_to_end(&mut bytes).is_ok() && bytes.as_slice() == magic
++}
++
++/// Is a hide that has not yet been adopted precisely our current marked request?
++/// No standalone marker, markerless hide, or unrelated user-hidden state is taken over.
++fn adopt_pending_hide(
++    owned: bool, pending: bool, marked_request: bool, marker_exists: bool,
++    outstanding: Option<bool>, hidden: bool,
++) -> bool {
++    !owned && pending && marked_request && marker_exists && outstanding != Some(false)
++        && (outstanding == Some(true) || hidden)
++}
++
+@@ -437,7 +465,5 @@ impl DesktopIcons {
+-            .join("PecoFence");
+-        // A second (test) instance keeps its own marker so it never adopts the main one's.
+-        let marker = match pecofence_core::brand::var("PECOFENCE_INSTANCE") {
+-            Ok(n) if !n.trim().is_empty() => format!("icons-hidden.{}.marker", n.trim()),
+-            _ => "icons-hidden.marker".to_string(),
+-        };
+-        Self::in_dir(&base, &marker)
++            .join("OuzenDesktop")
++            .join("OrganizerEngine");
++        // The embedded process deliberately has no named instance. Never adopt or
++        // remove PecoFence/OpenFence's standalone marker (even if it is left behind).
++        Self::in_dir(&base, "icons-hidden.marker")
+@@ -446,2 +471,0 @@ impl DesktopIcons {
+-    /// The marker named `name` in `base`, or in the legacy folder next to it if only that one
+-    /// has it.
+@@ -449,10 +473,2 @@ impl DesktopIcons {
+-        let current = base.join(name);
+-        let legacy = base
+-            .with_file_name(pecofence_core::brand::LEGACY_DATA_DIR)
+-            .join(name);
+-        let kept = current.with_extension("kept");
+-        let marker = if !current.exists() && legacy.exists() {
+-            legacy
+-        } else {
+-            current
+-        };
++        let marker = base.join(name);
++        let kept = marker.with_extension("kept");
+@@ -460,0 +477,2 @@ impl DesktopIcons {
++            recovery_marker: marker_matches(&marker, HIDE_MARKER_MAGIC),
++            marked_hide_requested: false,
+@@ -3058 +3076,6 @@ impl DesktopAnchor {
+-            tracing::info!("desktop icons hide asked while a show is still out; it goes after it");
++            // Do not send a hide behind an outstanding SHOW: its acknowledgement could
++            // race the worker and make our ownership flag ambiguous. The existing bounded
++            // pending retry will start a new hide only after SHOW has completed.
++            self.icons.pending = true;
++            tracing::info!("desktop icons hide deferred until outstanding show completes");
++            return false;
+@@ -3061,6 +3084,9 @@ impl DesktopAnchor {
+-            if self.icons.marker.exists() || kept.exists() {
+-                // Our previous run died without restoring them, or left them hidden on purpose
+-                // (`release_desktop_icons`), or Explorer answered our toggle late. Taking them
+-                // back lets exit restore or keep them as the setting says, and a fresh watchdog
+-                // covers a crash.
+-                if !self.marker_written() {
++            let our_hidden = self.icons.we_hid_them
++                || (marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC)
++                    && (self.icons.recovery_marker || self.icons.marked_hide_requested))
++                || marker_matches(&kept, KEPT_MARKER_MAGIC);
++            if our_hidden {
++                // Only a previous embedded crash, its own kept marker, or our current
++                // verified marked request may be adopted. A marker still being written
++                // before a hide was sent does not establish ownership.
++                if !marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC) && !self.marker_written() {
+@@ -3071,0 +3098,2 @@ impl DesktopAnchor {
++                self.icons.recovery_marker = false;
++                self.icons.marked_hide_requested = false;
+@@ -3073,0 +3102,4 @@ impl DesktopAnchor {
++                self.cancel_pending_hide();
++                if self.icons.marker.exists() && !self.icons.recovery_marker {
++                    self.remove_marker_later(self.icons.marker.clone(), "unused private hide marker");
++                }
+@@ -3083,0 +3116,17 @@ impl DesktopAnchor {
++        // The exact private recovery marker must really have been written before this
++        // process ever issues a hide. A write failure is not a successful marker.
++        if shell_icons::desktop_icons_hidden() && shell_icons::toggle_out() != Some(true) {
++            // The shell became hidden while the marker was being written. Only an already
++            // issued marked request or our recognized recovery state proves ownership.
++            if self.icons.we_hid_them || self.icons.marked_hide_requested || self.icons.recovery_marker {
++                self.icons.we_hid_them = true;
++                self.icons.recovery_marker = false;
++                self.icons.marked_hide_requested = false;
++                self.spawn_watchdog();
++            } else {
++                self.cancel_pending_hide();
++                self.remove_marker_later(self.icons.marker.clone(), "icons hidden before our request");
++            }
++            return true;
++        }
++        self.icons.marked_hide_requested = true;
+@@ -3086,0 +3136,2 @@ impl DesktopAnchor {
++                self.icons.recovery_marker = false;
++                self.icons.marked_hide_requested = false;
+@@ -3101,0 +3153,2 @@ impl DesktopAnchor {
++                self.icons.marked_hide_requested = false;
++                self.icons.recovery_marker = false;
+@@ -3116,0 +3170,7 @@ impl DesktopAnchor {
++        // Never truncate an already valid recovery marker merely to adopt/retry it.
++        // Respect outstanding removal ordering in the worker, so we cannot race a queued deletion.
++        if self.icons.marker_write.is_none() && self.icons.marker_removal.is_none()
++            && marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC)
++        {
++            return true;
++        }
+@@ -3135,2 +3195,4 @@ impl DesktopAnchor {
+-                    let written = std::fs::write(&marker, b"pecofence hid desktop icons\n");
+-                    let _ = std::fs::remove_file(&kept);
++                    let written = std::fs::write(&marker, HIDE_MARKER_MAGIC);
++                    if written.is_ok() {
++                        let _ = std::fs::remove_file(&kept);
++                    }
+@@ -3138 +3200 @@ impl DesktopAnchor {
+-                    let _ = tx.send(());
++                    let _ = tx.send(written.is_ok());
+@@ -3166,3 +3228,5 @@ impl DesktopAnchor {
+-                    let _ = std::fs::write(&self.icons.marker, b"pecofence hid desktop icons\n");
+-                    let _ = std::fs::remove_file(&self.icons.kept);
+-                    return true;
++                    let written = std::fs::write(&self.icons.marker, HIDE_MARKER_MAGIC).is_ok();
++                    if written {
++                        let _ = std::fs::remove_file(&self.icons.kept);
++                    }
++                    return written && marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC);
+@@ -3174 +3238,2 @@ impl DesktopAnchor {
+-            Ok(()) | Err(RecvTimeoutError::Disconnected) => true,
++            Ok(ok) => Some(ok),
++            Err(RecvTimeoutError::Disconnected) => Some(false),
+@@ -3179 +3244,5 @@ impl DesktopAnchor {
+-                rx.try_recv().is_ok()
++                match rx.try_recv() {
++                    Ok(ok) => Some(ok),
++                    Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(false),
++                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
++                }
+@@ -3182,6 +3251,10 @@ impl DesktopAnchor {
+-        if !written {
+-            tracing::info!(
+-                wait_ms = MARKER_WAIT.as_millis() as u64,
+-                "desktop icons hide waits: its marker is not written yet"
+-            );
+-            self.icons.marker_write = Some((rx, late));
++        match written {
++            Some(ok) => ok && marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC),
++            None => {
++                tracing::info!(
++                    wait_ms = MARKER_WAIT.as_millis() as u64,
++                    "desktop icons hide waits: its marker is not written yet"
++                );
++                self.icons.marker_write = Some((rx, late));
++                false
++            }
+@@ -3189 +3261,0 @@ impl DesktopAnchor {
+-        written
+@@ -3228,0 +3301,16 @@ impl DesktopAnchor {
++        // Explorer may have answered our marked pending hide before the retry adopted it.
++        // Capture this exact ownership BEFORE cancellation discards the pending request.
++        if adopt_pending_hide(
++            self.icons.we_hid_them,
++            self.icons.pending,
++            self.icons.marked_hide_requested,
++            marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC),
++            shell_icons::toggle_out(),
++            shell_icons::desktop_icons_hidden(),
++        ) {
++            self.icons.we_hid_them = true;
++            self.icons.recovery_marker = false;
++            tracing::info!("desktop icons marked pending hide adopted for restoration");
++            self.spawn_watchdog();
++        }
++        self.icons.marked_hide_requested = false;
+@@ -3399,0 +3488 @@ impl DesktopAnchor {
++        self.icons.recovery_marker = false;
+@@ -3402,0 +3492,6 @@ impl DesktopAnchor {
++    /// Does our owned icon restoration still need a confirmed Explorer answer?
++    pub fn owned_icon_restore_pending(&self) -> bool {
++        self.icons.we_hid_them
++            && (shell_icons::desktop_icons_hidden() || shell_icons::toggle_out().is_some())
++    }
++
+@@ -3458 +3553,5 @@ impl DesktopAnchor {
+-            let _ = std::fs::write(&self.icons.kept, b"pecofence keeps desktop icons hidden\n");
++            if std::fs::write(&self.icons.kept, KEPT_MARKER_MAGIC).is_err() {
++                tracing::warn!("could not write private kept marker; restoring owned icons instead");
++                self.restore_desktop_icons();
++                return;
++            }
+@@ -3473 +3572 @@ impl DesktopAnchor {
+-        if !kept.exists() {
++        if !marker_matches(&kept, KEPT_MARKER_MAGIC) {
+@@ -3499 +3598 @@ impl DesktopAnchor {
+-        self.icons.marker.exists()
++        self.icons.recovery_marker && marker_matches(&self.icons.marker, HIDE_MARKER_MAGIC)
+@@ -3505,0 +3605 @@ impl DesktopAnchor {
++            self.icons.recovery_marker = false;
+@@ -3940,3 +4040,4 @@ mod tests {
+-    fn the_kept_marker_stays_in_our_folder_when_the_crash_marker_is_legacy() {
+-        let root = std::env::temp_dir().join(format!("pecofence-icons-{}", std::process::id()));
+-        let ours = root.join("PecoFence");
++    fn embedded_recovery_marker_never_consults_standalone_or_legacy() {
++        let root = std::env::temp_dir().join(format!("ouzen-icons-test-{}", std::process::id()));
++        let ours = root.join("OuzenDesktop").join("OrganizerEngine");
++        let standalone = root.join("PecoFence");
+@@ -3944,2 +4045,7 @@ mod tests {
+-        std::fs::create_dir_all(&legacy).unwrap();
+-        std::fs::write(legacy.join("icons-hidden.marker"), b"").unwrap();
++        for dir in [&standalone, &legacy, &ours] {
++            std::fs::create_dir_all(dir).unwrap();
++        }
++        let sentinels = [standalone.join("icons-hidden.marker"), legacy.join("icons-hidden.marker")];
++        for marker in &sentinels {
++            std::fs::write(marker, b"standalone sentinel").unwrap();
++        }
+@@ -3947 +4053 @@ mod tests {
+-        assert_eq!(icons.marker, legacy.join("icons-hidden.marker"));
++        assert_eq!(icons.marker, ours.join("icons-hidden.marker"));
+@@ -3948,0 +4055,9 @@ mod tests {
++        assert!(!icons.recovery_marker);
++        assert!(!icons.marked_hide_requested);
++        std::fs::write(&icons.marker, b"unrecognized marker").unwrap();
++        assert!(!DesktopIcons::in_dir(&ours, "icons-hidden.marker").recovery_marker);
++        std::fs::write(&icons.marker, HIDE_MARKER_MAGIC).unwrap();
++        assert!(DesktopIcons::in_dir(&ours, "icons-hidden.marker").recovery_marker);
++        for marker in &sentinels {
++            assert_eq!(std::fs::read(marker).unwrap(), b"standalone sentinel");
++        }
+@@ -3950,3 +4065,20 @@ mod tests {
+-        let icons = DesktopIcons::in_dir(&ours, "icons-hidden.test.marker");
+-        assert_eq!(icons.marker, ours.join("icons-hidden.test.marker"));
+-        assert_eq!(icons.kept, ours.join("icons-hidden.test.kept"));
++    }
++
++    #[test]
++    fn pending_restore_adopts_only_our_confirmed_marked_hide() {
++        for outstanding in [None, Some(true), Some(false)] {
++            for hidden in [false, true] {
++                for owned in [false, true] {
++                    for pending in [false, true] {
++                        for marked in [false, true] {
++                            for marker in [false, true] {
++                                let expect = !owned && pending && marked && marker
++                                    && outstanding != Some(false)
++                                    && (outstanding == Some(true) || hidden);
++                                assert_eq!(adopt_pending_hide(owned, pending, marked, marker, outstanding, hidden), expect);
++                            }
++                        }
++                    }
++                }
++            }
++        }
 diff --git a/crates/app/src/app/migrate.rs b/crates/app/src/app/migrate.rs
 index 853a20f..3bcea50 100644
 --- a/crates/app/src/app/migrate.rs
@@ -94,6 +377,45 @@ index 1edace9..318559f 100644
 @@ -93,0 +94,4 @@ impl App {
 +        // The embedded organizer never records or submits PecoFence usage reports.
 +        if crate::ouzen_owner_pid().is_some() {
++            return;
++        }
+diff --git a/crates/app/src/app/windows_desktop.rs b/crates/app/src/app/windows_desktop.rs
+index b409cee..806abef 100644
+--- a/crates/app/src/app/windows_desktop.rs
++++ b/crates/app/src/app/windows_desktop.rs
+@@ -52 +52 @@ impl App {
+-                app.windows_desktop_fences_go(hidden, out)
++                app.windows_desktop_fences_go(hidden, out, false)
+@@ -61 +61 @@ impl App {
+-    fn windows_desktop_fences_go(&mut self, hidden: bool, waited: bool) {
++    fn windows_desktop_fences_go(&mut self, hidden: bool, waited: bool, retried: bool) {
+@@ -72,0 +73,23 @@ impl App {
++        // A pending owned restore may now have sent its SHOW, or Explorer may have
++        // failed to answer. Do not hide our fences until our icons actually return.
++        // Give the asynchronous SHOW one more bounded answer interval (no UI-thread
++        // waiting), then roll back to normal fences-visible mode if still unconfirmed.
++        let pending = self.anchor.borrow().as_ref().is_some_and(|a| a.owned_icon_restore_pending());
++        if pending {
++            if !retried && pecofence_platform::shell_icons::toggle_out().is_some() {
++                self.after_icons_answer("windows desktop restore", move |app| {
++                    app.windows_desktop_fences_go(hidden, true, true)
++                });
++                return;
++            }
++            self.windows_desktop = false;
++            window::kill_timer(self.control.hwnd(), TIMER_WINDOWS_DESKTOP_FADE);
++            if let Some(a) = self.anchor.borrow_mut().as_mut() {
++                a.windows_desktop = false;
++                a.set_fences_hidden(false, true, "windows desktop restore unconfirmed");
++            }
++            tracing::warn!("windows desktop cancelled: owned icon restoration was not confirmed; fences kept visible");
++            self.toast(pecofence_core::i18n::text("桌面图标状态未能更改，请稍后重试。").to_string());
++            self.follow_desktop_paste(desktop::foreground_window());
++            return;
++        }
+@@ -99,0 +123,4 @@ impl App {
++        if self.anchor.borrow().as_ref().is_some_and(|a| a.owned_icon_restore_pending()) {
++            self.windows_desktop_fences_go(false, false, true);
 +            return;
 +        }
 diff --git a/crates/app/src/main.rs b/crates/app/src/main.rs
@@ -223,10 +545,32 @@ index a3bc1a7..b57a277 100644
 -            r"\\.\pipe\PecoFenceArabic.S-1-5-21-1-2-3-1001.test"
 +            r"\\.\pipe\OuzenOrganizer.S-1-5-21-1-2-3-1001.test"
 diff --git a/crates/platform/src/process.rs b/crates/platform/src/process.rs
-index 32e2dfc..56d181f 100644
+index 32e2dfc..31c96ec 100644
 --- a/crates/platform/src/process.rs
 +++ b/crates/platform/src/process.rs
-@@ -65,0 +66,11 @@ pub fn attend(pid: u32) -> Option<(u32, std::time::Duration, bool, u64)> {
+@@ -20,0 +21,10 @@ pub fn attend(pid: u32) -> Option<(u32, std::time::Duration, bool, u64)> {
++    attend_inner(pid, None)
++}
++
++/// Embedded watchdog: validate the executable using the very same process handle
++/// retained throughout attendance, before attaching a crash link or terminating it.
++pub fn attend_verified(pid: u32, expected: &std::path::Path) -> Option<(u32, std::time::Duration, bool, u64)> {
++    attend_inner(pid, Some(expected))
++}
++
++fn attend_inner(pid: u32, expected: Option<&std::path::Path>) -> Option<(u32, std::time::Duration, bool, u64)> {
+@@ -32,0 +43,10 @@ pub fn attend(pid: u32) -> Option<(u32, std::time::Duration, bool, u64)> {
++        if let Some(expected) = expected {
++            let mut buf = vec![0u16; 1024];
++            let mut len = buf.len() as u32;
++            let valid = QueryFullProcessImageNameW(h, 0, windows_core::PWSTR(buf.as_mut_ptr()), &mut len).as_bool()
++                && String::from_utf16_lossy(&buf[..len as usize]).eq_ignore_ascii_case(&expected.to_string_lossy());
++            if !valid {
++                let _ = CloseHandle(h);
++                return None;
++            }
++        }
+@@ -65,0 +86,11 @@ pub fn attend(pid: u32) -> Option<(u32, std::time::Duration, bool, u64)> {
 +/// Wait for the controlling Ouzen process. Never terminates or modifies that process.
 +pub fn wait_owner_exit(pid: u32) {
 +    unsafe {
@@ -239,14 +583,74 @@ index 32e2dfc..56d181f 100644
 +}
 +
 diff --git a/crates/watchdog/src/main.rs b/crates/watchdog/src/main.rs
-index de86e66..820c9ba 100644
+index de86e66..310d3c4 100644
 --- a/crates/watchdog/src/main.rs
 +++ b/crates/watchdog/src/main.rs
 @@ -32 +32 @@ fn main() {
 -    let instance = pecofence_core::brand::var("PECOFENCE_INSTANCE").ok();
 +    let instance: Option<String> = None;
-@@ -42,0 +43 @@ fn main() {
+@@ -35,3 +35,17 @@ fn main() {
+-    // Block until the parent exits (or fails to open → it is already gone). Meanwhile its
+-    // crash dump is written from here, and a PecoFence whose dump does not finish is ended.
+-    let exit = process::attend(pid);
++    // This embedded watchdog belongs only to the exact bundled engine and its exact
++    // private marker. Do not attend an arbitrary PID or consult standalone markers.
++    let expected_marker = pecofence_platform::shell::local_app_data()
++        .map_or_else(|_| std::env::temp_dir(), |(dir, _)| dir)
++        .join("OuzenDesktop").join("OrganizerEngine").join("icons-hidden.marker");
++    if !args.iter().any(|arg| arg == "--ouzen-owner")
++        || !marker.to_string_lossy().eq_ignore_ascii_case(&expected_marker.to_string_lossy())
++    {
++        return;
++    }
++    let Ok(exe) = std::env::current_exe() else { return };
++    let Some(expected_engine) = exe.parent().map(|dir| dir.join("pecofence.exe")) else { return };
++    // Validate the exact executable on the retained handle. A watchdog that starts
++    // too late to verify its parent fails closed; the next embedded start can recover
++    // an exact valid private marker. Never attend a recycled or unrelated PID.
++    let Some(exit) = process::attend_verified(pid, &expected_engine) else { return };
++    let exit = Some(exit);
+@@ -42,0 +57 @@ fn main() {
 +        && !args.iter().any(|arg| arg == "--ouzen-owner")
+@@ -133,0 +149,12 @@ fn restart(
++fn known_private_marker(marker: &Path) -> bool {
++    use std::io::Read;
++    const MAGIC: &[u8] = b"pecofence hid desktop icons\n";
++    let Ok(meta) = std::fs::symlink_metadata(marker) else { return false };
++    if !meta.file_type().is_file() || meta.len() != MAGIC.len() as u64 {
++        return false;
++    }
++    let Ok(file) = std::fs::File::open(marker) else { return false };
++    let mut bytes = Vec::with_capacity(MAGIC.len() + 1);
++    file.take(MAGIC.len() as u64 + 1).read_to_end(&mut bytes).is_ok() && bytes.as_slice() == MAGIC
++}
++
+@@ -135 +162 @@ fn restore_icons(marker: &Path, mutex: &str) {
+-    if !marker.exists() {
++    if !known_private_marker(marker) {
+@@ -147 +174 @@ fn restore_icons(marker: &Path, mutex: &str) {
+-        if window::SingleInstance::is_held(mutex) {
++        if window::SingleInstance::is_held(mutex) || !known_private_marker(marker) {
+@@ -162 +189,3 @@ fn restore_icons(marker: &Path, mutex: &str) {
+-            let _ = std::fs::remove_file(marker);
++            if !window::SingleInstance::is_held(mutex) && known_private_marker(marker) {
++                let _ = std::fs::remove_file(marker);
++            }
+@@ -170 +199,13 @@ mod tests {
+-    use super::{crashed, now_secs, restarted_within};
++    use super::{crashed, known_private_marker, now_secs, restarted_within};
++
++    #[test]
++    fn only_recognized_embedded_marker_is_recoverable() {
++        let path = std::env::temp_dir().join(format!("ouzen-wd-marker-test-{}", std::process::id()));
++        let _ = std::fs::remove_file(&path);
++        assert!(!known_private_marker(&path));
++        std::fs::write(&path, b"random marker").unwrap();
++        assert!(!known_private_marker(&path));
++        std::fs::write(&path, b"pecofence hid desktop icons\n").unwrap();
++        assert!(known_private_marker(&path));
++        std::fs::remove_file(path).unwrap();
++    }
 diff --git a/ui/settings.html b/ui/settings.html
 index 9ea3c72..f99e011 100644
 --- a/ui/settings.html

@@ -44,6 +44,10 @@ internal sealed partial class MainWindow
     {
         if(!CheckLibrary)return;
         if(vm.Page!="home")throw new InvalidOperationException("Expected dashboard startup, got "+vm.Page);
+        if(Environment.GetEnvironmentVariable("OUZEN_CHECK_FILES")=="1"){
+            await CheckFileManagerAsync();
+            return;
+        }
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_ORGANIZER") is "bootstrap" or "startup"){
             await CheckOrganizerAsync(Environment.GetEnvironmentVariable("OUZEN_CHECK_ORGANIZER")!);
             return;
@@ -57,7 +61,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.6.0";
+            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.7.0";
             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));

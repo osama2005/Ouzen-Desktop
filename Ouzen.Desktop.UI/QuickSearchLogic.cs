@@ -33,6 +33,7 @@ internal static class QuickSearchLogic
         Page("monitor","System Monitor","مراقبة النظام","cpu ram gpu network battery usage performance أداء موارد"),
         Page("settings","Settings","الإعدادات","settings preferences ضبط خيارات"),
         Page("about","About","حول البرنامج","version about details إصدار"),
+        Page("files","File Manager","مدير الملفات","files folders dual panes tabs explorer preview مدير ملفات مجلدات مستكشف معاينة"),
         Settings("general","Language and startup","اللغة وبدء التشغيل","general language startup windows login tray close minimize عام تشغيل بداية ويندوز إغلاق تصغير خلفية خروج"),
         Settings("appearance","Appearance and colors","المظهر والألوان","theme dark light accent contrast motion text scale sidebar preview ثيم فاتح داكن لون حركة معاينة خط قائمة نص"),
         Settings("performance","Performance settings","إعدادات الأداء","fps battery hardware acceleration low high refresh limit سلاسة إطارات طاقة بطارية توفير معالج"),

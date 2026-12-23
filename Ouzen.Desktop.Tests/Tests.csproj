@@ -6,7 +6,7 @@
   <Nullable>enable</Nullable>
  </PropertyGroup>
  <ItemGroup>
-  <Compile Remove="UpdaterFixtures/**/*.cs"/>
+  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/Packages.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/Backup.cs"/>
   <Compile Include="../Ouzen.Desktop.UI/LoginStartup.cs"/>

@@ -1,10 +1,28 @@
 # Ouzen Desktop
 
-[العربية](README.md) · [Download 1.6.0: installer or portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.6.0)
+[العربية](README.md) · [Download 1.7.0: installer or portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.7.0)
 
 A Windows x64 desktop customization app by أسامة محمد الحاج. The desktop shortcut opens Home in WinUI 3. The sidebar gives direct access to all sections, on the left in English and the right in Arabic. Use the fold button in its header. Choose Ouzen Desktop - Quick from Start for the lightweight native controls. The launcher also falls back to Quick if WinUI cannot start. The native background engine stays active when you close the window. Use Exit and restore from the tray to stop it. No account, paid tier or mandatory network connection.
 
-## What's new in 1.6.0
+## File Manager in 1.7.0
+
+Ouzen File Manager is a standalone page in the full interface for browsing and working with local files. It does not replace Windows Explorer, change the system taskbar or change file associations. The concept is inspired by [rustyfiles](https://www.rustyfiles.com/); Ouzen uses its own implementation and does not incorporate the rustyfiles application, executable or branding. Previous wallpaper, widget, PecoFence organizer and desktop customization sections remain.
+
+1. Open **File Manager** in the sidebar. Choose a location from **Pinned locations**, choose a folder, or enter a fully qualified local folder path and press **Go**. Use breadcrumbs, Back, Forward and Up. **Pin current folder** and **Unpin current folder** save or remove local location shortcuts.
+2. Press **+** to open a new tab (up to eight per pane). Choose **Dual pane** to work with two folders at once or **Single pane** to return to one. Select the active pane, then an individual item. Filename filtering and sorting by name, modified date or size apply within the current folder only. Clear the filename filter field and press Filter to restore the complete bounded result list. Choose **Cancel reading** to stop a pending folder read.
+3. **Preview** (or Space on a selected file) displays supported UTF‑8 text up to 256 KiB, supported images up to 16 MiB, and the first page of a PDF up to 24 MiB. Preview does not run executables. Use **Open** or **Open folder in Explorer** for unsupported formats and workflows.
+4. **Copy** preserves the source file or folder. In dual-pane mode the destination is the other pane; in single-pane mode you choose the destination folder. Review both paths in the confirmation. Existing destinations are never overwritten. A folder copy is staged before appearing at its final destination; an abrupt shutdown may leave staging files. **Move** and **Rename** stay on the same volume and never overwrite an existing item.
+5. **Undo last file move** restores the last moved or renamed file up to 64 MiB only if its Windows identity, modification time, size and main contents remain unchanged and its original path is free. Folder copy/move and deletion have no guaranteed undo; changed files and occupied original paths are not overwritten.
+6. **Recycle file** sends one selected regular file on a fixed local drive to the native Windows Recycle Bin. Ouzen offers no permanent-delete command. If Windows warns that recycling is unavailable, cancel that warning. Use the Recycle Bin to restore needed files; never recycle an important file just to test the feature.
+
+**Limits:** a folder view is bounded to 4,000 results and 30,000 scanned names; recursive folder copying is limited to 30,000 entries. There is no whole-device or file-content search, network browsing, device indexing, following NTFS links or cloud placeholders, automatic file movement or changing default Windows applications. Use Windows Explorer for larger folders or unsupported tasks. See [File Manager details](docs/FILE-MANAGER.md).
+
+These actual **1.7.0** captures show the top of the File Manager page on a hosted Windows fixture, including the tabs, pinned locations and folder paths. Scroll down for the file lists and lower action controls.
+
+![Ouzen Desktop 1.7.0 File Manager, English single pane with pinned locations and synthetic folder path](docs/screens/v1.7.0/Files-single-EN.png)
+![Ouzen Desktop 1.7.0 File Manager, English dual panes with synthetic local folders](docs/screens/v1.7.0/Files-dual-EN.png)
+
+## Introduced in 1.6.0 (retained in later versions)
 
 - **Window and navigation:** genuine native Windows title bar with proper minimize/maximize/close and drag area; sidebar on the right in Arabic and the left in English. The Graphite & Lime workspace palette uses calm neutral cards; prior palettes and explicitly selected preferences remain.
 - **Appearance preview:** in **Settings → Appearance**, try the palette, light/dark/system, accent, typography, scale and sidebar. **Apply appearance** commits the changed style fields; **Cancel preview** or leaving the page discards staged changes. **Restore previous look** restores the last applied style changes, not other settings. Widgets keep their independent appearance and the dock-motion option takes effect on Apply only.
@@ -23,6 +41,8 @@ A Windows x64 desktop customization app by أسامة محمد الحاج. The d
 Open **Desktop Organization → Enable organizer** and confirm. Existing legacy Ouzen groups are retained but temporarily hidden. Automatic grouping does not move your files. Create a fence, a live folder portal, or a smart fence using a saved search. **Full organizer settings** opens the original advanced settings; native fence menus expose the original grouping, tabs, rules, exclusions, locking, and presentation options. Use **Show Windows desktop** and **Return to fences** to switch views, or **Stop organizer** to restore normal desktop management. The opt-in **Start organizer when Ouzen starts** choice is separate and off by default.
 
 The embedded organizer uses a separate profile in `%LOCALAPPDATA%\OuzenDesktop\OrganizerEngine` and a dedicated local IPC endpoint, with the shared exclusion mutex preventing concurrent standalone PecoFence. Close the standalone copy before enabling it; its configuration is not imported or modified. The standalone updater, independent startup, usage statistics and automatic plugin checks are disabled. Plugin browsing/install is an explicit user action. Native manual file operations still affect the real files (move, rename or delete, just as Explorer does). Layout snapshots record panel layouts, not file contents. Microsoft Edge WebView2 is needed for the original settings UI.
+
+**Windows desktop icon restoration in 1.7.0:** the rapid transition between the organizer and the Windows desktop has an improved ownership check. The embedded engine stores a private recovery marker at `%LOCALAPPDATA%/OuzenDesktop/OrganizerEngine/icons-hidden.marker` and verifies its own hide request. It does not consult, migrate or remove the standalone PecoFence/OpenFence markers of unknown ownership. If Explorer cannot confirm restoration after a bounded retry, fences remain visible and the temporary transition is rolled back rather than blanking the desktop. Icons hidden independently by the user are not meant to be modified. After a crash in an older release, close the old engine and use Windows' desktop **View** menu to restore the icon visibility you want if necessary. Restoration is not guaranteed when Explorer is hung or the watchdog starts too late to verify its engine; a recognized private Ouzen marker can be recovered on a later own startup.
 
 **Attribution:** actual [Arabic PecoFence stable 0.5.7 source](https://github.com/osama2005/PecoFence/tree/293686b71287668875d2af5270d228d862067ecf), based on [Dayuan Jiang and PecoFence contributors](https://github.com/DayuanJiang/PecoFence), Apache-2.0. See [the pinned source and embedded changes](ThirdParty/PecoFence/README.md). License and third-party notices accompany the engine binaries.
 
@@ -103,7 +123,7 @@ Select a card to see its settings. Press it again for a separate details view. C
 
 **From 1.4.0 onward:** in the installed full UI, use **Settings → Updates → Check now** and choose **Download update** when a newer stable version appears. After the size and GitHub SHA‑256 check, choose **Open installer**. This restores temporary Windows changes and opens the normal installer. No download or install starts automatically. The checksum is not a publisher signature.
 
-**From 1.3.0 or earlier, or if the in-app update is unavailable:** exit via **Exit and restore** in the tray and run the x64 installer from [the 1.6.0 release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.6.0) with the same Windows account and existing installation folder. The installer keeps the user data directory.
+**From 1.3.0 or earlier, or if the in-app update is unavailable:** exit via **Exit and restore** in the tray and run the x64 installer from [the 1.7.0 release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.7.0) with the same Windows account and existing installation folder. The installer keeps the user data directory.
 
 Portable and unregistered copies are updated manually: close the previous instance, extract the full portable ZIP into a separate folder and open `OuzenDesktop.exe`. Keep the application files together and do not run both versions at the same time. The daily stable-release check can be disabled under Settings → Updates; local manifest verification is separate.
 
@@ -111,9 +131,15 @@ For maintainers: publish a stable latest release with a three-part numeric tag, 
 
 The short page transition follows Windows animation preferences. Use Settings → Appearance → Reduce page motion to turn it off.
 
+## 1.7.0 verification
+
+The exact candidate portable payload passed nine separate hosted Windows Server 2025 runtime lanes after the successful build. Upgrading from 1.6.0 retained prior preferences and the shortcut; the 559 installed application files matched the portable payload, and clean reinstall also matched. Independent actual English and Arabic File Manager UIA tests verified dual panes, tabs, restoring all three synthetic files after clearing the name filter, no-overwrite copy, move, verified undo and actual Windows Recycle Bin membership. The native organizer tests verified four rapid hide/restore cycles, initially user-hidden icons and synthetic standalone/legacy markers untouched, private marker lifecycle, fence and snapshot persistence, mutual exclusion, close-to-tray, true exit, opt-in startup and actual controlled owner-process crash restoration. The embedded engine build passed 1,176 Rust tests; the build passed 39 File Manager fixture checks, with an additional native Recycle Bin check in the hosted capture lane. These are hosted-runner results, not physical Windows 10/11 hardware tests or a guarantee for every failure condition.
+
+The four new screenshots above are actual 1536×864 captures from the exact candidate portable application in Arabic and English, not mockups. [Build, runtime tests and screenshot capture run](https://github.com/osama2005/Ouzen-Desktop/actions/runs/51410184741).
+
 ## 1.6.0 screenshot verification
 
-The new images above were captured from the exact production portable payload on separate Arabic and English Windows Server 2025 hosted sessions. The runs pinned the portable SHA-256, rendered these actual pages, captured only the Ouzen window at 1024×720, and completed a normal engine shutdown. All five Arabic designs are visible in the gallery. The Desktop Organization screenshot depicts the organizer **off**, before activation; it is not a capture of the running native PecoFence editor. Screenshots alone are not comprehensive functional or physical Windows 10/11 hardware tests. [Actual capture run](https://github.com/osama2005/Ouzen-Desktop/actions/runs/51393752009).
+The images labeled 1.6.0 above were captured from the exact production portable payload on separate Arabic and English Windows Server 2025 hosted sessions. The runs pinned the portable SHA-256, rendered these actual pages, captured only the Ouzen window at 1024×720, and completed a normal engine shutdown. All five Arabic designs are visible in the gallery. The Desktop Organization screenshot depicts the organizer **off**, before activation; it is not a capture of the running native PecoFence editor. Screenshots alone are not comprehensive functional or physical Windows 10/11 hardware tests. [Actual capture run](https://github.com/osama2005/Ouzen-Desktop/actions/runs/51393752009).
 
 ## Prior release verification (1.5.0)
 
@@ -125,7 +151,7 @@ A separate Windows Server 2025 run of the same package created the replacement D
 
 ### Actual application screenshots
 
-These are historical real English-language stills from the tested preceding 1.5.0 app, not new 1.6.0 captures.
+These are historical real English-language stills from the tested preceding 1.5.0 app, not new 1.7.0 captures.
 
 ![Home with collapsed sidebar](docs/screens/v1.5.0/home-EN.png)
 
