@@ -23,28 +23,35 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify exact base and patch on disposable runner
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          if ((git rev-parse 'HEAD^') -cne $env:PATCH_COMMIT -or (git rev-parse 'HEAD^^') -cne $env:PINNED_BASE) { throw 'Unexpected candidate ancestry' }
+          if ((git rev-parse 'HEAD^') -cne '284a6afb8b5abec8340a0ea3ed6d9c903641048d' -or (git rev-parse 'HEAD~2') -cne $env:PATCH_COMMIT -or (git rev-parse 'HEAD~3') -cne $env:PINNED_BASE) { throw 'Unexpected candidate ancestry' }
           $workflowOnly = @(git diff-tree --no-commit-id --name-only -r HEAD)
           if ($workflowOnly.Count -ne 1 -or $workflowOnly[0] -cne '.github/workflows/ouzen-windows-verify-only.yml') { throw 'Unexpected workflow commit scope' }
           $patch = 'ouzen-desktop-1.4.0-verification.patch'
           $patchOnly = @(git diff-tree --no-commit-id --name-only -r $env:PATCH_COMMIT)
           if ($patchOnly.Count -ne 1 -or $patchOnly[0] -cne $patch) { throw 'Unexpected patch commit scope' }
           if (Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop") { throw 'Expected an unused Windows profile' }
-          git config core.autocrlf false
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot set exact line endings' }
-          git checkout-index --all --force
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot restore exact checkout bytes' }
-          if ((Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PATCH_SHA256) { throw 'Candidate patch digest mismatch' }
-          git apply --check --index -- $patch
-          if ($LASTEXITCODE -ne 0) { throw 'Candidate does not apply cleanly' }
-          git apply --index -- $patch
-          if ($LASTEXITCODE -ne 0) { throw 'Patch application failed' }
+          $patchPath = (Resolve-Path -LiteralPath $patch).Path
+          if ((Get-FileHash -LiteralPath $patchPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PATCH_SHA256) { throw 'Candidate patch digest mismatch' }
+          git config --local core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot pin exact Git checkout line endings' }
+          $source = Join-Path $env:RUNNER_TEMP 'ouzen-exact-source'
+          git worktree add --detach -- $source $env:PINNED_BASE
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare fresh pinned worktree' }
+          Set-Location -LiteralPath $source
+          git apply --check --cached -- $patchPath
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate does not apply to pinned Git index' }
+          git apply --cached -- $patchPath
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate index patch application failed' }
+          git checkout-index --all --force --index
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot populate fresh worktree from patched index' }
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { throw 'Worktree differs from patched index' }
           $applied = @(git diff --cached --name-only)
           if ($applied.Count -ne 41 -or @($applied | Where-Object { $_ -notmatch '^(Build\.ps1|Ouzen\.Desktop\.[A-Za-z]+/[A-Za-z0-9_./-]+)$' }).Count -ne 0) { throw 'Unexpected source overlay paths' }
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
@@ -59,6 +66,7 @@ jobs:
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
       - name: Validate Windows toolchain and C++ regression tests
         shell: pwsh
+        working-directory: ${{ runner.temp }}/ouzen-exact-source
         env:
           MSYS2_BASE: ${{ steps.mingw.outputs.msys2-location }}
         run: |
@@ -81,11 +89,13 @@ jobs:
           }
       - name: Run simulated HTTP updater fixtures
         shell: pwsh
+        working-directory: ${{ runner.temp }}/ouzen-exact-source
         run: |
           dotnet run --project Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Updater fixtures failed' }
       - name: Build Windows app, native components and NSIS installer
         shell: pwsh
+        working-directory: ${{ runner.temp }}/ouzen-exact-source
         run: |
           if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and !(Get-Command makensis -ErrorAction SilentlyContinue)) {
             choco install nsis --yes --no-progress
@@ -97,6 +107,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Build altered tracked product sources' }
       - name: Package exact portable files and checksums
         shell: pwsh
+        working-directory: ${{ runner.temp }}/ouzen-exact-source
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'ouzen-verified-assets'
           New-Item -ItemType Directory -Path $out | Out-Null
@@ -107,6 +118,7 @@ jobs:
           Get-ChildItem $out -File | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name } | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
       - name: Verify Windows launch, views, widgets, installer and upgrade
         shell: pwsh
+        working-directory: ${{ runner.temp }}/ouzen-exact-source
         run: |
           $old = Join-Path $env:RUNNER_TEMP 'OuzenDesktop-1.3.0-x64-Setup.exe'
           Invoke-WebRequest 'https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.3.0/OuzenDesktop-1.3.0-x64-Setup.exe' -OutFile $old
