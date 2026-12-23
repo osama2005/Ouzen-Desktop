@@ -30,7 +30,19 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $workflowHead=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $revision=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $revision.Count -ne 2 -or $revision[1] -cne '9502f6cc82b776113dd1d0876715b5d9c67f0f27'){
+            throw 'Expected only a verification repair atop the known previous HEAD'
+          }
+          $revisionPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $revision[0])
+          if($LASTEXITCODE -ne 0 -or $revisionPaths.Count -ne 1 -or $revisionPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'Repair may modify exactly the verification workflow'
+          }
+          $originalWorkflow=git rev-parse "$($revision[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $originalWorkflow -cne 'e77283cc7434803e135cd91948becf54ffd5881c'){
+            throw 'Prior workflow object did not match the approved original'
+          }
+          $workflowHead=(git rev-list --parents -n 1 $revision[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $workflowHead.Count -ne 2){throw 'Expected a single-parent workflow commit'}
           $patchHead=(git rev-list --parents -n 1 $workflowHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $patchHead.Count -ne 2 -or $patchHead[1] -cne $env:PINNED_BASE){
@@ -46,17 +58,30 @@ jobs:
           if($LASTEXITCODE -ne 0 -or $patchChanges.Count -ne 2 -or @(Compare-Object ($allow | Sort-Object) ($patchChanges | Sort-Object) -CaseSensitive).Count -ne 0){
             throw 'First commit must add only the two reviewed inert patches'
           }
-          # Restamp exact LF Git blobs for all tracked files after disabling worktree CRLF conversion locally.
-          git config --local core.autocrlf false
-          if($LASTEXITCODE -ne 0){throw 'Cannot set exact checkout byte mode'}
-          git checkout-index --all --force
-          if($LASTEXITCODE -ne 0){throw 'Cannot restamp exact checkout byte mode'}
+          # Use a new LF worktree rather than re-materializing an already checked out Windows tree.
+          $candidate=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $candidate){throw 'Refuse reuse of a worktree path'}
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $revision[0]
+          if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
+          Set-Location -LiteralPath $candidate
+          $env:GIT_CONFIG_COUNT='2'
+          $env:GIT_CONFIG_KEY_0='core.autocrlf'
+          $env:GIT_CONFIG_VALUE_0='false'
+          $env:GIT_CONFIG_KEY_1='core.eol'
+          $env:GIT_CONFIG_VALUE_1='lf'
+          $gotHead=git rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $revision[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          $unexpected=@(git status --porcelain=v1 --untracked-files=all)
+          if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
+          if($unexpected.Count){
+            $unexpected | ForEach-Object { Write-Host "Unexpected fresh worktree path: $_" }
+            throw 'Expected untouched detached verification worktree'
+          }
           $product='.github/qa/ouzen-desktop-1.5.0-integrated.patch'
           $smoke='.github/qa/ouzen-desktop-1.5.0-smoke.patch'
           foreach($spec in @(@{p=$product;h=$env:PRODUCT_PATCH_SHA},@{p=$smoke;h=$env:SMOKE_PATCH_SHA})){
             if((Get-FileHash -LiteralPath $spec.p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $spec.h){throw "Unreviewed patch $($spec.p)"}
           }
-          if (@(git status --porcelain --untracked-files=all).Count){throw 'Expected untouched verification checkout'}
           git apply --check --index --whitespace=error-all $product $smoke
           if($LASTEXITCODE -ne 0){throw 'Patch preflight failed; no build'}
           git apply --index --whitespace=error-all $product $smoke
@@ -112,6 +137,10 @@ jobs:
               throw "Unreviewed file $($item.Key)"
             }
           }
+          $candidateTreeBefore=git write-tree
+          if($LASTEXITCODE -ne 0 -or $candidateTreeBefore -cnotmatch '^[a-f0-9]{40}$'){throw 'Cannot record exact pre-build overlay tree'}
+          "OUZEN_EXACT_WORKTREE=$candidate" >> $env:GITHUB_ENV
+          "OUZEN_EXACT_TREE=$candidateTreeBefore" >> $env:GITHUB_ENV
           if (Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop") { throw 'Expected an unused application profile' }
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
@@ -128,6 +157,11 @@ jobs:
         env:
           MSYS2_BASE: ${{ steps.mingw.outputs.msys2-location }}
         run: |
+          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
+          Set-Location -LiteralPath $expected
+          $head=git rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
           $gccDir = Join-Path $env:MSYS2_BASE 'mingw64\bin'
           $gxx = Join-Path $gccDir 'g++.exe'
           if (!(Test-Path -LiteralPath $gxx)) { throw 'Expected MSYS2 x64 MinGW compiler' }
@@ -150,11 +184,21 @@ jobs:
       - name: Run secure updater fixtures using simulated HTTP responses
         shell: pwsh
         run: |
+          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
+          Set-Location -LiteralPath $expected
+          $head=git rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
           dotnet run --project Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Updater fixtures failed' }
       - name: Build exact portable and NSIS installer without installing the product
         shell: pwsh
         run: |
+          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
+          Set-Location -LiteralPath $expected
+          $head=git rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
           choco install nsis.portable --version=3.11.0 --source=https://community.chocolatey.org/api/v2/ --no-progress --yes
           if($LASTEXITCODE -ne 0){throw 'Pinned portable NSIS dependency did not install'}
           $nsis=(Get-Command makensis -ErrorAction Stop).Source
@@ -162,10 +206,10 @@ jobs:
           if($LASTEXITCODE -ne 0 -or $v -notmatch '^v3\.11$'){throw 'Unreviewed NSIS binary'}
           ./Build.ps1
           if(-not $?){throw 'Verified product build failed'}
-          git diff --exit-code
+          git -c core.autocrlf=false -c core.eol=lf diff --exit-code
           if($LASTEXITCODE -ne 0){throw 'Build changed tracked inputs vs exact staged overlay'}
           $candidateTree=git write-tree
-          if($LASTEXITCODE -ne 0 -or $candidateTree -cnotmatch '^[a-f0-9]{40}$'){throw 'Cannot attest exact candidate overlay tree'}
+          if($LASTEXITCODE -ne 0 -or $candidateTree -cne $env:OUZEN_EXACT_TREE){throw 'Candidate index no longer matches exact pre-build overlay tree'}
           $out=Join-Path $env:RUNNER_TEMP 'ouzen-150-evidence'
           if(Test-Path -LiteralPath $out){throw 'Expected unused staging'}
           $null=New-Item -ItemType Directory -Path $out
@@ -198,6 +242,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
+          $expected=Join-Path $env:RUNNER_TEMP "ouzen-150-overlay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if($env:OUZEN_EXACT_WORKTREE -cne $expected -or !(Test-Path -LiteralPath $expected -PathType Container)){throw 'Missing expected disposable candidate path'}
+          Set-Location -LiteralPath $expected
+          $head=git rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA){throw 'Unexpected candidate worktree HEAD'}
           if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected fresh disposable account'}
           $app=(Resolve-Path 'artifacts/app').Path
           $out=Join-Path $env:RUNNER_TEMP 'ouzen-150-evidence'
