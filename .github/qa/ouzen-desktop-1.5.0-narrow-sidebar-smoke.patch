@@ -1,0 +1,133 @@
+diff --git a/Ouzen.Desktop.Tests/Post150Smoke.ps1 b/Ouzen.Desktop.Tests/Post150Smoke.ps1
+index 6e8f2dd4360f60961a895c1f9e5ff7d5fddddb3f..8d006af833ff5978cb0eb9f5a5782c6b4e875501 100644
+--- a/Ouzen.Desktop.Tests/Post150Smoke.ps1
++++ b/Ouzen.Desktop.Tests/Post150Smoke.ps1
+@@ -13,6 +13,9 @@ public static class OuzenSmoke {
+   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string name,string title);
+   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string name,string title);
+   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
++  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
++  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
++  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint process);
+   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+@@ -105,21 +108,77 @@ function Capture([IntPtr]$h,[uint32]$id,[string]$Name) {
+ function WorkArea { $r=[OuzenSmoke+Rect]::new(); if(![OuzenSmoke]::SystemParametersInfo(48,0,[ref]$r,0)){throw 'Primary work area unavailable'}; "$($r.L),$($r.T),$($r.R),$($r.B)" }
+ $nl=@('Collapse sidebar','طي القائمة'); $ns=@('Expand sidebar','توسيع القائمة')
+ $widgets=@('Widgets','الويدجت'); $dock=@('Dock','شريط التطبيقات')
++$settings=Join-Path $env:LOCALAPPDATA 'OuzenDesktop\settings.json'
++function Read-SidebarPreference {
++  # The prior workflow required a fresh disposable account. Read only these two booleans.
++  if(!(Test-Path -LiteralPath $settings -PathType Leaf)){return $null}
++  $j=Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json -AsHashtable
++  if($null -eq $j){throw 'Candidate settings JSON did not contain an object'}
++  foreach($key in @('compact','expandSidebarOnNarrow')){
++    if($j.ContainsKey($key) -and $j[$key] -isnot [bool]){throw "Sidebar record $key did not store a boolean"}
++  }
++  [pscustomobject]@{
++    Compact=($j['compact'] -ceq $true)
++    NarrowExpand=($j['expandSidebarOnNarrow'] -ceq $true)
++  }
++}
++function ClientWidth([pscustomobject]$view) {
++  $r=[OuzenSmoke+Rect]::new()
++  if(!(Owns $view.Handle $view.Id) -or ![OuzenSmoke]::GetClientRect($view.Handle,[ref]$r)){return $null}
++  $dpi=[OuzenSmoke]::GetDpiForWindow($view.Handle)
++  if($dpi -eq 0 -or $r.R -le $r.L){return $null}
++  [pscustomobject]@{ Dips=($r.R-$r.L)*96.0/$dpi; Pixels=$r.R-$r.L; Dpi=$dpi }
++}
++function Fit-Narrow([pscustomobject]$view) {
++  $width=Wait-True {ClientWidth $view} 'Could not measure exact owned WinUI client width'
++  if($width.Dips -ge 1010){
++    $outer=[OuzenSmoke+Rect]::new()
++    if(!(Owns $view.Handle $view.Id) -or ![OuzenSmoke]::GetWindowRect($view.Handle,[ref]$outer)){
++      throw 'Cannot resolve own WinUI outer bounds for the narrow fixture'
++    }
++    $target=[int]([Math]::Round(940.0*$width.Dpi/96.0)+($outer.R-$outer.L)-$width.Pixels)
++    # Only the confirmed owned candidate, no system-wide resolution/Explorer changes.
++    if(!(Owns $view.Handle $view.Id) -or ![OuzenSmoke]::SetWindowPos($view.Handle,[IntPtr]::Zero,0,0,$target,($outer.B-$outer.T),22)){
++      throw 'Could not resize owned candidate window for narrow fixture'
++    }
++  }
++  Wait-True {
++    $w=ClientWidth $view
++    if($w -and $w.Dips -lt 1010 -and $w.Dips -ge 760){$w}
++  } 'Owned candidate client area did not meet 760–1010 DIP guarded narrow range'
++}
++function Await-State([pscustomobject]$view,[string[]]$label,[bool]$compact,[bool]$expand,[string]$Stage) {
++  $null=Wait-True {
++    $e=Ui $label 'Button'
++    $flag=Read-SidebarPreference
++    if($e -and $e.Current.ProcessId -eq $view.Id -and $flag -and
++       $flag.Compact -ceq $compact -and $flag.NarrowExpand -ceq $expand){$true}
++  } "Missing matching UIA and persisted compact/narrow flags at $Stage" 14
++  $w=ClientWidth $view
++  if($null -eq $w -or $w.Dips -ge 1010){throw "Reflowed outside narrow test range at $Stage"}
++  "QA: $Stage at $([Math]::Round($w.Dips)) DIP, disk compact=$compact narrowExpand=$expand, owned PID $($view.Id)"
++}
++function Reopen-Ui([pscustomobject]$view) {
++  if(!(Owns $view.Handle $view.Id) -or
++     ![OuzenSmoke]::PostMessage($view.Handle,16,[IntPtr]::Zero,[IntPtr]::Zero) -or
++     !$view.Process.WaitForExit(12000)){throw 'Managed UI did not close normally; persistence cannot be verified'}
++  Write-Host "QA: original managed PID $($view.Id) exited after WM_CLOSE"
++  $null=Start-Process -FilePath $launcher -WorkingDirectory $App -ArgumentList '--full','walls' -PassThru
++  $next=Wait-True {OwnedUiWindow $view.Id} 'Launcher did not produce a new visible candidate UI' 20
++  $w=Fit-Narrow $next
++  Write-Host "QA: reopened new PID $($next.Id), HWND $($next.Handle.ToInt64()), $([Math]::Round($w.Dips)) DIP"
++  return $next
++}
+ $view=Wait-True { OwnedUiWindow } 'Prior FullSmoke did not leave a visible, candidate-owned native WinUI entry point active'
+-"QA: initialized owned WinUI PID $($view.Id), HWND $($view.Handle.ToInt64())"
++$width=Fit-Narrow $view
++"QA: initialized owned WinUI PID $($view.Id), HWND $($view.Handle.ToInt64()), $([Math]::Round($width.Dips)) DIP"
+ $e=ExactProcess 'Ouzen.Desktop.Core' $corePath
+ if(-not $e){throw 'Missing tied Core process'}
+-$current=Wait-True {
+-  if(Ui $nl 'Button'){return 'expanded'}
+-  if(Ui $ns 'Button'){return 'collapsed'}
+-} 'Neither actual sidebar state is available in the initial window'
+-$expanded=$current -ceq 'expanded'
+-"QA: initial sidebar state $current"
+-$initial=if($expanded){$nl}else{$ns}
+-$opposite=if($expanded){$ns}else{$nl}
+-Use-UI $initial
+-$null=Wait-True {Ui $opposite 'Button'} 'Sidebar did not swap accessible state'
+-'QA: sidebar toggle exposed opposite accessible state'
++$before=Read-SidebarPreference
++if($before -and ($before.Compact -or $before.NarrowExpand)){throw 'Expected no explicit preference in the fresh hosted profile'}
++$null=Wait-True {Ui $ns 'Button'} 'An untouched narrow sidebar should automatically collapse'
++Use-UI $ns
++Await-State $view $nl $false $true 'manually expanded the narrow sidebar'
+ Use-UI $widgets
+ $null=Wait-True {Ui @('Productivity','الإنتاجية') 'Button'} 'Prominent real widget categories missing'
+ Use-UI @('Productivity','الإنتاجية')
+@@ -130,21 +189,13 @@ $capture=Wait-True {
+ } 'Cannot resolve the same owned candidate window for widget evidence'
+ Capture $capture.Handle $capture.Id '01-widgets.png'
+ 'QA: captured widget evidence from owned window'
+-# Send the normal close event only to that confirmed candidate window.
+-if(!(Owns $capture.Handle $capture.Id) -or
+-    ![OuzenSmoke]::PostMessage($capture.Handle,16,[IntPtr]::Zero,[IntPtr]::Zero) -or
+-    !$capture.Process.WaitForExit(12000)){throw 'Managed UI did not close normally; persistence cannot be verified'}
+-"QA: original managed PID $($view.Id) exited after WM_CLOSE"
+-$null=Start-Process -FilePath $launcher -WorkingDirectory $App -ArgumentList '--full','walls' -PassThru
+-$reopened=Wait-True {OwnedUiWindow $view.Id} 'Launcher did not produce a new visible candidate UI' 20
+-"QA: reopened owned WinUI PID $($reopened.Id), HWND $($reopened.Handle.ToInt64())"
+-$null=Wait-True {
+-  $control=Ui $opposite 'Button'
+-  if($control -and $control.Current.ProcessId -eq $reopened.Id){$control}
+-} 'Saved sidebar condition was not restored on the newly opened UI' 20
+-Use-UI $opposite
+-$null=Wait-True {Ui $initial 'Button'} 'Could not restore the original sidebar setting after persistence verification'
+-'PASS: Sidebar accessibility, widget category navigation, window close and sidebar persistence'
++$view=Reopen-Ui $capture
++Await-State $view $nl $false $true 'explicit narrow expansion persisted in the new window'
++Use-UI $nl
++Await-State $view $ns $true $false 'manually collapsed and removed narrow expansion override'
++$view=Reopen-Ui $view
++Await-State $view $ns $true $false 'manual collapse persisted in a second new window'
++'PASS: Sidebar accessibility, widget category navigation, and both explicit narrow preferences survived actual process reopen'
+ $e=ExactProcess 'Ouzen.Desktop.Core' $corePath
+ if(!$e){throw 'Missing tied Core after launcher reopen'}
+ $stock=[OuzenSmoke]::FindWindow('Shell_TrayWnd',$null)

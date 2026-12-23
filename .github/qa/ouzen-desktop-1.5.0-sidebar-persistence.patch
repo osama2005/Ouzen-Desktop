@@ -1,0 +1,81 @@
+diff --git a/Ouzen.Desktop.UI/MainWindow.cs b/Ouzen.Desktop.UI/MainWindow.cs
+index 8338c7f..c6f600b 100644
+--- a/Ouzen.Desktop.UI/MainWindow.cs
++++ b/Ouzen.Desktop.UI/MainWindow.cs
+@@ -35,7 +35,11 @@ internal sealed partial class MainWindow : Window
+     FlowDirection Reading => Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+     bool widgetEditor;
+     bool ready, busy, rendering, closed, refreshing, light, collapsed, modal, willExit;
+-    bool minimized, requestedMetrics, expandNarrow;
++    bool minimized, requestedMetrics;
++    const double AutoSidebarWidth = 1040;
++    static bool SidebarCollapsed(double width, bool compact, bool allowNarrowExpansion)
++        => compact || (width < AutoSidebarWidth && !allowNarrowExpansion);
++    bool SidebarCollapsed(double width) => SidebarCollapsed(width,S.B("compact"),S.B("expandSidebarOnNarrow"));
+     readonly Stack<string> backStack = new();
+     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
+     int bucket = -1;
+@@ -147,7 +151,7 @@ internal sealed partial class MainWindow : Window
+         root.SizeChanged += (_, e) =>
+         {
+             var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
+-            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != (S.B("compact") || (e.NewSize.Width < 1040 && !expandNarrow))))
++            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" || collapsed != SidebarCollapsed(e.NewSize.Width)))
+             {
+                 bucket = newBucket;
+                 layoutDelay.Stop();
+@@ -323,8 +327,7 @@ internal sealed partial class MainWindow : Window
+             foreach (var p in new[] { heading, items, details, quick })
+                 p.Children.Clear();
+ 
+-            if (root.ActualWidth >= 1040) expandNarrow=false;
+-            collapsed = S.B("compact") || (root.ActualWidth < 1040 && !expandNarrow);
++            collapsed = SidebarCollapsed(root.ActualWidth);
+             light = S.S("appearance","light") == "light" || S.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
+             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
+             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
+diff --git a/Ouzen.Desktop.UI/Navigation.cs b/Ouzen.Desktop.UI/Navigation.cs
+index c6e476e..2836eb1 100644
+--- a/Ouzen.Desktop.UI/Navigation.cs
++++ b/Ouzen.Desktop.UI/Navigation.cs
+@@ -11,6 +11,12 @@ internal sealed partial class MainWindow
+     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
+         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
+     bool gallery;
++    void SetSidebarPreference(Obj draft,bool compact)
++    {
++        draft["compact"]=compact;
++        if (compact || root.ActualWidth<AutoSidebarWidth)
++            draft["expandSidebarOnNarrow"]=!compact;
++    }
+     void GoBack()
+     {
+         if (busy || modal || closed || !ready) return;
+@@ -89,7 +95,12 @@ internal sealed partial class MainWindow
+         brandRow.FlowDirection = Reading;
+         brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
+         if (!collapsed) brandRow.Children.Add(name);
+-        var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && root.ActualWidth < 1040; S["compact"] = !collapsed; await Save(); }));
++        var collapse = Act("", () => Run(async () =>
++        {
++            var draft=S.Copy();
++            SetSidebarPreference(draft, !collapsed);
++            await Save(draft);
++        }));
+         collapse.Padding = new Thickness(1);
+         collapse.Background = Brush("#000000", 0);
+         collapse.BorderThickness = new Thickness(0);
+diff --git a/Ouzen.Desktop.UI/Settings.cs b/Ouzen.Desktop.UI/Settings.cs
+index 1c8de3d..0dd0a38 100644
+--- a/Ouzen.Desktop.UI/Settings.cs
++++ b/Ouzen.Desktop.UI/Settings.cs
+@@ -76,7 +76,8 @@ internal sealed partial class MainWindow
+             p.Children.Add(Pair(Txt(L("Custom color","لون مخصّص")),custom));
+             Line(p);
+             RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
+-            Bool(p, L("Compact sidebar", "قائمة جانبية مطوية"), draft, "compact");
++            Toggle(p,L("Compact sidebar","قائمة جانبية مطوية"),draft.B("compact"),
++                compact=>SetSidebarPreference(draft,compact));
+             Bool(p,L("Reduce page motion","تقليل حركة التنقّل"),draft,"reduceMotion");
+             Bool(p, L("Reduce dock motion", "تقليل حركة الشريط"), draft, "reduce");
+         }
