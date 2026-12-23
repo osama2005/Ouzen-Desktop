@@ -1,0 +1,211 @@
+# DRAFT. Do not commit this workflow until the owner and root approve the exact
+# docs bundle, release notes, target and recipients of the final public release.
+name: Ouzen Desktop 1.4.0 exact verified release
+'on':
+  push:
+    branches: [ouzen-140-final-release-staging]
+    paths: ['.github/workflows/ouzen-desktop-v140-release.yml']
+permissions: {}
+concurrency:
+  group: ouzen-desktop-exact-v140-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-140-final-release-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: 'osama2005/Ouzen-Desktop'
+      VERSION: 'v1.4.0'
+      BASE: '85892455343e17503f6cc8b3bd8affd8efe58f36'
+      TEST_RUN: '51311974504'
+      TEST_SHA: '801f07022170d28aeda626b56f9320de08f543b4'
+      TEST_ARTIFACT: '17654051448'
+      TEST_ARTIFACT_SHA: '4103327a3e899c132ca987f15660e837779a8907c3b72aef70b49ec217372204'
+      EXE_SHA: '6736280f8311768cc4e4ab1d1df5a2021b6db5a5da3b614fe9931453cacd50eb'
+      PORTABLE_SHA: '842bd305e4dae4a03f0c02048ae9405bc97e7f35338b2c2e89f10add1cba05a9'
+      R1: '20863c5667233fdee07e703d4c560665c76c31f9'
+      PATCH_FILE: 'ouzen-desktop-1.4.0-r1-verification.patch'
+      PATCH_SHA: 'bbb1c502adc893043699d17c8e0ac52d43a760c29414ef4bd3c1fba92a403e34'
+      DOCS_COMMIT: '80954eac415e4e62c5691d12fa40e86cda61486a'
+      DOCS_FILE: 'ouzen-desktop-v1.4.0-docs-and-screens-overlay.zip'
+      DOCS_RECEIPT_SHA: '2a031956b4c136027446b1d0ae9cb4800ad351ab007e73863ccbc3f12a47c384'
+      CAPTURE_ARTIFACT: '17654450785'
+      CAPTURE_SHA: '15b355dac339b6c5e21dd36b1940640605b442d3d760c6376b7234a8129a1438'
+      SOURCE_REF: 'ouzen-v140-verified-release-source'
+      DOCS_SHA: 'd22b5b73f488b0f2c2467c1e40056620f3ad3f8fcb544a52bdb1b0a3394c71a7'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fail closed unless exact source, docs and successful test are pinned
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$DOCS_COMMIT" =~ ^[0-9a-f]{40}$ && "$DOCS_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(git rev-parse HEAD^)" == "$DOCS_COMMIT" ]]
+          [[ "$(git diff-tree --no-commit-id --name-only -r HEAD)" == .github/workflows/ouzen-desktop-v140-release.yml ]]
+          [[ "$(git diff-tree --no-commit-id --name-only -r "$DOCS_COMMIT")" == "$DOCS_FILE" ]]
+          git merge-base --is-ancestor "$BASE" "$R1"
+          git merge-base --is-ancestor "$R1" "$DOCS_COMMIT"
+          [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == v1.3.0 ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.4.0") | .id')" ]]
+          gh api "repos/$REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TEST_SHA" '.head_sha==$sha and .conclusion=="success" and .head_branch=="ouzen-private-candidate-verify"' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$TEST_ARTIFACT" | jq -e --arg sha "sha256:$TEST_ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="ouzen-desktop-1.4.0-verified-windows-assets" and .digest==$sha and .expired==false and .workflow_run.id==$run' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$CAPTURE_ARTIFACT" | jq -e --arg sha "sha256:$CAPTURE_SHA" --argjson run "$TEST_RUN" '.name=="ouzen-desktop-1.4.0-windows-ui-captures" and .digest==$sha and .expired==false and .workflow_run.id==$run' >/dev/null
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          mkdir -p "$RUNNER_TEMP/ouzen-140-stage/package" "$RUNNER_TEMP/ouzen-140-stage/docs"
+          stage="$RUNNER_TEMP/ouzen-140-stage"
+          git show "$R1:$PATCH_FILE" > "$stage/source.patch"
+          git show "$DOCS_COMMIT:$DOCS_FILE" > "$stage/docs.zip"
+          gh api "repos/$REPO/actions/artifacts/$TEST_ARTIFACT/zip" > "$stage/windows.zip"
+          gh api "repos/$REPO/actions/artifacts/$CAPTURE_ARTIFACT/zip" > "$stage/captures.zip"
+          (
+            cd "$stage"
+            printf '%s  %s\n' "$PATCH_SHA" source.patch "$DOCS_SHA" docs.zip "$TEST_ARTIFACT_SHA" windows.zip "$CAPTURE_SHA" captures.zip | sha256sum --strict --check -
+          )
+      - name: Verify packages and build source archive from exact final tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-140-stage"
+          python3 - "$stage" <<'PY'
+          import hashlib, json, os, pathlib, re, shutil, struct, sys, zipfile
+          root=pathlib.Path(sys.argv[1])
+          products={
+              'OuzenDesktop-1.4.0-x64-Setup.exe':(68869181,os.environ['EXE_SHA']),
+              'OuzenDesktop-1.4.0-x64-Portable.zip':(98048764,os.environ['PORTABLE_SHA']),
+          }
+          with zipfile.ZipFile(root/'windows.zip') as z:
+              entries=z.namelist()
+              assert len(entries)==3 and set(entries)==set(products)|{'SHA256SUMS.txt'}
+              manifest=dict(tuple(reversed(s.split('  '))) for s in z.read('SHA256SUMS.txt').decode('ascii').splitlines())
+              assert manifest=={name:dig for name,(_,dig) in products.items()}
+              for name,(size,digest) in products.items():
+                  assert z.getinfo(name).file_size==size
+                  dest=root/'package'/name
+                  with z.open(name) as src, dest.open('xb') as dst:
+                      shutil.copyfileobj(src,dst)
+                  with dest.open('rb') as f:
+                      assert hashlib.file_digest(f,'sha256').hexdigest()==digest
+          readmes={'README.md','README.ar.md','README.en.md'}
+          png=re.compile(r'docs/screens/v1\.4\.0/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.png')
+          receipt_name='ouzen-v1.4.0-docs-screens-manifest.json'
+          with zipfile.ZipFile(root/'docs.zip') as z, zipfile.ZipFile(root/'captures.zip') as captured:
+              receipt=z.read(receipt_name)
+              assert hashlib.sha256(receipt).hexdigest()==os.environ['DOCS_RECEIPT_SHA']
+              reviewed=json.loads(receipt)
+              assert reviewed['public_base']==os.environ['BASE']
+              assert reviewed['verified_product_parent']==os.environ['R1']
+              assert reviewed['verified_workflow_commit']==os.environ['TEST_SHA']
+              assert reviewed['actions_run']==int(os.environ['TEST_RUN'])
+              assert reviewed['capture_artifact']==int(os.environ['CAPTURE_ARTIFACT'])
+              assert reviewed['capture_artifact_sha256']==os.environ['CAPTURE_SHA']
+              refs=reviewed['files']
+              assert len(refs)==11 and len(captured.namelist())==74
+              expected={f['repo_path'] for f in refs}
+              assert len(expected)==11 and readmes<=expected and len(z.namelist())==12
+              assert set(z.namelist())=={receipt_name}|{'overlay/'+name for name in expected}
+              for item in refs:
+                  name=item['repo_path']
+                  assert name in readmes or png.fullmatch(name),name
+                  entry=z.getinfo('overlay/'+name)
+                  assert 0<entry.file_size<=4_000_000 and entry.file_size==item['size']
+                  data=z.read(entry)
+                  assert hashlib.sha256(data).hexdigest()==item['sha256'],name
+                  if name in readmes:
+                      assert '\x00' not in data.decode('utf-8')
+                  else:
+                      assert item['ci_artifact_member']==pathlib.Path(name).name
+                      assert captured.read(item['ci_artifact_member'])==data
+                      assert data[:8]==b'\x89PNG\r\n\x1a\n'
+                      assert struct.unpack('>II',data[16:24])==(1536,864)==(item['width'],item['height'])
+                  dst=root/'docs'/name
+                  dst.parent.mkdir(parents=True,exist_ok=True)
+                  dst.write_bytes(data)
+          PY
+          git switch --detach "$BASE"
+          git apply --check --index -- "$stage/source.patch"
+          git apply --index -- "$stage/source.patch"
+          test "$(git diff --cached --name-only | wc -l)" -eq 43
+          git diff --cached --name-only -z > "$stage/code-paths"
+          cp -a "$stage/docs/." .
+          git add -- README.md README.ar.md README.en.md docs/screens/v1.4.0
+          python3 - "$stage" <<'PY'
+          import pathlib, subprocess, sys
+          stage=pathlib.Path(sys.argv[1])
+          code=set((stage/'code-paths').read_bytes().split(b'\0'))-{b''}
+          docs={str(p.relative_to(stage/'docs')).encode() for p in (stage/'docs').rglob('*') if p.is_file()}
+          staged=set(subprocess.check_output(['git','diff','--cached','--name-only','-z']).split(b'\0'))-{b''}
+          assert code.isdisjoint(docs) and staged==code|docs,(staged-(code|docs),(code|docs)-staged)
+          PY
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Ouzen Desktop 1.4.0: verified source and Arabic guide'
+          git archive --format=zip --prefix=Ouzen-Desktop-1.4.0/ -o "$stage/package/OuzenDesktop-1.4.0-Source.zip" HEAD
+          unzip -tq "$stage/package/OuzenDesktop-1.4.0-Source.zip"
+          (
+            cd "$stage/package"
+            sha256sum OuzenDesktop-1.4.0-Source.zip OuzenDesktop-1.4.0-x64-Portable.zip OuzenDesktop-1.4.0-x64-Setup.exe > SHA256SUMS.txt
+            sha256sum --strict --check SHA256SUMS.txt
+          )
+          git rev-parse HEAD > "$stage/target"
+      - name: Publish only the verified final release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-140-stage"
+          target="$(cat "$stage/target")"
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$(git rev-parse HEAD)" == "$target" && "$(git rev-parse HEAD^)" == "$BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == v1.3.0 ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.4.0") | .id')" ]]
+          (
+            cd "$stage/package"
+            sha256sum --strict --check SHA256SUMS.txt
+          )
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          # Publish only the exact, reviewed source on a new explicit side branch
+          # so the draft can pin a reachable object before main is touched.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/$SOURCE_REF"
+          [[ "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF" | cut -f1)" == "$target" ]]
+          gh release create "$VERSION" --repo "$REPO" --target "$target" --draft --title 'Ouzen Desktop 1.4.0 · Windows x64' --notes 'تحديث نهائي يضمّ تصميم الواجهات الجديد، ثماني ويدجت حيّة، وتحسينات شريط المهام والتحديث من داخل التطبيق. راجع دليل الاستخدام العربي في المستودع.'
+          gh release upload "$VERSION" --repo "$REPO" "$stage/package/"*
+          draft_id="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.4.0" and .draft==true) | .id')"
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          for attempt in 1 2 3 4 5 6; do
+            gh api "repos/$REPO/releases/$draft_id" > "$stage/draft.json"
+            if python3 - "$stage" "$target" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]); j=json.loads((root/'draft.json').read_text())
+          assert j['draft'] and not j['prerelease'] and j['tag_name']=='v1.4.0' and j['target_commitish']==sys.argv[2]
+          expected={}
+          for p in (root/'package').iterdir():
+              with p.open('rb') as f: expected[p.name]=(p.stat().st_size,'sha256:'+hashlib.file_digest(f,'sha256').hexdigest())
+          found={a['name']:(a['size'],a.get('digest')) for a in j['assets'] if a.get('state')=='uploaded'}
+          assert found==expected and len(j['assets'])==4
+          PY
+            then verified=1; break; fi
+            sleep 5
+          done
+          [[ "${verified:-0}" == 1 ]]
+          # The source is a strict child of pinned main. Never force or move a
+          # preexisting tag. On race, stop with a verified draft, not a release.
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == v1.3.0 ]]
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/main"
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$target" ]]
+          gh release edit "$VERSION" --repo "$REPO" --draft=false --prerelease=false --latest
+          [[ "$(gh api "repos/$REPO/git/ref/tags/$VERSION" --jq .object.sha)" == "$target" ]]
+          gh api "repos/$REPO/releases/latest" | jq -e 'select(.tag_name=="v1.4.0" and .draft==false and .prerelease==false) | {html_url,assets:[.assets[]|{name,size,digest}]}' | tee -a "$GITHUB_STEP_SUMMARY"
