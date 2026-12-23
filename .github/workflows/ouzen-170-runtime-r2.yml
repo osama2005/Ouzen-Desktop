@@ -1,0 +1,229 @@
+# Same verified R2 product bytes; corrected test-only file manager UI harness and source EOL handling.
+# Never publish, rebuild product, install over a real user profile, or run on a personal machine.
+name: Ouzen Desktop 1.7.0 same-byte file manager verification
+'on':
+  push:
+    branches: [ouzen-170-runtime-r2]
+    paths: ['.github/workflows/ouzen-170-runtime-r2.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ouzen-170-runtime-r2
+  cancel-in-progress: true
+env:
+  PINNED_BASE: '2aee9e5e0c000d219bb86e6eb135b9eb2b5af921'
+  PREVIOUS_HEAD: 'c554df31baab9e114b1a3f89d980bfd7d93edd23'
+  PREVIOUS_RUN: '51401957861'
+  PREVIOUS_BUILD_JOB: '158823345321'
+  PRODUCT_ARTIFACT_ID: '17692753668'
+  PRODUCT_ARTIFACT_NAME: 'OuzenDesktop-1.7.0-verified-build-not-release'
+  PRODUCT_ARTIFACT_SIZE: '190439684'
+  PRODUCT_ARTIFACT_DIGEST: 'sha256:0c4c4a995c3bfac96c12af0755a96c3f13f2851eb1b07d8f788f474882abd09b'
+  TEST_ARTIFACT_ID: '17693852849'
+  TEST_ARTIFACT_NAME: 'OuzenDesktop-1.7.0-regression-scripts-not-release'
+  TEST_ARTIFACT_SIZE: '69282'
+  TEST_ARTIFACT_DIGEST: 'sha256:fe671f5f623fc347f586529272f522e1ada133a4135719b09e1b0f74c783f368'
+  SETUP_SHA: '6a86eb5128e552a8969d99e8277588015ca11c12ad6008cfe3829a6453df1ae2'
+  SETUP_SIZE: '74493745'
+  SOURCE_SHA: '71c99f10737a157953cc9424dad0aeb68b215e0ba07b44c3ae6680f6908ed581'
+  SOURCE_SIZE: '6735339'
+  PORTABLE_SHA: '3e6763649bca2a7473e932c6b48261345568e2eb73900f446c86e9ae55deba66'
+  PORTABLE_SIZE: '109209178'
+  EXTERNAL_FIXTURE_SHA: 'c092e08c6c27a9ba296b20a5d61ffc0884ac6ee8e73b93898b4515eccf835503'
+  EXTERNAL_FIXTURE_SIZE: '18376'
+  CAPTURE_FIXTURE_SHA: '5f3816321909acd44bcb1ba79af7992ead0a6938135f6c77762015d7e126259e'
+  CAPTURE_FIXTURE_SIZE: '3226'
+  CAPTURE_CRLF_SHA: 'f44507fff95ae994a6b64375f2e16f8bc85b788c19da450dc82a4393abaf256e'
+  CAPTURE_CRLF_SIZE: '3277'
+  DOTNET_SDK: '10.0.405'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+jobs:
+  runtime:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-170-runtime-r2'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [files-en, files-ar, files-capture]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: 'core.autocrlf'
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Require fresh disposable runner and exact test-only stage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted'){throw 'Refuse non-hosted runtime'}
+          if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected unused profile'}
+          if(Get-Process OuzenDesktop,Ouzen.Desktop.UI,Ouzen.Desktop.Core,pecofence -ErrorAction SilentlyContinue){throw 'Expected no Ouzen or PecoFence process'}
+          function Read-Git([string[]]$argsList){
+            $result=@(& git.exe @argsList)
+            if($LASTEXITCODE -ne 0){throw 'Git provenance command failed'}
+            $result
+          }
+          $head=@(Read-Git @('rev-parse','HEAD'))[0]
+          $stage=@(Read-Git @('rev-parse','HEAD^'))[0]
+          if($head -cne $env:GITHUB_SHA -or @(Read-Git @('rev-parse','HEAD^^'))[0] -cne $env:PINNED_BASE){throw 'Supplemental commit provenance mismatch'}
+          if(@(Read-Git @('rev-list','--parents','-n','1',$head))[0] -cne "$head $stage" -or @(Read-Git @('rev-list','--parents','-n','1',$stage))[0] -cne "$stage $env:PINNED_BASE"){throw 'Nonlinear test staging'}
+          $workflow=@(Read-Git @('diff','--name-status',$stage,$head))
+          if($workflow.Count -ne 1 -or $workflow[0] -cne "A`t.github/workflows/ouzen-170-runtime-r2.yml"){throw 'Unexpected workflow commit path'}
+          $paths=@(Read-Git @('diff','--name-status',$env:PINNED_BASE,$stage))
+          if($paths.Count -ne 1 -or $paths[0] -cne "A`t.github/qa/runtime/FileManagerExternalCheck-R2.1.ps1"){throw 'Unexpected test stage path'}
+          $script=Get-Item -LiteralPath '.github/qa/runtime/FileManagerExternalCheck-R2.1.ps1'
+          if($script.Length -ne [long]$env:EXTERNAL_FIXTURE_SIZE -or (Get-FileHash -LiteralPath $script.FullName).Hash.ToLowerInvariant() -cne $env:EXTERNAL_FIXTURE_SHA){throw 'Exact external test bytes differ'}
+          $tokens=$null;$parseErrors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile($script.FullName,[ref]$tokens,[ref]$parseErrors)|Out-Null
+          if(@($parseErrors|Where-Object {$_}).Count){throw 'External test script syntax invalid'}
+          "OUZEN_EXTERNAL_SCRIPT=$($script.FullName)" >> $env:GITHUB_ENV
+          "OUZEN_RUNTIME_STATE=$env:LOCALAPPDATA\OuzenDesktop" >> $env:GITHUB_ENV
+      - name: Verify official prior successful build and exact product/test artifact metadata
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!$env:GH_READ_TOKEN){throw 'Missing read-only Actions token'}
+          $origin='https://api.github.com/repos/osama2005/Ouzen-Desktop'
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $run=Invoke-RestMethod -Uri "$origin/actions/runs/$env:PREVIOUS_RUN" -Headers $headers
+          if($run.id -ne [long]$env:PREVIOUS_RUN -or $run.head_sha -cne $env:PREVIOUS_HEAD -or $run.head_branch -cne 'ouzen-170-verify-r2'){throw 'Prior official run identity differs'}
+          $job=Invoke-RestMethod -Uri "$origin/actions/jobs/$env:PREVIOUS_BUILD_JOB" -Headers $headers
+          if($job.id -ne [long]$env:PREVIOUS_BUILD_JOB -or $job.run_id -ne [long]$env:PREVIOUS_RUN -or $job.head_sha -cne $env:PREVIOUS_HEAD -or $job.name -cne 'build' -or $job.status -cne 'completed' -or $job.conclusion -cne 'success'){throw 'Previous exact product build not proven successful'}
+          $items=Invoke-RestMethod -Uri "$origin/actions/runs/$env:PREVIOUS_RUN/artifacts?per_page=100" -Headers $headers
+          $specs=@(
+            @{id=$env:PRODUCT_ARTIFACT_ID;name=$env:PRODUCT_ARTIFACT_NAME;size=$env:PRODUCT_ARTIFACT_SIZE;digest=$env:PRODUCT_ARTIFACT_DIGEST},
+            @{id=$env:TEST_ARTIFACT_ID;name=$env:TEST_ARTIFACT_NAME;size=$env:TEST_ARTIFACT_SIZE;digest=$env:TEST_ARTIFACT_DIGEST}
+          )
+          foreach($spec in $specs){
+            $matches=@($items.artifacts|Where-Object {$_.id -eq [long]$spec.id})
+            if($matches.Count -ne 1){throw 'Exact official artifact unavailable'}
+            $a=$matches[0]
+            if($a.name -cne $spec.name -or $a.expired -or $a.digest -cne $spec.digest -or $a.size_in_bytes -ne [long]$spec.size -or $a.workflow_run.id -ne [long]$env:PREVIOUS_RUN -or $a.workflow_run.head_sha -cne $env:PREVIOUS_HEAD -or $a.workflow_run.repository_id -ne 1507668017){throw 'Official artifact metadata mismatch'}
+            Write-Host "Verified previous successful build $($job.id), artifact $($a.id), official digest $($a.digest)"
+          }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.PRODUCT_ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/ouzen-170-runtime-input
+          github-token: ${{ github.token }}
+          repository: osama2005/Ouzen-Desktop
+          run-id: ${{ env.PREVIOUS_RUN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.TEST_ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/ouzen-170-runtime-test-input
+          github-token: ${{ github.token }}
+          repository: osama2005/Ouzen-Desktop
+          run-id: ${{ env.PREVIOUS_RUN }}
+      - name: Verify immutable R2 product files, canonical capture test, and unpack only portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP 'ouzen-170-runtime-input'
+          $tests=Join-Path $env:RUNNER_TEMP 'ouzen-170-runtime-test-input'
+          $pins=@(
+            @{path=(Join-Path $base 'OuzenDesktop-1.7.0-x64-Portable.zip');sha=$env:PORTABLE_SHA;size=$env:PORTABLE_SIZE},
+            @{path=(Join-Path $base 'OuzenDesktop-1.7.0-x64-Setup.exe');sha=$env:SETUP_SHA;size=$env:SETUP_SIZE},
+            @{path=(Join-Path $base 'OuzenDesktop-1.7.0-Source.zip');sha=$env:SOURCE_SHA;size=$env:SOURCE_SIZE},
+            @{path=(Join-Path $tests 'FileManagerWindowsCheck.ps1');sha=$env:CAPTURE_FIXTURE_SHA;size=$env:CAPTURE_FIXTURE_SIZE}
+          )
+          foreach($pin in $pins){
+            $file=Get-Item -LiteralPath $pin.path
+            if($file.Length -ne [long]$pin.size -or (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() -cne $pin.sha){throw "Exact file bytes differ: $($pin.path)"}
+          }
+          $app=Join-Path $env:RUNNER_TEMP 'ouzen-170-runtime-production-app'
+          if(Test-Path -LiteralPath $app){throw 'Refuse runtime path reuse'}
+          Expand-Archive -LiteralPath $pins[0].path -DestinationPath $app
+          "OUZEN_APP=$app" >> $env:GITHUB_ENV
+          "OUZEN_PORTABLE=$($pins[0].path)" >> $env:GITHUB_ENV
+          "OUZEN_SOURCE=$($pins[2].path)" >> $env:GITHUB_ENV
+          "OUZEN_CANONICAL_CAPTURE=$($pins[3].path)" >> $env:GITHUB_ENV
+          Write-Host "Verified immutable portable SHA $env:PORTABLE_SHA ($env:PORTABLE_SIZE bytes) and exact canonical capture test"
+      - name: Install pinned SDK only for separate screenshot/native recycle test fixture
+        if: matrix.lane == 'files-capture'
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify source archive and prepare new sibling canonical capture script
+        if: matrix.lane == 'files-capture'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $capsule=Join-Path $env:RUNNER_TEMP 'ouzen-170-files-capture-fixtures'
+          if(Test-Path -LiteralPath $capsule){throw 'Refuse capture source reuse'}
+          New-Item -ItemType Directory -Path $capsule | Out-Null
+          $sdkPin=Join-Path $capsule 'global.json'
+          Set-Content -LiteralPath $sdkPin -NoNewline -Encoding utf8NoBOM -Value '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}'
+          if((Get-FileHash -LiteralPath $sdkPin).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e'){throw 'SDK pin bytes differ'}
+          $src=Join-Path $capsule 'source'
+          Expand-Archive -LiteralPath $env:OUZEN_SOURCE -DestinationPath $src
+          if(Test-Path -LiteralPath (Join-Path $src 'global.json')){throw 'Unexpected SDK override'}
+          $original=Get-Item -LiteralPath (Join-Path $src 'Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1')
+          $originalSha=(Get-FileHash -LiteralPath $original.FullName).Hash.ToLowerInvariant()
+          $isLf=$original.Length -eq [long]$env:CAPTURE_FIXTURE_SIZE -and $originalSha -ceq $env:CAPTURE_FIXTURE_SHA
+          $isCrlf=$original.Length -eq [long]$env:CAPTURE_CRLF_SIZE -and $originalSha -ceq $env:CAPTURE_CRLF_SHA
+          if(!$isLf -and !$isCrlf){throw 'Source capture script differs beyond exact known Git archive line-ending transformation'}
+          Write-Host "Archive capture entry verified canonical LF or exact deterministic CRLF: $($original.Length) B SHA $originalSha"
+          $fixture=Join-Path $original.DirectoryName 'FileManagerFixtures/FileManagerFixtures.csproj'
+          if(!(Test-Path -LiteralPath $fixture -PathType Leaf)){throw 'Native fixture project missing'}
+          # Do not overwrite the archived source test or any product binary. New sibling preserves PSScriptRoot for the fixture-only project.
+          $canonical=Join-Path $original.DirectoryName 'FileManagerWindowsCheck-canonical-verified.ps1'
+          if(Test-Path -LiteralPath $canonical){throw 'Unexpected existing canonical test copy'}
+          Copy-Item -LiteralPath $env:OUZEN_CANONICAL_CAPTURE -Destination $canonical
+          if((Get-Item -LiteralPath $canonical).Length -ne [long]$env:CAPTURE_FIXTURE_SIZE -or (Get-FileHash -LiteralPath $canonical).Hash.ToLowerInvariant() -cne $env:CAPTURE_FIXTURE_SHA){throw 'Exact canonical capture copy differed'}
+          if((Get-FileHash -LiteralPath $original.FullName).Hash.ToLowerInvariant() -cne $originalSha){throw 'Archived script overwritten'}
+          Push-Location -LiteralPath $src
+          try{if((dotnet --version) -cne $env:DOTNET_SDK -or $LASTEXITCODE -ne 0){throw 'Wrong fixture SDK'}}finally{Pop-Location}
+          "OUZEN_CAPTURE_SOURCE=$src" >> $env:GITHUB_ENV
+          "OUZEN_CAPTURE_SCRIPT=$canonical" >> $env:GITHUB_ENV
+      - name: Run actual same-byte file-manager checks
+        shell: pwsh
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=$env:OUZEN_APP
+          try{
+            switch($env:LANE){
+              'files-en' {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:OUZEN_EXTERNAL_SCRIPT -App $app -Language en
+                if($LASTEXITCODE -ne 0){throw "Actual English file-manager UIA fixture failed ($LASTEXITCODE)"}
+              }
+              'files-ar' {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:OUZEN_EXTERNAL_SCRIPT -App $app -Language ar
+                if($LASTEXITCODE -ne 0){throw "Actual Arabic file-manager UIA fixture failed ($LASTEXITCODE)"}
+              }
+              'files-capture' {
+                Push-Location -LiteralPath $env:OUZEN_CAPTURE_SOURCE
+                try{& $env:OUZEN_CAPTURE_SCRIPT -App $app}
+                finally{Pop-Location}
+              }
+              default {throw 'Unknown reviewed lane'}
+            }
+            if(-not $?){throw "Runtime test failed: $env:LANE"}
+            if((Get-FileHash -LiteralPath $env:OUZEN_PORTABLE).Hash.ToLowerInvariant() -cne $env:PORTABLE_SHA -or (Get-FileHash -LiteralPath $env:OUZEN_SOURCE).Hash.ToLowerInvariant() -cne $env:SOURCE_SHA){throw 'Original verified archive bytes were changed'}
+            Write-Host "PASS same-byte 1.7 R2 file manager lane $env:LANE"
+          }finally{
+            $log=Join-Path $env:OUZEN_RUNTIME_STATE 'ui.log'
+            if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 45}
+          }
+      - name: Retain actual runtime evidence and English/Arabic fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OuzenDesktop-1.7.0-R2-supplemental-${{ matrix.lane }}-evidence
+          path: |
+            ${{ env.OUZEN_RUNTIME_STATE }}/ui.log
+            ${{ env.OUZEN_RUNTIME_STATE }}/engine.log
+            ${{ env.OUZEN_RUNTIME_STATE }}/startup.log
+            ${{ env.OUZEN_RUNTIME_STATE }}/Files-*.png
+          if-no-files-found: ignore
+          retention-days: 3
