@@ -1,0 +1,373 @@
+# PRIVATE TEMPLATE. Do not stage until all placeholders are replaced with the
+# root-reviewed green same-byte evidence and exact documentation/media receipt.
+name: Ouzen Desktop 1.5.0 exact verified release
+'on':
+  push:
+    branches: [ouzen-150-final-release-staging]
+    paths: ['.github/workflows/ouzen-desktop-v150-release.yml']
+permissions: {}
+concurrency:
+  group: ouzen-desktop-exact-v150-delivery
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-150-final-release-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: 'osama2005/Ouzen-Desktop'
+      BASE: 'dff9482d1bca8c67e7ed1a414f541a85a72a7cbc'
+      PREVIOUS: 'v1.4.0'
+      VERSION: 'v1.5.0'
+      R10_RUN: '51339634901'
+      R10_JOB: '158607279461'
+      R10_SHA: '324d43c04c6470f196dd3c5f54c5825f34b954bd'
+      PACKAGE_ID: '17664713224'
+      PACKAGE_SHA: '0a3b825cf40b016dd5a9c51e1f2cf4013b7d05eaa24a4f78561b8eb22a02ceb6'
+      PACKAGE_SIZE: '169882612'
+      EXE_SHA: '1bd156cb9eff82e7cfc2cea6fc252ac8afdc3ef5be6acf9d60dfb63fd551c5fc'
+      PORTABLE_SHA: '49e867249d645478943477a8e8147ac0ddc00e9e2703c55415961b8577683e71'
+      EXE_SIZE: '68929663'
+      PORTABLE_SIZE: '100951219'
+      PROVENANCE_SHA: '88ebd9f424ec954637b9009111cab03971537bbee353defb954552436f49e4ac'
+      BUILD_SUMS_SHA: 'f0f8a3b8f8c93a4750a09d38ffefc4684d550becbb017d2391bfb3bac14d0b51'
+      PATCH_FILE: 'ouzen-desktop-1.5.0-cumulative-sidebar-source.patch'
+      PATCH_SHA: 'ebb03f1830ba92c73dde1f8d1145f52d3c868aeb8d90704e7f52f4c40d34901b'
+      SOURCE_MANIFEST_FILE: 'ouzen-desktop-1.5.0-r10-product-manifest.json'
+      SOURCE_MANIFEST_SHA: '5285e01fd064162f5582f5920c2293016901b07ced27965a93598bd1da8b3960'
+      SOURCE_REF: 'ouzen-v150-verified-release-source'
+      PRODUCT_COMMIT: 'f92a726cd5c161bab062889bb40821b4d675a8ef'
+      DOCS_COMMIT: 'd3fecdfa40386d37d70637f6e89d76de08ede816'
+      DOCS_FILE: 'ouzen-desktop-v150-reviewed-docs-media.zip'
+      DOCS_SHA: '64b199b491cd8689e9bc23ea67c7e853ff2da5ad10f065bdaa914a30445a4048'
+      RECEIPT_FILE: 'ouzen-v150-delivery-receipt.json'
+      RECEIPT_SHA: '8ca0f23ba2f62612eeced779e9ecc5739244f1874c9f9d449ea86bb990332776'
+      RUNTIME_RUN: '51347593071'
+      RUNTIME_HEAD: '350d225555643dc41481fbb38207e04baa6efcfa'
+      RUNTIME_JOB: '158634568534'
+      RUNTIME_STEP: 'Real same-byte sidebar and Dock checks on disposable Windows'
+      FRESH_RUN: '51341946143'
+      FRESH_HEAD: '0495603270a75c05c055b5869d12830375b36d50'
+      FRESH_JOB: '158615192822'
+      MIGRATION_RUN: '51341946143'
+      MIGRATION_HEAD: '0495603270a75c05c055b5869d12830375b36d50'
+      MIGRATION_JOB: '158615192683'
+      INSTALL_STEP: 'Verify actual fresh install or upgrade in its own disposable account'
+      FRESH_ARTIFACT: '17666975486'
+      FRESH_ARTIFACT_SHA: '3f7ed565e11aa7f5b0e355b0bdf749e2d8662f69837b66665dfd759acf311b3b'
+      FRESH_ARTIFACT_SIZE: '434'
+      MIGRATION_ARTIFACT: '17665338431'
+      MIGRATION_ARTIFACT_SHA: 'b77dd7ec904173fd4f4d89874d69b2ac0002ef03059594bc8c81275f35a79a26'
+      MIGRATION_ARTIFACT_SIZE: '435'
+      FRESH_JSON_SHA: '3bb567dcebe413323f63e063470cb1bffd0b202482423dd9784c43b995230873'
+      MIGRATION_JSON_SHA: 'b1f36a971a8052f6a503fb19c02e1048ad2cf23fc4d29184977dba107273237e'
+      CAPTURE_RUN: '51346652191'
+      CAPTURE_HEAD: 'f2ec059f0a43464c4616bdfb1becb92725014ad5'
+      CAPTURE_JOB: '158631338546'
+      CAPTURE_STEP: 'Capture only an app-owned WinUI window, if native input desktop exists'
+      CAPTURE_ID: '17668881930'
+      CAPTURE_SHA: '39a1a767f8c41bf3ec3f1e4085eeda607fa5b40bfe88a3e7018233f8ad2a185f'
+      CAPTURE_SIZE: '316519'
+      RUNTIME_ARTIFACT: '17669180804'
+      RUNTIME_ARTIFACT_SIZE: '136591'
+      RUNTIME_ARTIFACT_SHA: '07c9ce9a155646c41e3737914dbd0716302e7c063b86c7cb3c8771f99eafd7fd'
+      RUNTIME_RECEIPT_SHA: '57f6e22c5a24e9628d9f993e9b37327251d45fa36b4f9cde301cc0296b9978ac'
+      CAPTURE_MANIFEST_SHA: '43cad49df17c376c92addc6ff103001d14b5d6b45e83c06ff01132a99d8a0b7f'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact staging, green same-byte runtime/install/capture and retained package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          for n in PRODUCT_COMMIT DOCS_COMMIT RUNTIME_HEAD FRESH_HEAD MIGRATION_HEAD CAPTURE_HEAD; do [[ "${!n}" =~ ^[0-9a-f]{40}$ ]]; done
+          for n in DOCS_SHA RECEIPT_SHA CAPTURE_SHA RUNTIME_RECEIPT_SHA; do [[ "${!n}" =~ ^[0-9a-f]{64}$ ]]; done
+          for n in RUNTIME_RUN RUNTIME_JOB FRESH_RUN FRESH_JOB MIGRATION_RUN MIGRATION_JOB CAPTURE_RUN CAPTURE_JOB CAPTURE_ID CAPTURE_SIZE; do [[ "${!n}" =~ ^[1-9][0-9]+$ ]]; done
+          [[ "$CAPTURE_STEP" != REVIEW_* ]]
+          [[ "$(git rev-parse HEAD^)" == "$DOCS_COMMIT" ]]
+          [[ "$(git rev-parse "$DOCS_COMMIT^")" == "$PRODUCT_COMMIT" ]]
+          [[ "$(git rev-parse "$PRODUCT_COMMIT^")" == "$BASE" ]]
+          [[ "$(git diff-tree --no-commit-id --name-only -r HEAD)" == .github/workflows/ouzen-desktop-v150-release.yml ]]
+          [[ "$(git diff-tree --no-commit-id --name-only -r "$DOCS_COMMIT")" == "$DOCS_FILE" ]]
+          diff -u <(printf '%s\n' "$PATCH_FILE" "$SOURCE_MANIFEST_FILE" | sort) <(git diff-tree --no-commit-id --name-only -r "$PRODUCT_COMMIT" | sort)
+          [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.5.0") | .id')" ]]
+          gh api "repos/$REPO/actions/runs/$R10_RUN" | jq -e --arg sha "$R10_SHA" '.head_sha==$sha and .status=="completed" and .conclusion=="failure"' >/dev/null
+          gh api "repos/$REPO/actions/jobs/$R10_JOB" | jq -e --argjson run "$R10_RUN" '
+              .run_id==$run and
+              ([.steps[] | select(.name=="Build exact portable and NSIS installer without installing the product" and .conclusion=="success")]|length)==1 and
+              ([.steps[] | select(.name=="Retain strictly verified build bytes temporarily for isolated QA only" and .conclusion=="success")]|length)==1 and
+              ([.steps[] | select(.conclusion=="failure") | .name])==["Exercise real portable launcher, WinUI, and supported native UI probes"]
+          ' >/dev/null
+          gate_job() {
+            local run="$1" head="$2" job="$3" step="$4" policy="$5"
+            gh api "repos/$REPO/actions/runs/$run" | jq -e --arg sha "$head" --arg policy "$policy" '.head_sha==$sha and .status=="completed" and ($policy=="independent-install" or .conclusion=="success")' >/dev/null
+            gh api "repos/$REPO/actions/jobs/$job" | jq -e --argjson run "$run" --arg step "$step" '.run_id==$run and .status=="completed" and .conclusion=="success" and ([.steps[]|select(.name==$step and .conclusion=="success")]|length)==1' >/dev/null
+          }
+          [[ "$FRESH_JOB" != "$MIGRATION_JOB" && "$RUNTIME_JOB" != "$CAPTURE_JOB" ]]
+          gate_job "$RUNTIME_RUN" "$RUNTIME_HEAD" "$RUNTIME_JOB" "$RUNTIME_STEP" whole-run
+          gate_job "$RUNTIME_RUN" "$RUNTIME_HEAD" "$RUNTIME_JOB" 'Keep only successful app-owned runtime captures and acceptance text' whole-run
+          gate_job "$FRESH_RUN" "$FRESH_HEAD" "$FRESH_JOB" "$INSTALL_STEP" independent-install
+          gate_job "$MIGRATION_RUN" "$MIGRATION_HEAD" "$MIGRATION_JOB" "$INSTALL_STEP" independent-install
+          gate_job "$CAPTURE_RUN" "$CAPTURE_HEAD" "$CAPTURE_JOB" "$CAPTURE_STEP" whole-run
+          gate_job "$CAPTURE_RUN" "$CAPTURE_HEAD" "$CAPTURE_JOB" 'Keep only app-owned PNGs and nonprivate capture manifest for review' whole-run
+          # IDs are exact rather than the most recent artifact carrying a name.
+          check_artifact() {
+            local run="$1" id="$2" sha="$3" bytes="$4"
+            gh api "repos/$REPO/actions/runs/$run/artifacts?per_page=100" | jq -e --argjson id "$id" --arg sha "sha256:$sha" --argjson bytes "$bytes" '
+              [.artifacts[] | select(.id==$id and .digest==$sha and .expired==false and .size_in_bytes==$bytes)] | length==1
+            ' >/dev/null
+          }
+          check_artifact "$R10_RUN" "$PACKAGE_ID" "$PACKAGE_SHA" "$PACKAGE_SIZE"
+          check_artifact "$RUNTIME_RUN" "$RUNTIME_ARTIFACT" "$RUNTIME_ARTIFACT_SHA" "$RUNTIME_ARTIFACT_SIZE"
+          check_artifact "$CAPTURE_RUN" "$CAPTURE_ID" "$CAPTURE_SHA" "$CAPTURE_SIZE"
+          check_artifact "$FRESH_RUN" "$FRESH_ARTIFACT" "$FRESH_ARTIFACT_SHA" "$FRESH_ARTIFACT_SIZE"
+          check_artifact "$MIGRATION_RUN" "$MIGRATION_ARTIFACT" "$MIGRATION_ARTIFACT_SHA" "$MIGRATION_ARTIFACT_SIZE"
+          stage="$RUNNER_TEMP/ouzen-150-release-stage"
+          mkdir -m 700 "$stage"
+          mkdir "$stage/package" "$stage/docs"
+          git show "$PRODUCT_COMMIT:$PATCH_FILE" > "$stage/source.patch"
+          git show "$PRODUCT_COMMIT:$SOURCE_MANIFEST_FILE" > "$stage/source.json"
+          git show "$DOCS_COMMIT:$DOCS_FILE" > "$stage/docs.zip"
+          gh api "repos/$REPO/actions/artifacts/$PACKAGE_ID/zip" > "$stage/windows.zip"
+          gh api "repos/$REPO/actions/artifacts/$RUNTIME_ARTIFACT/zip" > "$stage/runtime.zip"
+          gh api "repos/$REPO/actions/artifacts/$CAPTURE_ID/zip" > "$stage/captures.zip"
+          gh api "repos/$REPO/actions/artifacts/$FRESH_ARTIFACT/zip" > "$stage/installer-fresh.zip"
+          gh api "repos/$REPO/actions/artifacts/$MIGRATION_ARTIFACT/zip" > "$stage/installer-migration.zip"
+          (
+            cd "$stage"
+            printf '%s  %s\n' "$PATCH_SHA" source.patch "$SOURCE_MANIFEST_SHA" source.json "$DOCS_SHA" docs.zip "$PACKAGE_SHA" windows.zip "$FRESH_ARTIFACT_SHA" installer-fresh.zip "$MIGRATION_ARTIFACT_SHA" installer-migration.zip "$CAPTURE_SHA" captures.zip "$RUNTIME_ARTIFACT_SHA" runtime.zip | sha256sum --strict --check -
+          )
+      - name: Verify exact package members, reviewed media and final source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-150-release-stage"
+          python3 - "$stage" <<'PY'
+          import hashlib, json, os, pathlib, re, shutil, struct, sys, zipfile
+          root=pathlib.Path(sys.argv[1])
+          products={
+              'OuzenDesktop-1.5.0-x64-Setup.exe':(int(os.environ['EXE_SIZE']),os.environ['EXE_SHA']),
+              'OuzenDesktop-1.5.0-x64-Portable.zip':(int(os.environ['PORTABLE_SIZE']),os.environ['PORTABLE_SHA']),
+          }
+          def digest(data): return hashlib.sha256(data).hexdigest()
+          for mode in ('fresh','migration'):
+              with zipfile.ZipFile(root/f'installer-{mode}.zip') as z:
+                  target='installer-evidence.json'
+                  assert z.namelist()==[target]
+                  data=z.read(target)
+                  assert digest(data)==os.environ[f'{mode.upper()}_JSON_SHA']
+                  report=json.loads(data)
+                  assert report['version']=='1.5.0' and report['mode']==mode and report['result']=='PASS'
+                  assert report['portable_payload_files_matched']==545 and report['launch']=='FullSmoke native + WinUI'
+                  assert report['custom_path'] is (mode=='fresh') and report['shortcut_target_verified'] is True
+                  assert report['installer_sha256']==os.environ['EXE_SHA'] and report['source_run']==os.environ['R10_RUN']
+                  assert report['prior_release']==('1.4.0' if mode=='migration' else None)
+                  assert report['prior_settings_fixture_preserved'] is (mode=='migration')
+          start_member='02-native-start.png'
+          start_sha='4612b39697b9bcee3d217b2de56eecb7c9bd46d6412c1732dd12bf376d0c235f'
+          with zipfile.ZipFile(root/'runtime.zip') as z:
+              assert len(z.namelist())==3 and set(z.namelist())=={'ui-acceptance.txt','01-widgets.png',start_member}
+              acceptance=z.read('ui-acceptance.txt')
+              assert digest(acceptance)==os.environ['RUNTIME_RECEIPT_SHA']
+              verified=acceptance.decode('utf-8-sig')
+              for line in (
+                  'PASS: Sidebar accessibility, widget category navigation, and both explicit narrow preferences survived actual process reopen',
+                  'QA: Create dock committed 1 Dock and 1 enabled replacement flag',
+                  'QA: app-owned native Start displayed at least one real installed-app row',
+                  'PASS: Real native Start + installed-app list + Restore returned same visible Explorer/work area',
+              ):
+                  assert line in verified.splitlines()
+              native_start=z.read(start_member)
+              assert len(native_start)==15761 and digest(native_start)==start_sha
+          with zipfile.ZipFile(root/'windows.zip') as z:
+              entries=z.namelist()
+              assert len(entries)==4 and set(entries)==set(products)|{'SHA256SUMS.txt','run-provenance.txt'}
+              sums=z.read('SHA256SUMS.txt')
+              assert digest(sums)==os.environ['BUILD_SUMS_SHA']
+              assert digest(z.read('run-provenance.txt'))==os.environ['PROVENANCE_SHA']
+              assert dict(tuple(reversed(s.split('  '))) for s in sums.decode('ascii').splitlines())=={name:sha for name,(_,sha) in products.items()}
+              for name,(size,sha) in products.items():
+                  assert z.getinfo(name).file_size==size
+                  dest=root/'package'/name
+                  with z.open(name) as src,dest.open('xb') as dst:
+                      shutil.copyfileobj(src,dst)
+                  with dest.open('rb') as f:
+                      assert hashlib.file_digest(f,'sha256').hexdigest()==sha
+          receipt_name=os.environ['RECEIPT_FILE']
+          readmes={'README.md','README.ar.md','README.en.md'}
+          screens=re.compile(r'docs/screens/v1\.5\.0/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.png')
+          media=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.mp4')
+          with zipfile.ZipFile(root/'docs.zip') as z,zipfile.ZipFile(root/'captures.zip') as captured:
+              exact_stills={'home-EN.png','settings-appearance-EN.png','widgets-EN.png'}
+              assert len(captured.namelist())==4 and set(captured.namelist())==exact_stills|{'capture-manifest.json'}
+              actual_capture_bytes=captured.read('capture-manifest.json')
+              assert digest(actual_capture_bytes)==os.environ['CAPTURE_MANIFEST_SHA']
+              actual_capture=json.loads(actual_capture_bytes)
+              assert actual_capture['repository']==os.environ['REPO'] and actual_capture['version']=='1.5.0'
+              assert actual_capture['source_run_id']==os.environ['R10_RUN'] and actual_capture['source_artifact_id']==os.environ['PACKAGE_ID']
+              assert actual_capture['source_head_sha']==os.environ['R10_SHA'] and actual_capture['capture_run_id']==os.environ['CAPTURE_RUN']
+              assert actual_capture['portable_sha256']==os.environ['PORTABLE_SHA']
+              captured_stills={e['file']:e for e in actual_capture['captures'] if e['status']=='CAPTURED_REVIEW_REQUIRED'}
+              assert captured_stills.keys()==exact_stills and all(e['language']=='EN' for e in captured_stills.values())
+              assert {e['id'] for e in actual_capture['captures'] if e['status']=='SKIPPED_OR_UNPROVED'}=={'sidebar','theme','widget-editor-settings'}
+              receipt=z.read(receipt_name)
+              assert digest(receipt)==os.environ['RECEIPT_SHA']
+              v=json.loads(receipt)
+              assert v['base']==os.environ['BASE'] and v['product_patch_sha256']==os.environ['PATCH_SHA']
+              assert v['exact_exe_sha256']==os.environ['EXE_SHA'] and v['exact_portable_sha256']==os.environ['PORTABLE_SHA']
+              assert v['capture_run']==int(os.environ['CAPTURE_RUN']) and v['capture_artifact']==int(os.environ['CAPTURE_ID'])
+              assert v['capture_artifact_sha256']==os.environ['CAPTURE_SHA']
+              assert v['runtime_run']==int(os.environ['RUNTIME_RUN']) and v['runtime_artifact']==int(os.environ['RUNTIME_ARTIFACT'])
+              assert v['runtime_artifact_sha256']==os.environ['RUNTIME_ARTIFACT_SHA']
+              native_start_repo='docs/screens/v1.5.0/native-start-EN.png'
+              docs=v['overlay']; videos=v['media']
+              dnames={item['repo_path'] for item in docs}
+              mnames={item['archive_path'] for item in videos}
+              assert len(docs)==len(dnames) and len(docs)==7 and dnames==readmes|{'docs/screens/v1.5.0/'+n for n in exact_stills}|{native_start_repo}
+              assert len(videos)==len(mnames)==3
+              assert len(z.namelist())==1+len(docs)+len(videos)
+              assert set(z.namelist())=={receipt_name}|{'overlay/'+p for p in dnames}|mnames
+              for item in docs:
+                  name=item['repo_path']
+                  assert name in readmes or screens.fullmatch(name),name
+                  entry=z.getinfo('overlay/'+name)
+                  assert 0<entry.file_size<=5_000_000 and entry.file_size==item['size']
+                  data=z.read(entry)
+                  assert digest(data)==item['sha256'],name
+                  if name in readmes:
+                      assert '\x00' not in data.decode('utf-8') and 'V150_TASKBAR_EVIDENCE_' not in data.decode('utf-8')
+                  else:
+                      member=item['ci_artifact_member']
+                      if name==native_start_repo:
+                          assert member==start_member and data==native_start and item['sha256']==start_sha
+                          assert item['source_capture_run']==int(os.environ['RUNTIME_RUN'])
+                      else:
+                          assert name=='docs/screens/v1.5.0/'+member and member in captured_stills
+                          assert item['source_capture_run']==int(os.environ['CAPTURE_RUN'])
+                          assert item['sha256']==captured_stills[member]['sha256']
+                          info=captured.getinfo(member)
+                          assert 0<info.file_size<=5_000_000 and captured.read(info)==data
+                      assert data[:8]==b'\x89PNG\r\n\x1a\n' and data[12:16]==b'IHDR'
+                      w,h=struct.unpack('>II',data[16:24])
+                      assert (w,h)==((378,408) if name==native_start_repo else (1024,720))
+                  dst=root/'docs'/name
+                  dst.parent.mkdir(parents=True,exist_ok=True)
+                  dst.write_bytes(data)
+              for item in videos:
+                  name=item['release_name']; member=item['archive_path']
+                  expected_tutorials={
+                      'OuzenDesktop-1.5.0-Screenshot-Guide-Sidebar-AR.mp4': {'home-EN.png','settings-appearance-EN.png'},
+                      'OuzenDesktop-1.5.0-Screenshot-Guide-Appearance-AR.mp4': {'settings-appearance-EN.png'},
+                      'OuzenDesktop-1.5.0-Screenshot-Guide-Widgets-Gallery-AR.mp4': {'widgets-EN.png'},
+                  }
+                  assert {i['release_name'] for i in videos}==expected_tutorials.keys()
+                  assert set(item['source_capture_members'])==expected_tutorials[name]
+                  assert item['source_capture_run']==int(os.environ['CAPTURE_RUN'])
+                  assert item['kind']=='Arabic explanatory captions on authentic English stills; not native motion'
+                  assert item['duration_s']==8.0 and item['mode']=='silent'
+                  assert media.fullmatch(name) and member=='media/'+name
+                  entry=z.getinfo(member)
+                  assert 0<entry.file_size<=100_000_000 and entry.file_size==item['size']
+                  dest=root/'package'/name
+                  with z.open(entry) as src,dest.open('xb') as dst:
+                      shutil.copyfileobj(src,dst)
+                  with dest.open('rb') as f:
+                      assert hashlib.file_digest(f,'sha256').hexdigest()==item['sha256']
+                      f.seek(0)
+                      assert f.read(12)[4:8]==b'ftyp'
+          PY
+          git switch --detach "$BASE"
+          git apply --check --index -- "$stage/source.patch"
+          git apply --index -- "$stage/source.patch"
+          python3 - "$stage" <<'PY'
+          import hashlib,json,os,pathlib,subprocess,sys
+          stage=pathlib.Path(sys.argv[1])
+          man=json.loads((stage/'source.json').read_text())
+          assert man['base']==os.environ['BASE'] and man['version']=='1.5.0' and man['fullProductSha256']==os.environ['PATCH_SHA']
+          source={m['path']:m for m in man['paths']}
+          assert len(source)==len(man['paths'])==37
+          def changed():
+              return set(subprocess.check_output(['git','diff','--cached','--name-only','-z']).decode().split('\0'))-{''}
+          assert changed()==source.keys()
+          for name,e in source.items():
+              p=pathlib.Path(name)
+              assert not p.is_absolute() and '..' not in p.parts and p.parts[0]!='.github'
+              raw=p.read_bytes()
+              assert (len(raw),hashlib.sha256(raw).hexdigest())==(e['bytes'],e['sha256'])
+              old=subprocess.run(['git','rev-parse','--verify','HEAD:'+name],text=True,capture_output=True)
+              assert (old.stdout.strip() if old.returncode==0 else None)==e['baseBlobSha1']
+          docs={str(p.relative_to(stage/'docs')):p for p in (stage/'docs').rglob('*') if p.is_file()}
+          assert source.keys().isdisjoint(docs)
+          for name,p in docs.items():
+              dest=pathlib.Path(name)
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              dest.write_bytes(p.read_bytes())
+          subprocess.check_call(['git','add','--',*sorted(docs)])
+          assert changed()==source.keys()|docs.keys()
+          PY
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Ouzen Desktop 1.5.0: verified source and Arabic guide'
+          git archive --format=zip --prefix=Ouzen-Desktop-1.5.0/ -o "$stage/package/OuzenDesktop-1.5.0-Source.zip" HEAD
+          unzip -tq "$stage/package/OuzenDesktop-1.5.0-Source.zip"
+          (
+            cd "$stage/package"
+            sha256sum OuzenDesktop-1.5.0-Source.zip OuzenDesktop-1.5.0-x64-Portable.zip OuzenDesktop-1.5.0-x64-Setup.exe ./*.mp4 > SHA256SUMS.txt
+            sha256sum --strict --check SHA256SUMS.txt
+          )
+          git rev-parse HEAD > "$stage/target"
+      - name: Upload and verify draft before advancing main and publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-150-release-stage"
+          target="$(cat "$stage/target")"
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$(git rev-parse HEAD)" == "$target" && "$(git rev-parse HEAD^)" == "$BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.5.0") | .id')" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          (cd "$stage/package"; sha256sum --strict --check SHA256SUMS.txt)
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/$SOURCE_REF"
+          [[ "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF" | cut -f1)" == "$target" ]]
+          gh release create "$VERSION" --repo "$REPO" --target "$target" --draft --title 'Ouzen Desktop 1.5.0 · Windows x64' --notes 'تحديث نهائي لأوزن سطح المكتب. دليل الاستخدام العربي في المستودع، وثلاثة مقاطع شرح عربية مصوّرة بلقطات ثابتة حقيقية من النسخة المختبرة (وليست تسجيلًا حيًا).'
+          gh release upload "$VERSION" --repo "$REPO" "$stage/package/"*
+          draft_id="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.5.0" and .draft==true) | .id')"
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          for attempt in 1 2 3 4 5 6; do
+            gh api "repos/$REPO/releases/$draft_id" > "$stage/draft.json"
+            if python3 - "$stage" "$target" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]); j=json.loads((root/'draft.json').read_text())
+          assert j['draft'] and not j['prerelease'] and j['tag_name']=='v1.5.0' and j['target_commitish']==sys.argv[2]
+          expected={}
+          for p in (root/'package').iterdir():
+              with p.open('rb') as f: expected[p.name]=(p.stat().st_size,'sha256:'+hashlib.file_digest(f,'sha256').hexdigest())
+          actual={a['name']:(a['size'],a.get('digest')) for a in j['assets'] if a.get('state')=='uploaded'}
+          assert actual==expected and len(j['assets'])==7
+          PY
+            then verified=1; break; fi
+            sleep 5
+          done
+          [[ "${verified:-0}" == 1 ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/main"
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$target" ]]
+          gh release edit "$VERSION" --repo "$REPO" --draft=false --prerelease=false --latest
+          [[ "$(gh api "repos/$REPO/git/ref/tags/$VERSION" --jq .object.sha)" == "$target" ]]
+          gh api "repos/$REPO/releases/latest" | jq -e --arg target "$target" 'select(.tag_name=="v1.5.0" and .draft==false and .prerelease==false and .target_commitish==$target and (.assets|length)==7)|{html_url,assets:[.assets[]|{name,size,digest}]}' | tee -a "$GITHUB_STEP_SUMMARY"
