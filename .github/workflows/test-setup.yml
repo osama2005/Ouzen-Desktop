@@ -20,17 +20,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-70e8bffd0a.zip") | .id')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .assets[] | select(.name=="Ouzen-build-d45d51e525.zip") | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > input.zip
-          echo '4f2b12b4725217b5e2c4a776378f298f60276ce60575928587188ec16afa6e06  input.zip' | sha256sum -c -
+          echo '231c76713f754a925d242bfa750bb328555819dc5d1b063ab9b52c0d25ceee33  input.zip' | sha256sum -c -
           unzip -qo input.zip
           git -C product rm -rq -- Assets/Wallpapers Assets/Themes Assets/Covers Ouzen.Desktop.Tests/Screens
           cp -R src/. product/
           cd product
           test "$(git rev-parse HEAD)" = 'ce21c0401163e458b6ab63e01c1aa7e71e692d43'
           git add -A
-          test "$(git write-tree)" = '70e8bffd0a19742bfc4d459cef9ae82c61fe5b8f'
+          test "$(git write-tree)" = 'd45d51e525ea93afb5446e9a2a337e95bbe6b6be'
           git rev-parse HEAD > ../source-revision.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +52,7 @@ jobs:
       - name: Verify inputs and prepare build tools
         shell: pwsh
         run: |
-          if ((Get-FileHash input.zip).Hash -ne '4f2b12b4725217b5e2c4a776378f298f60276ce60575928587188ec16afa6e06') {throw 'Input integrity error'}
+          if ((Get-FileHash input.zip).Hash -ne '231c76713f754a925d242bfa750bb328555819dc5d1b063ab9b52c0d25ceee33') {throw 'Input integrity error'}
           Expand-Archive input.zip -DestinationPath .
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber
           dotnet --list-sdks
