@@ -1,0 +1,2029 @@
+--- a/Build.ps1
++++ b/Build.ps1
+@@ -43,7 +43,7 @@
+ Copy-Item Notices -Destination $App -Recurse -Force
+ Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
+ if (-not $SkipInstaller) {
+-    $Setup=Join-Path $Build 'OuzenDesktop-1.3.0-x64-Setup.exe'
++    $Setup=Join-Path $Build 'OuzenDesktop-1.4.0-x64-Setup.exe'
+     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
+     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+--- a/Ouzen.Desktop.Core/Core.rc
++++ b/Ouzen.Desktop.Core/Core.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,3,0,0
+-PRODUCTVERSION 1,3,0,0
++FILEVERSION 1,4,0,0
++PRODUCTVERSION 1,4,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop • Core"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.3.0"
++ VALUE "ProductVersion", "1.4.0"
+  END
+  END
+ END
+--- a/Ouzen.Desktop.Core/main.cpp
++++ b/Ouzen.Desktop.Core/main.cpp
+@@ -19,12 +19,12 @@
+     tray.uCallbackMessage = TrayMsg;
+     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.3.0");
++    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.4.0");
+     Shell_NotifyIconW(NIM_ADD, &tray);
+ }
+ inline bool measuring() {
+     return want("cpu") || want("ram") || want("battery") || want("gpu") || want("network") || want("disk") ||
+-           want("storage") || want("rings") || want("dial") || want("trace") || want("stream");
++           want("storage") || want("rings") || want("dial") || want("trace") || want("stream") || want("instrument") || want("terminaltrace");
+ }
+ inline void updateTimers() {
+     bool live = !walls::movies.empty();
+@@ -46,7 +46,7 @@
+         heartbeat = period;
+     }
+     panels::pace();
+-    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("rings") && !want("disk")))
++    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("rings") && !want("instrument") && !want("disk")))
+         metrics.close();
+ }
+ inline void refresh(bool force) {
+@@ -332,7 +332,7 @@
+             return 0;
+         case TrayMsg:
+             if(lp==NIN_BALLOONUSERCLICK && updates::enabled() && updates::newest>updates::installed) {
+-                launch(L"https://github.com/osama2005/Ouzen-Desktop/releases/latest");
++                launchUI(L"settings");
+                 return 0;
+             }
+             if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU)
+--- a/Ouzen.Desktop.Dock/DockView.cs
++++ b/Ouzen.Desktop.Dock/DockView.cs
+@@ -4,6 +4,7 @@
+ 
+ internal sealed partial class MainWindow
+ {
++    Obj? dockDraftOnTabChange;
+     readonly Dictionary<string,BitmapImage> iconCache=new(StringComparer.OrdinalIgnoreCase);
+     FrameworkElement ItemIcon(string path,double size)
+     {
+@@ -67,13 +68,24 @@
+         var rail=Row(Math.Clamp(model.I("spacing",14),4,30));
+         int dim=Math.Clamp(model.I("icon",42),20,68);
+         foreach(var item in model.A("items").Take(10))
+-            if(item!=null)rail.Children.Add(ItemIcon(item.ToString(),dim));
++            if(item!=null){
++                var path=item.ToString();
++                var icon=ItemIcon(path,dim);
++                if(model.B("labels")){
++                    var labelled=Stack(1);
++                    labelled.Children.Add(icon);
++                    bool web=path.StartsWith("http:",StringComparison.OrdinalIgnoreCase)||path.StartsWith("https:",StringComparison.OrdinalIgnoreCase);
++                    var label=web?path:(Path.GetFileNameWithoutExtension(path)??path);
++                    labelled.Children.Add(CenterLabel(label.Length>15?label[..15]+"…":label,10));
++                    rail.Children.Add(labelled);
++                } else rail.Children.Add(icon);
++            }
+         if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
+         if(model.B("replaceBar")){rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));rail.Children.Add(Txt(DateTime.Now.ToString("HH:mm"),17,true,"#FFFFFF"));}
+-        var color=model.S("bg","#0A1426");
+-        var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(Math.Clamp(model.I("radius",17),0,90)),
+-            Background=Brush(color,(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
+-        var side=model.S("side","bottom");
++        var color=model.B("replaceBar")?"#111825":model.S("bg","#0A1426");
++        var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(model.B("replaceBar")?0:Math.Clamp(model.I("radius",17),0,90)),
++            Background=Brush(color,model.B("replaceBar")?(byte)255:(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
++        var side=model.B("replaceBar")?"bottom":model.S("side","bottom");
+         if(side is "left" or "right")rail.Orientation=Orientation.Vertical;
+         var box=new Viewbox{Child=plate,Stretch=Stretch.Uniform,MaxHeight=side is "left" or "right"?height-15:dim+30,MaxWidth=side is "left" or "right"?dim+44:double.PositiveInfinity,Margin=new Thickness(22),
+             HorizontalAlignment=side=="left"?HorizontalAlignment.Left:side=="right"?HorizontalAlignment.Right:HorizontalAlignment.Center,
+@@ -84,7 +96,8 @@
+     void DockView(Obj? active)
+     {
+         bool empty=active==null;
+-        var draft=active?.Copy()??new Obj {{"id",Access.Id()},{"name",L("Dock","شريط التطبيقات")},{"type","dock"},{"enabled",true},
++        var carried=dockDraftOnTabChange; dockDraftOnTabChange=null;
++        var draft=carried??active?.Copy()??new Obj {{"id",Access.Id()},{"name",L("Dock","شريط التطبيقات")},{"type","dock"},{"enabled",true},
+             {"side","bottom"},{"style","modern"},{"icon",44},{"spacing",12},{"radius",18},{"edge",12},{"opacity",92}};
+         if(empty)foreach(var path in LocalShortcuts())draft.A("items").Add(path);
+         int index=active==null?-1:S.A("docks").IndexOf(active);
+@@ -94,12 +107,12 @@
+             return Mutate(a=>{
+                 if(draft.B("replaceBar")){
+                     foreach(var d in a.OfType<Obj>())d.Remove("replaceBar");
+-                    draft["side"]="bottom";draft["screen"]="";draft["edge"]=0;
+-                    draft["running"]=true;draft["autohide"]=false;draft["through"]=false;
+                 }
+                 if(index<0)a.Add(draft.Copy());else a[index]=draft.Copy();});
+         }
+         var mount=new Grid();
++        var floatingOnly=new List<UIElement>();
++        void FloatingOption(UIElement element) => floatingOnly.Add(element);
+         var top=Stack(0);
+         Toggle(top,empty?L("Enable dock with the shortcuts shown","تفعيل الشريط بالاختصارات المعروضة"):L("Enable dock","تفعيل شريط التطبيقات"),!empty&&draft.B("enabled",true),v=>Run(async()=>{
+             draft["enabled"]=v;
+@@ -108,14 +121,14 @@
+         }));
+         Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
+             draft["replaceBar"]=v;
+-            if(v){draft["side"]="bottom";draft["screen"]="";draft["edge"]=0;draft["running"]=true;draft["autohide"]=false;}
+             RenderPreview();
+         });
+-        top.Children.Add(Hint(L("Apply to use the bottom edge of the main screen. Click the clock to restore Windows, or right-click for the Ouzen menu.","طبّق التغيير لاستخدام أسفل الشاشة الرئيسية. انقر على الساعة لاستعادة شريط ويندوز، أو انقر بالزر الأيمن لقائمة أوزن.")));
++        top.Children.Add(Hint(L("Replacement uses the bottom of the main screen and a solid bar. The Start button opens Windows Start; click the clock to restore the Windows taskbar.","الاستبدال يستخدم أسفل الشاشة الرئيسية وشريطًا ثابت المظهر. زر ابدأ يفتح قائمة ويندوز؛ انقر على الساعة لاستعادة شريط ويندوز.")));
+         items.Children.Add(Box(top,12));
+ 
+         void RenderPreview()
+         {
++            foreach(var element in floatingOnly) element.Visibility=draft.B("replaceBar")?Visibility.Collapsed:Visibility.Visible;
+             mount.Children.Clear();
+             mount.Children.Add(DockPreview(draft,Math.Clamp(root.ActualHeight*.265,146,268)));
+         }
+@@ -124,13 +137,16 @@
+         string[] ids=empty?["general","style","behavior"]:["general","style","behavior","items","more"];
+         string[] names=Ar?["عام","المظهر","السلوك","العناصر","متقدمة"]:["General","Style","Behavior","Items","Advanced"];
+         if(!ids.Contains(tab))tab="general";
+-        items.Children.Add(FilterBar(names[..ids.Length],Array.IndexOf(ids,tab),i=>{tab=ids[i];Draw();}));
++        items.Children.Add(FilterBar(names[..ids.Length],Array.IndexOf(ids,tab),i=>{dockDraftOnTabChange=ids[i] is "items" or "more"?null:draft;tab=ids[i];Draw();}));
+         if(tab=="items"&&active!=null){Links(active,true);return;}
+         if(tab=="more"&&active!=null){EditPanel(active,true,false);Links(active,true);return;}
+         var a=Stack(13);var b=Stack(13);
+         if(tab=="general")
+         {
+-            a.Children.Add(Txt(L("Position","الموقع"),16,true));
++            var position=Stack(8);
++            FloatingOption(position);
++            a.Children.Add(position);
++            position.Children.Add(Txt(L("Position","الموقع"),16,true));
+             string[] sides=["bottom","top","left","right"];
+             string[] labels=Ar?["أسفل","أعلى","يسار","يمين"]:["Bottom","Top","Left","Right"];
+             var options=Row(6);
+@@ -148,12 +164,13 @@
+                 button.Padding=new Thickness(10,6,10,6);
+                 buttons.Add(button);options.Children.Add(button);
+             }
+-            a.Children.Add(Strip(options));
++            position.Children.Add(Strip(options));
+             RangeControl(a,L("Icon size","حجم الأيقونات"),draft,"icon",38,16,128," px",_=>RenderPreview());
+             RangeControl(a,L("Icon spacing","المسافة بين الأيقونات"),draft,"spacing",14,4,48," px",_=>RenderPreview());
+         }
+         if(tab=="style")
+         {
++            FloatingOption(a); FloatingOption(b);
+             a.Children.Add(Txt(L("Style","النمط"),15,true));
+             var choices=new List<UIElement>();
+             var captions=Ar?new[]{"حديث","ماك","بسيط","عائم","شفاف","زجاجي","مضغوط","مستدير","كلاسيكي","بلا حدود"}:DockStyles;
+@@ -186,19 +203,24 @@
+         }
+         if(tab=="behavior")
+         {
+-            RangeControl(a,L("Distance from edge","البعد عن الحافة"),draft,"edge",10,0,300," px");
+-            Choice(a,L("Display","الشاشة"),draft,"screen",DisplayKeys(false),DisplayNames(false));
++            var floating=Stack(8);
++            FloatingOption(floating); a.Children.Add(floating);
++            RangeControl(floating,L("Distance from edge","البعد عن الحافة"),draft,"edge",10,0,300," px");
++            Choice(floating,L("Display","الشاشة"),draft,"screen",DisplayKeys(false),DisplayNames(false));
+             Bool(a,L("Running apps","التطبيقات المفتوحة"),draft,"running");
+         }
+         if(tab!="style")
+         {
+             b.Children.Add(Txt(L("Behavior","السلوك"),16,true));
+-            Bool(b,L("Auto-hide","إخفاء تلقائي"),draft,"autohide");
++            var floating=Stack(8);
++            FloatingOption(floating); b.Children.Add(floating);
++            Bool(floating,L("Auto-hide","إخفاء تلقائي"),draft,"autohide");
+             Bool(b,L("Magnify on hover","تكبير عند المرور"),draft,"zoom",true);
+             Bool(b,L("Running indicators","مؤشرات التطبيقات المفتوحة"),draft,"indicator",true);
+             Bool(b,L("Show application names","إظهار أسماء التطبيقات"),draft,"labels");
+         }
+         items.Children.Add(Across(new[]{Box(a,18),Box(b,18)},WidthAvailable>730?2:1,14));
++        RenderPreview();
+         items.Children.Add(Btn(empty?L("Create dock","إنشاء الشريط"):L("Apply changes","تطبيق التغييرات"),CommitDock,true,"\uE73E"));
+     }
+ }
+--- /dev/null
++++ b/Ouzen.Desktop.Dock/ReplacementOptions.hpp
+@@ -0,0 +1,15 @@
++#pragma once
++#include <algorithm>
++namespace ouzen::taskbar {
++enum class BarHit { Outside, Start, Ouzen, Restore, Links };
++inline constexpr BarHit replacementHit(int x,int y,int width,int height,int startEnd,int ouzenEnd,int restoreSize) {
++    if(x<0||x>=width||y<0||y>=height) return BarHit::Outside;
++    if(x<startEnd) return BarHit::Start;
++    if(x<ouzenEnd) return BarHit::Ouzen;
++    if(x>=width-restoreSize) return BarHit::Restore;
++    return BarHit::Links;
++}
++inline constexpr int replacementIconSize(int height,int requested,int plainInset,int captionInset,bool labels){
++    return std::clamp(requested,1,std::max(1,height-(labels?captionInset:plainInset)));
++}
++}
+--- a/Ouzen.Desktop.Dock/Taskbar.hpp
++++ b/Ouzen.Desktop.Dock/Taskbar.hpp
+@@ -59,10 +59,13 @@
+     if(ready)CloseHandle(ready);
+     restore();return false;
+ }
+-inline void startMenu(){
++inline bool startMenu(){
++    if(GetAsyncKeyState(VK_LWIN)&0x8000)return false;
+     INPUT keys[2]{};
+     for(auto &k:keys){k.type=INPUT_KEYBOARD;k.ki.wVk=VK_LWIN;}
+     keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
+-    SendInput(2,keys,sizeof(INPUT));
++    const auto sent=SendInput(2,keys,sizeof(INPUT));
++    if(sent==1)SendInput(1,&keys[1],sizeof(INPUT));
++    return sent==2;
+ }
+ }
+--- a/Ouzen.Desktop.Installer/Setup.nsi
++++ b/Ouzen.Desktop.Installer/Setup.nsi
+@@ -7,7 +7,7 @@
+ !endif
+ !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
+ !define APPNAME "Ouzen Desktop"
+-Name "Ouzen Desktop 1.3.0"
++Name "Ouzen Desktop 1.4.0"
+ OutFile "${OUTPUT}"
+ RequestExecutionLevel user
+ InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
+@@ -16,11 +16,11 @@
+ ShowInstDetails show
+ ShowUninstDetails show
+ ManifestDPIAware true
+-VIProductVersion "1.3.0.0"
++VIProductVersion "1.4.0.0"
+ VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
+-VIAddVersionKey /LANG=1033 "ProductVersion" "1.3.0"
++VIAddVersionKey /LANG=1033 "ProductVersion" "1.4.0"
+ VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
+-VIAddVersionKey /LANG=1033 "FileVersion" "1.3.0.0"
++VIAddVersionKey /LANG=1033 "FileVersion" "1.4.0.0"
+ VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
+ !define MUI_ICON "..\Assets\Ouzen.ico"
+ !define MUI_UNICON "..\Assets\Ouzen.ico"
+@@ -113,7 +113,7 @@
+  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Full.lnk" "$INSTDIR\OuzenDesktop.exe" "--full" "$INSTDIR\Assets\Ouzen.ico"
+  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
+- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.3.0"
++ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.0"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+--- a/Ouzen.Desktop.Launcher/Launcher.rc
++++ b/Ouzen.Desktop.Launcher/Launcher.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,3,0,0
+-PRODUCTVERSION 1,3,0,0
++FILEVERSION 1,4,0,0
++PRODUCTVERSION 1,4,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.3.0"
++ VALUE "ProductVersion", "1.4.0"
+  END
+  END
+ END
+--- a/Ouzen.Desktop.Launcher/main.cpp
++++ b/Ouzen.Desktop.Launcher/main.cpp
+@@ -386,7 +386,7 @@
+     auto ir = rect(17, 24, 34, 34);
+     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
+     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, fg);
+-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.3.0", L"واجهة خفيفة  ·  1.3.0"), regular, muted);
++    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.4.0", L"واجهة خفيفة  ·  1.4.0"), regular, muted);
+     drawText(dc, rect(235, 20, 402, 45), label(page), title, fg);
+     auto c = connected ? RGB(54, 179, 126) : RGB(240, 180, 76);
+     drawText(dc, rect(622, 26, 142, 34),
+@@ -799,7 +799,7 @@
+     modern = fullOnly || !quickOnly;
+     if (modern && route < 0)
+         page = 0;
+-    record("1.3.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
++    record("1.4.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+     WNDCLASSW wc{};
+     wc.hInstance = instance;
+--- /dev/null
++++ b/Ouzen.Desktop.Profiles/ReferenceFaces.hpp
+@@ -0,0 +1,45 @@
++#pragma once
++#include <array>
++#include <string_view>
++
++namespace ouzen::reference_faces {
++enum class Kind { none, instrument, metro, bento, prism, glass, matrix, zen, terminal };
++struct Design { std::string_view id; Kind kind; bool wide; };
++constexpr std::array<Design, 8> designs{{
++    {"instrument", Kind::instrument, false}, {"metro", Kind::metro, true},
++    {"bento", Kind::bento, true}, {"prism", Kind::prism, true},
++    {"glassfocus", Kind::glass, false}, {"matrixclock", Kind::matrix, true},
++    {"zenplayer", Kind::zen, true}, {"terminaltrace", Kind::terminal, true},
++}};
++constexpr Kind kind(std::string_view type) {
++    for (auto entry : designs) if (entry.id == type) return entry.kind;
++    return Kind::none;
++}
++constexpr bool wide(std::string_view type) {
++    for (auto entry : designs) if (entry.id == type) return entry.wide;
++    return false;
++}
++constexpr bool audio(std::string_view type) { return kind(type) == Kind::zen; }
++constexpr bool metrics(std::string_view type) {
++    auto face = kind(type);
++    return face == Kind::instrument || face == Kind::bento || face == Kind::prism || face == Kind::terminal;
++}
++constexpr float ratio(int n) { return n < 0 || n > 100 ? -1.f : n / 100.f; }
++constexpr int hour12(int h) { return (h + 11) % 12 + 1; }
++constexpr int nextMetric(int i) { return (i + 1) % 3; }
++constexpr int focusAction(float x, float y) {
++    if (y < .709f || y > .899f) return -1;
++    return x >= .104f && x <= .469f ? 0 : x >= .531f && x <= .896f ? 1 : -1;
++}
++constexpr int mediaAction(int x, int width) {
++    return width <= 0 || x < 0 || x >= width ? -1 : x * 3 / width;
++}
++// 3x5 dot-matrix digits, rows encoded in the low three bits.
++constexpr std::array<std::array<unsigned, 5>, 10> digits{{
++    {{7,5,5,5,7}}, {{2,6,2,2,7}}, {{7,1,7,4,7}}, {{7,1,7,1,7}}, {{5,5,7,1,1}},
++    {{7,4,7,1,7}}, {{7,4,7,5,7}}, {{7,1,2,2,2}}, {{7,5,7,5,7}}, {{7,5,7,1,7}}
++}};
++constexpr bool dot(int digit, unsigned row, unsigned col) {
++    return digit >= 0 && digit <= 9 && row < 5 && col < 3 && (digits[digit][row] & (4u >> col));
++}
++} // namespace ouzen::reference_faces
+--- a/Ouzen.Desktop.Profiles/Rules.hpp
++++ b/Ouzen.Desktop.Profiles/Rules.hpp
+@@ -5,6 +5,7 @@
+ #include <set>
+ #include <string>
+ #include <vector>
++#include "ReferenceFaces.hpp"
+ 
+ namespace ouzen {
+ using J = nlohmann::json;
+@@ -162,7 +163,7 @@
+ // Timers are needed for changing data, user rules and time-based media only.
+ inline bool liveFace(const string &type){
+     static const std::set<string> types={"rings","dial","trace","stream","flip","orbit","solar","focus","water","cells","waves","player"};
+-    return types.count(type)!=0;
++    return types.count(type)!=0 || reference_faces::kind(type) != reference_faces::Kind::none;
+ }
+ inline int animationPeriod(const Policy &p,bool reduced,bool battery,bool full,bool loud,bool audio,bool moving){
+     if(p.hideWidgets||p.base=="minimal"||full||(!audio&&!moving))return 0;
+@@ -174,7 +175,7 @@
+     const auto type = str(item, "type");
+     if (type == "dock")
+         return flag(item, "replaceBar") || flag(item, "indicator", true) || flag(item, "running");
+-    static const std::set<string> fixed = {"water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
++    static const std::set<string> fixed = {"zenplayer","water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
+                                            "launcher", "actions", "media", "fps",  "temperature"};
+     return !fixed.count(type);
+ }
+--- a/Ouzen.Desktop.SystemMonitor/Dashboard.cs
++++ b/Ouzen.Desktop.SystemMonitor/Dashboard.cs
+@@ -79,7 +79,11 @@
+             Set("processor", V("cpuName") + "\n" + V("cores") + L(" cores  ·  ", " أنوية  ·  ") + V("threads") + L(" logical  ·  ", " منطقية  ·  ") + V("mhz", " MHz"));
+             Set("graphics", V("gpuName") + "    ·    VRAM  " + V("vram", " GB"));
+             Set("memory", V("used") + " / " + V("total", " GB") + "    ·    " + V("free", " GB ") + L("available", "متاحة"));
+-            Set("power", m.I("battery", -1) < 0 ? L("No battery detected", "لم يتم اكتشاف بطارية") : V("battery", "%") + "   ·   " + (m.B("charging") ? L("Charging", "قيد الشحن") : m.B("ac") ? L("AC power", "على الشاحن") : L("On battery", "على البطارية")) + (m.I("seconds", -1) > 0 ? "   ·   " + TimeSpan.FromSeconds(m.I("seconds")).ToString(@"hh\:mm") : ""));
++            var supply = m.B("charging") ? L("Charging", "قيد الشحن")
++                : m.I("powerSource", -1) switch { 1 => L("AC power", "على الشاحن"), 0 => L("On battery", "على البطارية"), _ => "—" };
++            var battery = m.I("batteryPresence", -1) == 0 ? L("No battery detected", "لم يتم اكتشاف بطارية") : V("battery", "%");
++            var powerSeconds = m.I("seconds", -1);
++            Set("power", battery + "   ·   " + supply + (powerSeconds > 0 ? "   ·   " + TimeSpan.FromSeconds(powerSeconds).ToString(@"hh\:mm") : ""));
+             Set("io", "R  " + Rate(m, "read") + "   ·   W  " + Rate(m, "write"));
+             Set("drives", string.Join("\n", m.A("drives").OfType<Obj>().Select(d => d.S("drive") + "   " + d.S("free") + " / " + d.S("size") + " GB " + L("free", "متاحة"))));
+             string Gig(string k) => long.TryParse(m.S(k), out var n) ? $"{n / 1073741824d:N2} GB" : "—";
+--- a/Ouzen.Desktop.SystemMonitor/Metrics.hpp
++++ b/Ouzen.Desktop.SystemMonitor/Metrics.hpp
+@@ -3,6 +3,7 @@
+ #include <netioapi.h>
+ #include <deque>
+ #include <shellscalingapi.h>
++#include "PowerTelemetry.hpp"
+ namespace ouzen {
+ inline uint64_t lastUI = 0;
+ inline std::map<string,std::deque<float>> traces;
+@@ -23,14 +24,25 @@
+ }
+ inline void environment() {
+     SYSTEM_POWER_STATUS ps{};
+-    if (GetSystemPowerStatus(&ps)) {
+-        ctx.battery = ps.ACLineStatus == 0;
+-        ctx.percent = (ps.BatteryFlag & 128) || ps.BatteryLifePercent == 255 ? -1 : ps.BatteryLifePercent;
+-        stats["battery"] = ctx.percent;
+-        stats["ac"] = ps.ACLineStatus == 1;
+-        stats["charging"] = bool(ps.BatteryFlag & 8);
+-        stats["seconds"] = ps.BatteryLifeTime == DWORD(-1) ? -1 : (long)ps.BatteryLifeTime;
+-    }
++    const bool powerAvailable = GetSystemPowerStatus(&ps) != 0;
++    const auto power = powerTelemetry(powerAvailable, ps.ACLineStatus, ps.BatteryFlag,
++                                      ps.BatteryLifePercent, ps.BatteryLifeTime);
++    // A transient unknown source should not toggle the user's power profile.
++    if (power.ac >= 0)
++        ctx.battery = power.ac == 0;
++    ctx.percent = power.percent;
++    stats["battery"] = power.percent;
++    stats["batteryPresence"] = power.batteryPresence;
++    stats["powerSource"] = power.ac;
++    stats["seconds"] = power.seconds;
++    if (power.ac < 0)
++        stats.erase("ac");
++    else
++        stats["ac"] = power.ac == 1;
++    if (power.charging < 0)
++        stats.erase("charging");
++    else
++        stats["charging"] = power.charging == 1;
+     SYSTEMTIME time;
+     GetLocalTime(&time);
+     ctx.minute = time.wHour * 60 + time.wMinute;
+@@ -190,7 +202,7 @@
+                 networkTime = now;
+             }
+         }
+-        if (detail || want("rings") || want("gpu") || want("disk")) {
++        if (detail || want("rings") || want("instrument") || want("gpu") || want("disk")) {
+             if (!query && PdhOpenQueryW(nullptr, 0, &query) == ERROR_SUCCESS) {
+                 PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &gpu);
+                 PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", 0, &read);
+@@ -234,7 +246,7 @@
+         } else
+             close();
+         if(now-last>15000)traces.clear();
+-        if(detail||want("trace")){remember("cpu");remember("ram");}
++        if(detail||want("trace")||want("terminaltrace")){remember("cpu");remember("ram");}
+         if(detail||want("stream")){remember("up");remember("down");}
+         last = now;
+         sampledDetails = detail;
+--- /dev/null
++++ b/Ouzen.Desktop.SystemMonitor/PowerTelemetry.hpp
+@@ -0,0 +1,36 @@
++#pragma once
++#include <cstdint>
++
++namespace ouzen {
++struct PowerTelemetry {
++    int percent = -1;
++    int batteryPresence = -1; // unknown, absent, present
++    int ac = -1;              // unknown, battery, AC
++    int charging = -1;        // unknown, no, yes
++    int seconds = -1;
++};
++
++// Windows uses 255 for unknown byte fields and UINT32_MAX for unknown lifetime.
++// A definite no-battery flag wins over inconsistent percent/lifetime data.
++inline PowerTelemetry powerTelemetry(bool available, unsigned ac, unsigned batteryFlag,
++                                     unsigned percent, std::uint32_t lifetime) {
++    PowerTelemetry reading;
++    if (!available)
++        return reading;
++    if (ac <= 1)
++        reading.ac = int(ac);
++    if (batteryFlag != 255)
++        reading.batteryPresence = (batteryFlag & 128) ? 0 : 1;
++    if (reading.batteryPresence == 0)
++        return reading;
++    if (percent <= 100) {
++        reading.percent = int(percent);
++        reading.batteryPresence = 1;
++    }
++    if (batteryFlag != 255)
++        reading.charging = (batteryFlag & 8) ? 1 : 0;
++    if (lifetime <= 0x7fffffffu)
++        reading.seconds = int(lifetime);
++    return reading;
++}
++} // namespace ouzen
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/PowerTelemetryTests.cpp
+@@ -0,0 +1,24 @@
++#include "../Ouzen.Desktop.SystemMonitor/PowerTelemetry.hpp"
++#include <cassert>
++using ouzen::powerTelemetry;
++
++int main() {
++    auto error = powerTelemetry(false, 0, 0, 78, 3600);
++    assert(error.percent == -1 && error.batteryPresence == -1 && error.ac == -1 &&
++           error.charging == -1 && error.seconds == -1);
++    auto unknown = powerTelemetry(true, 255, 255, 255, UINT32_MAX);
++    assert(unknown.percent == -1 && unknown.batteryPresence == -1 && unknown.ac == -1 &&
++           unknown.charging == -1 && unknown.seconds == -1);
++    auto desktop = powerTelemetry(true, 1, 128, 42, 120);
++    assert(desktop.batteryPresence == 0 && desktop.ac == 1 && desktop.percent == -1 &&
++           desktop.seconds == -1 && desktop.charging == -1);
++    auto present = powerTelemetry(true, 255, 1, 255, UINT32_MAX);
++    assert(present.batteryPresence == 1 && present.percent == -1 && present.ac == -1);
++    auto charge = powerTelemetry(true, 1, 8, 68, UINT32_MAX);
++    assert(charge.batteryPresence == 1 && charge.percent == 68 && charge.ac == 1 && charge.charging == 1);
++    auto discharge = powerTelemetry(true, 0, 2, 0, 3600);
++    assert(discharge.percent == 0 && discharge.batteryPresence == 1 && discharge.ac == 0 && discharge.seconds == 3600);
++    auto validPercentUnknownFlag = powerTelemetry(true, 255, 255, 62, UINT32_MAX);
++    assert(validPercentUnknownFlag.batteryPresence == 1 && validPercentUnknownFlag.percent == 62 &&
++           validPercentUnknownFlag.ac == -1 && validPercentUnknownFlag.charging == -1);
++}
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/ReferenceFacesTests.cpp
+@@ -0,0 +1,22 @@
++#include "../Ouzen.Desktop.Profiles/ReferenceFaces.hpp"
++#include <cassert>
++#include <set>
++#include <string_view>
++using namespace ouzen::reference_faces;
++int main(){
++    std::set<std::string_view> seen;
++    for(auto d:designs){
++        assert(seen.insert(d.id).second && kind(d.id)==d.kind && wide(d.id)==d.wide);
++    }
++    assert(seen.size()==8 && kind("rings")==Kind::none && kind("unsupported")==Kind::none);
++    assert(!wide("glassfocus") && wide("zenplayer") && audio("zenplayer") && !audio("terminaltrace"));
++    assert(metrics("instrument") && metrics("bento") && metrics("prism") && metrics("terminaltrace") && !metrics("metro"));
++    assert(ratio(-1)<0 && ratio(101)<0 && ratio(0)==0 && ratio(50)==.5f && ratio(100)==1);
++    assert(hour12(0)==12 && hour12(12)==12 && hour12(23)==11 && hour12(1)==1);
++    assert(nextMetric(0)==1 && nextMetric(1)==2 && nextMetric(2)==0);
++    assert(focusAction(.2f,.81f)==0 && focusAction(.7f,.81f)==1);
++    assert(focusAction(.5f,.81f)==-1 && focusAction(.2f,.5f)==-1 && focusAction(.7f,.94f)==-1);
++    assert(mediaAction(0,300)==0 && mediaAction(100,300)==1 && mediaAction(299,300)==2);
++    assert(mediaAction(-1,300)==-1 && mediaAction(300,300)==-1 && mediaAction(0,0)==-1);
++    assert(dot(0,2,0) && !dot(0,2,1) && dot(8,2,1) && !dot(-1,0,0) && !dot(0,5,0) && !dot(0,0,3));
++}
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/ReplacementOptionsTests.cpp
+@@ -0,0 +1,17 @@
++#include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
++using namespace ouzen::taskbar;
++static_assert(replacementHit(-1, 20, 800, 48, 53, 116, 112)==BarHit::Outside);
++static_assert(replacementHit(10, -1, 800, 48, 53, 116, 112)==BarHit::Outside);
++static_assert(replacementHit(10, 48, 800, 48, 53, 116, 112)==BarHit::Outside);
++static_assert(replacementHit(800, 20, 800, 48, 53, 116, 112)==BarHit::Outside);
++static_assert(replacementHit(0, 0, 800, 48, 53, 116, 112)==BarHit::Start);
++static_assert(replacementHit(52, 47, 800, 48, 53, 116, 112)==BarHit::Start);
++static_assert(replacementHit(53, 20, 800, 48, 53, 116, 112)==BarHit::Ouzen);
++static_assert(replacementHit(116, 20, 800, 48, 53, 116, 112)==BarHit::Links);
++static_assert(replacementHit(687, 20, 800, 48, 53, 116, 112)==BarHit::Links);
++static_assert(replacementHit(688, 20, 800, 48, 53, 116, 112)==BarHit::Restore);
++static_assert(replacementIconSize(48, 44, 10, 24, false)==38);
++static_assert(replacementIconSize(48, 44, 10, 24, true)==24);
++static_assert(replacementIconSize(72, 30, 15, 36, true)==30);
++static_assert(replacementIconSize(20, 44, 10, 24, true)==1);
++int main(){}
+--- a/Ouzen.Desktop.Tests/RulesTests.cpp
++++ b/Ouzen.Desktop.Tests/RulesTests.cpp
+@@ -11,9 +11,9 @@
+         ++checked;
+         std::cout << "PASS " << name << '\n';
+     };
+-    J release={{"tag_name","v1.4.0"},{"draft",false},{"prerelease",false}};
++    J release={{"tag_name","v1.5.0"},{"draft",false},{"prerelease",false}};
+     expect(updates::stable(release)>updates::installed,"new stable release");
+-    expect(updates::number("v1.3.0")==updates::installed,"installed version is current");
++    expect(updates::number("v1.4.0")==updates::installed,"installed version is current");
+     expect(updates::number("1.10.0")>updates::number("1.9.12"),"numeric version ordering");
+     expect(updates::number("v1.0.2")<updates::installed,"older release");
+     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/UpdaterFixtures/Program.cs
+@@ -0,0 +1,105 @@
++using System.Net;
++using System.Net.Http;
++using System.Security.Cryptography;
++using System.Text.Json;
++using Ouzen;
++
++var current = new Version(1, 3, 0);
++var newer = new Version(1, 4, 0);
++byte[] payload = Enumerable.Range(0, 300).Select(i => (byte)i).ToArray();
++string digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
++const string name = "OuzenDesktop-1.4.0-x64-Setup.exe";
++const string url = "https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.4.0/" + name;
++const string redirect = "https://release-assets.githubusercontent.com/github-release-asset/example?fixture";
++GitHubInstall.Candidate Parse(string? tag = "v1.4.0", bool prerelease = false, bool draft = false,
++    string link = url, long size = 300, string? hash = null, int copies = 1, string state = "uploaded")
++{
++    var asset = new { id = 345, name, browser_download_url = link, size, digest = hash ?? "sha256:" + digest, state };
++    using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new { tag_name = tag, prerelease, draft, assets = Enumerable.Repeat(asset, copies) }));
++    return GitHubInstall.Parse(doc.RootElement, current, newer);
++}
++int checks = 0;
++void Check(bool condition, string label)
++{
++    if (!condition) throw new Exception(label);
++    checks++;
++}
++void Reject(Action action, string label)
++{
++    try { action(); } catch (InvalidDataException) { checks++; return; }
++    throw new Exception(label);
++}
++async Task RejectAsync(Func<Task> action, string label)
++{
++    try { await action(); } catch (InvalidDataException) { checks++; return; } catch (IOException) { checks++; return; } catch (OperationCanceledException) { checks++; return; }
++    throw new Exception(label);
++}
++var good = Parse();
++Check(good.Size == payload.Length && good.Digest == digest && good.Uri.AbsoluteUri == url, "canonical release rejected");
++Reject(() => Parse("v1.3.0"), "rollback");
++Reject(() => Parse("v1.4.0-beta.1"), "prerelease tag");
++Reject(() => Parse("v01.4.0"), "noncanonical tag");
++Reject(() => Parse("v1.4.0.0"), "revision tag");
++Reject(() => Parse(prerelease: true), "prerelease flag");
++Reject(() => Parse(draft: true), "draft flag");
++Reject(() => Parse(link: "http://github.com/osama2005/Ouzen-Desktop/"), "non HTTPS");
++Reject(() => Parse(link: url + "?replace=true"), "unexpected query");
++Reject(() => Parse(link: url.Replace("osama2005", "different")), "foreign release");
++Reject(() => Parse(size: 0), "empty payload");
++Reject(() => Parse(size: 600L * 1024 * 1024), "oversize payload");
++Reject(() => Parse(hash: "sha256:" + new string('z', 64)), "invalid digest");
++Reject(() => Parse(copies: 2), "ambiguous duplicate");
++Reject(() => Parse(state: "new"), "unuploaded asset");
++Check(GitHubInstall.AssetRedirect(new(redirect)), "approved redirect");
++Check(!GitHubInstall.AssetRedirect(new("https://release-assets.githubusercontent.com.evil.example/asset")), "suffix bypass");
++Check(!GitHubInstall.AssetRedirect(new("https://other@release-assets.githubusercontent.com/asset")), "userinfo");
++Check(!GitHubInstall.AssetRedirect(new("http://release-assets.githubusercontent.com/asset")), "redirect scheme");
++Check(!GitHubInstall.AssetRedirect(new("https://release-assets.githubusercontent.com:444/asset")), "redirect port");
++
++using var block = new CancellationTokenSource();
++block.Cancel();
++string dir = Path.Combine(Path.GetTempPath(), $"OuzenAssetFixture-{Guid.NewGuid():N}");
++Directory.CreateDirectory(dir);
++try
++{
++    using (var fake = new HttpClient(new Handler(request => request.Uri.AbsoluteUri == url
++        ? Move(redirect) : request.Uri.AbsoluteUri == redirect
++            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) }
++            : throw new Exception("unexpected URL"))))
++    {
++        string path = await GitHubInstall.Download(fake, good, dir, null, default);
++        Check(File.ReadAllBytes(path).SequenceEqual(payload), "published bytes");
++        await using (var file = File.OpenRead(path)) await GitHubInstall.Verify(file, good, default);
++        await File.AppendAllTextAsync(path, "tamper");
++        await using (var file = File.OpenRead(path))
++            await RejectAsync(() => GitHubInstall.Verify(file, good, default), "changed file revalidation");
++        File.Delete(path);
++    }
++    using (var badRedirect = new HttpClient(new Handler(request => request.Uri.AbsoluteUri == url
++        ? Move("https://example.org/download") : throw new Exception("foreign redirect went to network"))))
++        await RejectAsync(() => GitHubInstall.Download(badRedirect, good, dir, null, default), "foreign redirect allowed");
++    using (var badDigest = new HttpClient(new Handler(_ =>
++        new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[300]) })))
++        await RejectAsync(() => GitHubInstall.Download(badDigest, good, dir, null, default), "wrong bytes accepted");
++    using (var badLength = new HttpClient(new Handler(_ =>
++        new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[299]) })))
++        await RejectAsync(() => GitHubInstall.Download(badLength, good, dir, null, default), "bad size accepted");
++    using (var cancelled = new HttpClient(new Handler(_ => throw new OperationCanceledException())))
++        await RejectAsync(() => GitHubInstall.Download(cancelled, good, dir, null, block.Token), "cancellation ignored");
++    Check(!Directory.EnumerateFiles(dir).Any(), "partial or final left after failure");
++}
++finally { Directory.Delete(dir, true); }
++Console.WriteLine($"{checks} updater fixture checks passed (no network and no executable launched).");
++
++static HttpResponseMessage Move(string location)
++{
++    var response = new HttpResponseMessage(HttpStatusCode.Found);
++    response.Headers.Location = new Uri(location);
++    return response;
++}
++
++sealed class Handler(Func<(Uri Uri, CancellationToken Token), HttpResponseMessage> respond) : HttpMessageHandler
++{
++    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
++        => Task.FromResult(respond((request.RequestUri!, token)));
++}
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj
+@@ -0,0 +1,7 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
++    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
++  </PropertyGroup>
++  <ItemGroup><Compile Include="../../Ouzen.Desktop.Updater/GitHubInstall.cs" Link="GitHubInstall.cs"/></ItemGroup>
++</Project>
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/Widget-reference-mapping.md
+@@ -0,0 +1,21 @@
++# Native widget reference review
++Base: v1.3.0, source tree 85892455343e17503f6cc8b3bd8affd8efe58f36.
++The eight new, distinct selectable live faces are additive. No existing widget ID, profile schema or legacy settings are replaced.
++
++| Owner image (filename) | Rendered family | Actual behavior and limits |
++|---|---|---|
++| 1000015788.jpg | Instrument gauge | Round ticked meter, click to cycle Windows CPU, RAM and GPU. No vehicle, route, radio, exercise or AQI readings. |
++| 1000015787.jpg | Instrument gauge / Bento | High-contrast ring and sectional shapes. Metrics are local; no compass, navigation or system toggles implied. |
++| 1000015786.jpg | Metro time | Large local numbers, clock hands and date; click 12/24 hours. No weather, watch or phone sensors. |
++| 1000015783.jpg | Metro time / Bento | Separate tinted blocks for time/date/power; no pretend cities, steps or weather. |
++| 1000015784.jpg | Bento dashboard | Monochrome capsule/card composition with red accent, actual time/date and battery; no photos or earbud telemetry. |
++| 1000015785.jpg | Bento / Zen audio | Radio-like split controls and dark round analog face; media controls use Windows media keys. |
++| 1000015780.jpg | Prism progress | Color/segment progress card, toggles real day progress vs. battery. No heart rate, calories or health tracking. |
++| 1000015781.jpg | Glass focus / Prism progress | Translucent tiles, paired real timer buttons and segmented display. No reproduced icon pack or third-party app controls. |
++| 1000015782.jpg | Dot matrix clock | Actual local dot-matrix time and localized date, 12/24-hour toggle; not a mobile launcher or screen time monitor. |
++| 1000015779.jpg | Zen audio / Glass focus | Purple media controls and local focus timer. No Spotify branding/metadata, calendar integration or OS quiet-mode change. |
++| 1000015778.jpg | Terminal telemetry | Amber grid/sparkline of measured CPU/RAM, toggled on click; no unrelated dashboard sensors, reconstructed artwork or synthetic history. |
++
++Device readings may be unavailable (dash), including battery on mains-only hardware. Each family respects the existing panel light/dark option and Arabic strings (numeral controls retain native numeric order). Motion and audio collection use the existing visibility, battery and busy-system gates, while new non-audio cards use the existing 1s/4s heartbeat (paint on changed data where applicable); resource history stays capped at 42. Fixed-size live gallery previews are not interactive. Installed widgets are interactive at runtime.
++
++Linux portable helper test: `c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror Ouzen.Desktop.Tests/ReferenceFacesTests.cpp -o /tmp/reference-faces-test && /tmp/reference-faces-test`. Windows QA still required: build full core and WinUI, launch all eight cards in both modes and languages; click controls, confirm unknown power on desktop/no audio, test actual audio session and verify saved legacy profile contents; test English/Arabic date text at 100% and 150% DPI, and confirm no audio/animation when hidden, fullscreen, locked or minimized.
+--- a/Ouzen.Desktop.UI/Controls.cs
++++ b/Ouzen.Desktop.UI/Controls.cs
+@@ -16,6 +16,18 @@
+         return Color.FromArgb(a, (byte)(n >> 16), (byte)(n >> 8), (byte)n);
+     }
+     static SolidColorBrush Brush(string s, byte alpha = 255) => new(Colour(s, alpha));
++    string WorkspaceAccent => accent == "#2155E8" ? (light ? "#5445AA" : "#BCABFF") : accent;
++    static string OnFill(string value)
++    {
++        var c = Colour(value);
++        static double Linear(byte channel)
++        {
++            double s = channel / 255d;
++            return s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
++        }
++        double luma = .2126 * Linear(c.R) + .7152 * Linear(c.G) + .0722 * Linear(c.B);
++        return luma > .179 ? "#000000" : "#FFFFFF";
++    }
+     static StackPanel Stack(double gap = 10) => new() { Spacing = gap };
+     static StackPanel Row(double gap = 8) => new() { Spacing = gap, Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+     TextBlock Txt(string s, double size = 14, bool bold = false, string? colour = null, bool wrap = false) => new()
+@@ -40,12 +52,17 @@
+     }
+     Button MakeButton(string title, bool primary, string? glyph)
+     {
+-        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = 34, Padding = new Thickness(14, 3, 14, 4), CornerRadius = new CornerRadius(22), Background = Brush(primary ? accent : elevated), BorderBrush = Brush(primary ? accent : border), Foreground = Brush(primary ? "#FFFFFF" : fg) };
++        string tone = primary ? WorkspaceAccent : elevated;
++        string ink = primary ? OnFill(tone) : fg;
++        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = 36, Padding = new Thickness(14, 3, 14, 4), CornerRadius = new CornerRadius(19), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
+         if (glyph != null)
+         {
+-            var r = Row(8);
+-            r.Children.Add(Glyph(glyph, 15));
+-            r.Children.Add(Txt(title, 13, true, primary ? "#FFFFFF" : fg));
++            var r = Row(7);
++            r.FlowDirection = Reading;
++            var icon = Glyph(glyph, 15);
++            icon.Foreground = Brush(ink);
++            r.Children.Add(icon);
++            r.Children.Add(Txt(title, 13, true, ink));
+             b.Content = r;
+         }
+         return b;
+@@ -125,7 +142,7 @@
+             row.Children.Add(child);
+         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
+     }
+-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
++    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = Brush(surface), CornerRadius = new CornerRadius(25), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(padding) };
+     StackPanel Section(string title, string? note = null)
+     {
+         var p = Stack(12);
+--- a/Ouzen.Desktop.UI/MainWindow.cs
++++ b/Ouzen.Desktop.UI/MainWindow.cs
+@@ -329,11 +329,11 @@
+             zoom = Math.Clamp(S.I("scale", 100), 85, 135) / 100d;
+             accent = ValidColor(S.S("accent")) ? S.S("accent") : "#287EFF";
+             if(accent=="#287EFF")accent="#2155E8";
+-            surface = light ? "#FFFFFF" : "#171F2E";
+-            border = light ? "#E9EAF0" : "#2A3549";
+-            muted = light ? "#545C6B" : "#ADBBD0";
+-            fg = light ? "#181B21" : "#F4F5F7";
+-            elevated = light ? "#F4F5F9" : "#202A3B";
++            surface = light ? "#FFFDFC" : "#202128";
++            border = light ? "#DBD7D1" : "#41434E";
++            muted = light ? "#555451" : "#BAC0CF";
++            fg = light ? "#222128" : "#F5F4FA";
++            elevated = light ? "#F3F0EC" : "#2A2C35";
+             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
+             root.FlowDirection = FlowDirection.LeftToRight;
+             // Mirror the scrolling viewport and its content together. Mirroring just
+@@ -344,8 +344,8 @@
+             rail.BorderBrush=Brush(border);
+             root.Language = Ar ? "ar" : "en-US";
+ 
+-            root.Background = Brush(light ? "#F1F2F6" : "#0D131F");
+-            rail.Background = Brush(light ? "#FFFFFF" : "#141C2A");
++            root.Background = Brush(light ? "#EDEAE5" : "#14151A");
++            rail.Background = Brush(light ? "#F9F7F4" : "#1C1D23");
+             try
+             {
+                 if (AppWindowTitleBar.IsCustomizationSupported())
+@@ -362,6 +362,7 @@
+             inspector.BorderBrush = Brush(border);
+             inspector.Visibility = Visibility.Collapsed;
+             DrawNavigation();
++            DrawWorkspaceIdentity();
+             switch (vm.Page)
+             {
+                 case "walls":
+--- a/Ouzen.Desktop.UI/Navigation.cs
++++ b/Ouzen.Desktop.UI/Navigation.cs
+@@ -5,7 +5,7 @@
+ 
+ internal sealed partial class MainWindow
+ {
+-    double RailWidth => collapsed ? 72 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
++    double RailWidth => collapsed ? 74 : Math.Clamp(Math.Round(root.ActualWidth * .196), 232, 278);
+     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
+     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
+         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (root.ActualWidth<1200 ? 34 : 56));
+@@ -70,7 +70,10 @@
+         details.Spacing = compact ? 8 : 11;
+         root.ColumnDefinitions[0].Width = new GridLength(RailWidth);
+         brand.Height = root.ActualHeight < 700 ? 70 : 89;
+-        brand.Padding = new Thickness(collapsed ? 12 : compact ? 12 : 20, 5, 6, 0);
++        brand.Padding = collapsed ? new Thickness(0, 5, 0, 0) : new Thickness(Ar ? 6 : compact ? 12 : 17, 5, Ar ? 17 : 6, 0);
++        rail.Margin = new Thickness(7, 9, 0, 9);
++        rail.CornerRadius = new CornerRadius(collapsed ? 31 : 23);
++        nav.Spacing = collapsed ? 6 : 4;
+         string signature=$"{collapsed}|{compact}|{Ar}|{light}|{zoom}|{accent}|{root.ActualHeight}";
+         string[] labels = Ar ? ["الرئيسية", "الخلفيات", "الويدجت", "شريط التطبيقات", "تنظيم سطح المكتب", "الثيمات", "التخصيص", "الأوضاع الذكية", "مراقبة النظام", "الإعدادات", "حول البرنامج"] :
+             ["Home", "Wallpapers", "Widgets", "Dock", "Desktop Organization", "Themes", "Personalization", "Smart Profiles", "System Monitor", "Settings", "About"];
+@@ -81,13 +84,14 @@
+         name.Children.Add(Txt("Your Desktop, Your Rules.", compact ? 12 : 14, false, muted));
+         var brandRow = Row(13);
+         brandRow.VerticalAlignment = VerticalAlignment.Center;
++        brandRow.FlowDirection = Reading;
+         brandRow.Children.Add(Picture(Path.Combine(Library.Assets, "Ouzen.png"), 42, 42));
+         if (!collapsed) brandRow.Children.Add(name);
+         var collapse = Act("", () => Run(async () => { expandNarrow = collapsed && width < 1040; S["compact"] = !collapsed; await Save(); }));
+         collapse.Padding = new Thickness(1);
+         collapse.Background = Brush("#000000", 0);
+         collapse.BorderThickness = new Thickness(0);
+-        collapse.HorizontalAlignment = HorizontalAlignment.Left;
++        collapse.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+         collapse.Content = brandRow;
+         Tip(collapse, collapsed ? L("Expand sidebar","توسيع القائمة") : L("Collapse sidebar","طي القائمة"));
+         brand.Children.Add(collapse);
+@@ -99,23 +103,25 @@
+ 
+             if (i == 10 && !collapsed)
+             {
+-                var number = Txt("v1.3.0",13,false,muted);
++                var number = Txt("v1.4.0",13,false,muted);
+                 number.Margin = new Thickness(20,0,0,0);
+                 foot.Children.Add(number);
+             }
+             var b = Act("", () => { if(page=="widgets" && vm.Page==page){widgetEditor=false;Draw();} else Go(page); });
+             var inner = Row(compact ? 13 : 18);
+             inner.VerticalAlignment = VerticalAlignment.Center;
++            inner.FlowDirection = Reading;
+             inner.Children.Add(Glyph(icons[i], i == 10 ? 18 : compact ? 19 : 21));
+             if (!collapsed)
+                 inner.Children.Add(Txt(labels[i], i == 10 ? 14 : compact ? 14 : 15));
+             b.Content = inner;
+             b.Height = i==10 ? 35 : Math.Clamp(Math.Floor((root.ActualHeight-208)/10),36,49);
+-            b.Padding = new Thickness(collapsed ? 4 : compact ? 12 : 17, 0, 4, 0);
++            double leadingPadding = collapsed ? 4 : compact ? 10 : 13;
++            b.Padding = Ar ? new Thickness(4, 0, leadingPadding, 0) : new Thickness(leadingPadding, 0, 4, 0);
+             b.HorizontalAlignment = HorizontalAlignment.Stretch;
+-            b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+-            b.BorderThickness = new Thickness(0);
+-            b.CornerRadius=new(24);
++            b.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left;
++            b.BorderThickness = new Thickness(1);
++            b.CornerRadius = new CornerRadius(collapsed ? 17 : 14);
+             Tip(b,labels[i]);railButtons.Add(b);
+             (i==10?foot:nav).Children.Add(b);
+         }
+@@ -123,9 +129,15 @@
+         }
+         for(int i=0;i<railButtons.Count;i++){
+             var b=railButtons[i];bool active=vm.Page==Program.Pages[i];
+-            b.Background=active?Brush(accent):Brush("#000000",0);
+-            b.Foreground=Brush(active?"#FFFFFF":fg);
+-            foreach(var label in ((StackPanel)b.Content).Children.OfType<TextBlock>())label.Foreground=b.Foreground;
++            string railAccent = WorkspaceAccent;
++            b.Background = active ? Brush(railAccent, light ? (byte)24 : (byte)43) : Brush("#000000", 0);
++            b.BorderBrush = active ? Brush(railAccent, light ? (byte)90 : (byte)116) : Brush("#000000", 0);
++            b.Foreground = Brush(fg);
++            foreach (var child in ((StackPanel)b.Content).Children)
++            {
++                if (child is TextBlock label) label.Foreground = b.Foreground;
++                if (child is FontIcon icon) icon.Foreground = active && !light ? Brush(railAccent) : b.Foreground;
++            }
+         }
+         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
+         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
+@@ -133,7 +145,8 @@
+         if (width>1000)
+             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
+         search.PlaceholderText = library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
+-        search.Background = Brush(light ? "#FFFFFF" : "#192332");
++        search.Background = Brush(elevated);
++        search.Padding = Ar ? new Thickness(41,2,15,3) : new Thickness(15,2,41,3);
+         search.BorderBrush = Brush(border);
+         search.Foreground = Brush(fg);
+         search.FlowDirection = Reading;
+--- a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
++++ b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+@@ -21,7 +21,7 @@
+     <ApplicationManifest>../Ouzen.Desktop.Core/desktop.manifest</ApplicationManifest>
+     <ApplicationIcon>../Assets/Ouzen.ico</ApplicationIcon>
+     <ApplicationTitle>Ouzen Desktop</ApplicationTitle>
+-    <Version>1.3.0</Version>
++    <Version>1.4.0</Version>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+--- a/Ouzen.Desktop.UI/Program.cs
++++ b/Ouzen.Desktop.UI/Program.cs
+@@ -8,7 +8,7 @@
+ internal static class Program
+ {
+     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern int MessageBox(IntPtr h, string msg, string title, int flags);
+-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string? cls, string title);
++    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string? cls, string? title);
+     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int mode);
+     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string message);
+@@ -31,6 +31,41 @@
+     static string? eventName;
+     internal static bool Supervised => eventName != null;
+     static int exitCode;
++    internal static Action? PendingInstaller;
++
++    internal static void CleanUpdateFile(string? file, string? directory)
++    {
++        try { if (file is not null) File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
++        try { if (directory is not null) Directory.Delete(directory, false); } catch (IOException) { } catch (UnauthorizedAccessException) { }
++    }
++
++    internal static void StartVerifiedInstaller(string file, string directory, GitHubInstall.Candidate candidate, string failure)
++    {
++        try
++        {
++            long until = Environment.TickCount64 + 15_000;
++            while (FindWindow("Ouzen.Desktop.Engine", null) != 0
++                || FindWindow("Ouzen.Desktop.Quick", null) != 0
++                || FindWindow(null, "Ouzen Desktop") != 0
++                || File.Exists(Path.Combine(Library.Root, "running.lock")))
++            {
++                if (Environment.TickCount64 >= until) throw new IOException("Ouzen did not shut down gracefully.");
++                Thread.Sleep(100);
++            }
++            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
++            using var payload = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
++            GitHubInstall.Verify(payload, candidate, deadline.Token).GetAwaiter().GetResult();
++            // No arguments, no elevation request, no suppressed warning or installer UI.
++            using var setup = Process.Start(new ProcessStartInfo { FileName = file, WorkingDirectory = directory, UseShellExecute = true })
++                ?? throw new IOException("Installer start was not confirmed.");
++        }
++        catch (Exception error)
++        {
++            Log("Installer handoff failed: " + error.GetType().Name);
++            CleanUpdateFile(file, directory);
++            MessageBox(0, failure, "Ouzen Desktop", 16);
++        }
++    }
+     static readonly object logGate = new();
+     internal static void Log(string note)
+     {
+@@ -101,7 +136,7 @@
+             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
+             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
+                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
+-            Log("1.3.0 x64 managed entry");
++            Log("1.4.0 x64 managed entry");
+             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
+             ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
+             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
+@@ -118,6 +153,9 @@
+             Marshal.ThrowExceptionForHR(WindowsAppRuntime_EnsureIsLoaded());
+             Log("App runtime loaded");
+             RunXaml(route < 0 ? "home" : Pages[route]);
++            var handoff = PendingInstaller;
++            PendingInstaller = null;
++            handoff?.Invoke();
+             GC.KeepAlive(single);
+             return exitCode;
+         }
+--- a/Ouzen.Desktop.UI/Settings.cs
++++ b/Ouzen.Desktop.UI/Settings.cs
+@@ -145,7 +145,7 @@
+         if (tab == "updates")
+         {
+             Bool(p,L("Notify me about new GitHub releases","إشعاري بإصدارات GitHub الجديدة"),draft,"githubUpdates",true);
+-            p.Children.Add(Hint(L("Checks for stable releases once a day while Ouzen runs. No automatic downloads or installs.","يفحص الإصدارات المستقرة مرة يوميًا أثناء عمل أوزن. لا يُنزّل التحديث ولا يثبّته تلقائيًا.")));
++            p.Children.Add(Hint(L("Checks stable releases daily. You choose when to download and open the installer.","يفحص الإصدارات المستقرة يوميًا. أنت تختار وقت التنزيل وفتح المُثبّت.")));
+             p.Children.Add(Act(L("Check now","تحقّق الآن"),()=>{ _=ReleaseNotice(true); },true,"\uE72C"));
+             Line(p);
+             p.Children.Add(Txt(L("Offline verification","التحقق من ملف محلي"),15,true));
+@@ -153,7 +153,7 @@
+             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
+             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
+             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
+-            p.Children.Add(Hint("1.3.0  ·  " + L("12 Live widgets with playback audio, performance graphs and clocks.", "12 ويدجت حيّة للصوت والأداء والساعات، مع الحفاظ على التصاميم السابقة.")));
++            p.Children.Add(Hint("1.4.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
+         }
+         if (tab == "advanced")
+@@ -188,7 +188,7 @@
+                 bool changed = draft.B("startup") != S.B("startup");
+                 bool wasEnabled=S.B("githubUpdates",true);
+                 await Save(draft);
+-                if (!S.B("githubUpdates",true)) { Notice.IsOpen=false;shownRelease=""; }
++                if (!S.B("githubUpdates",true) && downloadCancellation == null) { Notice.IsOpen=false;shownRelease=""; }
+                 else if(!wasEnabled) _=ReleaseNotice(false);
+                 if (changed)
+                     Login(S.B("startup"));
+@@ -250,7 +250,7 @@
+     }
+     void About()
+     {
+-        var p = Section("Ouzen Desktop   1.3.0");
++        var p = Section("Ouzen Desktop   1.4.0");
+         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
+         logo.HorizontalAlignment = HorizontalAlignment.Left;
+         p.Children.Add(logo);
+--- a/Ouzen.Desktop.UI/Shell.xaml
++++ b/Ouzen.Desktop.UI/Shell.xaml
+@@ -11,15 +11,15 @@
+             <ColumnDefinition Width="272"/>
+             <ColumnDefinition Width="*"/>
+         </Grid.ColumnDefinitions>
+-        <Grid x:Name="Rail" Background="#FFFFFF" BorderThickness="0,0,1,0" BorderBrush="#182030">
++        <Grid x:Name="Rail" Background="#FFFFFF" Margin="7,9,0,9" CornerRadius="22" BorderThickness="1" BorderBrush="#182030">
+             <Grid.RowDefinitions>
+                 <RowDefinition Height="Auto"/>
+                 <RowDefinition Height="*"/>
+                 <RowDefinition Height="Auto"/>
+             </Grid.RowDefinitions>
+             <Grid x:Name="Brand" Height="99" Padding="16,12,10,8"/>
+-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+-                <StackPanel x:Name="Navigation" Padding="8,0" Spacing="4"/>
++            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
++                <StackPanel x:Name="Navigation" Padding="7,1" Spacing="4"/>
+             </ScrollViewer>
+             <StackPanel Grid.Row="2" x:Name="Foot" Padding="8,10,8,20" Spacing="2"/>
+         </Grid>
+@@ -69,7 +69,7 @@
+                         <StackPanel x:Name="Items" Spacing="12" Margin="0,0,0,16"/>
+                     </ScrollViewer>
+                 </Grid>
+-                <Border x:Name="Inspector" Grid.Column="2" Width="344" Margin="13,0,0,0" Padding="20,22,18,20" BorderThickness="1" CornerRadius="22">
++                <Border x:Name="Inspector" Grid.Column="2" Width="344" Margin="13,1,0,8" Padding="20,22,18,20" BorderThickness="1" CornerRadius="26">
+                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalContentAlignment="Stretch">
+                         <StackPanel x:Name="Details" Spacing="10"/>
+                     </ScrollViewer>
+--- a/Ouzen.Desktop.UI/Visuals.cs
++++ b/Ouzen.Desktop.UI/Visuals.cs
+@@ -2,6 +2,45 @@
+ 
+ internal sealed partial class MainWindow
+ {
++    void DrawWorkspaceIdentity()
++    {
++        var (glyph, name, label) = vm.Page switch
++        {
++            "walls" => ("\uEB9F", L("Wallpapers", "الخلفيات"), L("Library and previews", "المكتبة والمعاينات")),
++            "widgets" => ("\uECA5", L("Widgets", "الويدجت"), L("Browse and arrange", "تصفّح وترتيب")),
++            "dock" => ("\uE7F4", L("Dock", "شريط التطبيقات"), L("Shortcuts and placement", "الاختصارات والموضع")),
++            "groups" => ("\uE81E", L("Desktop Organization", "تنظيم سطح المكتب"), L("Groups and files", "المجموعات والملفات")),
++            "themes" => ("\uE790", L("Themes", "الثيمات"), L("Palettes and presets", "الألوان والإعدادات الجاهزة")),
++            "personal" => ("\uE771", L("Personalization", "التخصيص"), L("Make it yours", "اضبط المظهر بطريقتك")),
++            "profiles" => ("\uE945", L("Smart Profiles", "الأوضاع الذكية"), L("Profiles and switching", "الأوضاع والتبديل")),
++            "monitor" => ("\uE9D9", L("System Monitor", "مراقبة النظام"), L("Live resource usage", "استخدام الموارد مباشرة")),
++            "settings" => ("\uE713", L("Settings", "الإعدادات"), L("Preferences and controls", "التفضيلات والتحكم")),
++            "about" => ("\uE946", L("About", "حول البرنامج"), L("Version and credits", "الإصدار والحقوق")),
++            _ => ("\uE80F", L("Home", "الرئيسية"), L("Desktop overview", "نظرة على سطح المكتب"))
++        };
++        var strip = Row(9);
++        strip.FlowDirection = Reading;
++        var badge = new Border
++        {
++            Width = 31, Height = 31, CornerRadius = new CornerRadius(16),
++            Background = Brush(WorkspaceAccent), Child = Symbol(glyph, 16, OnFill(WorkspaceAccent)),
++            IsHitTestVisible = false
++        };
++        strip.Children.Add(badge);
++        strip.Children.Add(Txt(name, 16, true));
++        if (WidthAvailable >= 660 && root.ActualHeight >= 740 && (vm.Page is not ("walls" or "themes") || root.ActualWidth >= 1440))
++        {
++            strip.Children.Add(Txt("·", 13, true, muted));
++            strip.Children.Add(Txt(label, 13, false, muted));
++        }
++        heading.Children.Add(new Border
++        {
++            Child = strip, HorizontalAlignment = Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left,
++            Padding = new Thickness(7, 4, 13, 4), Background = Brush(surface), BorderBrush = Brush(border),
++            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22)
++        });
++    }
++
+     static Grid SplitViewColumns(FrameworkElement left, FrameworkElement right, double fraction=.64, double gap=16)
+     {
+         var pair = Pair(left,right,gap);
+@@ -19,8 +58,8 @@
+         b.VerticalContentAlignment=VerticalAlignment.Stretch;
+         b.Padding=new Thickness(pad);
+         b.CornerRadius=new(21);
+-        b.Background=Brush(chosen ? (light?"#DEEBFF":"#172C4F") : surface);
+-        b.BorderBrush=Brush(chosen?accent:border);
++        b.Background=Brush(chosen ? elevated : surface);
++        b.BorderBrush=Brush(chosen ? WorkspaceAccent : border);
+         b.BorderThickness=new Thickness(chosen?2:1);
+         b.Content=content;
+         Tip(b,label);
+@@ -44,7 +83,7 @@
+     Border CheckMark()
+     {
+         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
+-            Margin=new(9),CornerRadius=new(15),Background=Brush(accent),Child=Symbol("\uE73E",13,"#FFFFFF"),IsHitTestVisible=false};
++            Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
+     }
+     FrameworkElement FilterBar(string[] names,int active,Action<int> choose)
+     {
+--- a/Ouzen.Desktop.Updater/GitHub.hpp
++++ b/Ouzen.Desktop.Updater/GitHub.hpp
+@@ -91,7 +91,7 @@
+     if(enabled() && !manual && newest>installed && newest!=notified) {
+         auto note=tray;note.uFlags=NIF_INFO;note.dwInfoFlags=NIIF_INFO;
+         wcscpy_s(note.szInfoTitle,tr(L"Ouzen Desktop update",L"تحديث Ouzen Desktop"));
+-        auto label=ws(version(newest))+tr(L" is available. Click to view the release on GitHub.",L" متوفر الآن. اضغط لعرض الإصدار على GitHub.");
++        auto label=ws(version(newest))+tr(L" is available. Click to open Ouzen.",L" متوفر الآن. اضغط لفتح أوزن.");
+         wcscpy_s(note.szInfo,label.c_str());
+         if(!ctx.locked && policy.base!="gaming" && Shell_NotifyIconW(NIM_MODIFY,&note))notified=newest;
+     }
+--- /dev/null
++++ b/Ouzen.Desktop.Updater/GitHubInstall.cs
+@@ -0,0 +1,194 @@
++using System.Net;
++using System.Net.Http;
++using System.Security.Cryptography;
++using System.Text.Json;
++
++namespace Ouzen;
++
++internal static class GitHubInstall
++{
++    internal const string Repository = "osama2005/Ouzen-Desktop";
++    internal static readonly Uri Latest = new("https://api.github.com/repos/" + Repository + "/releases/latest");
++    const int MaxManifest = 512 * 1024;
++    const long MaxInstaller = 512L * 1024 * 1024;
++    static readonly HttpClient Client = new(new HttpClientHandler
++    {
++        AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false,
++        AutomaticDecompression = DecompressionMethods.None
++    }) { Timeout = Timeout.InfiniteTimeSpan };
++
++    internal sealed record Candidate(Version Version, Uri Uri, long Size, string Digest);
++
++    internal static Version RunningVersion
++    {
++        get
++        {
++            var version = typeof(GitHubInstall).Assembly.GetName().Version
++                ?? throw new InvalidDataException("Missing assembly version.");
++            return new Version(version.Major, version.Minor, Math.Max(0, version.Build));
++        }
++    }
++
++    static bool StableTag(string? tag, out Version version)
++    {
++        version = new Version();
++        if (tag is null || tag.Length is < 6 or > 16 || tag[0] != 'v'
++            || !Version.TryParse(tag[1..], out var parsed) || parsed.Build < 0 || parsed.Revision >= 0
++            || tag != "v" + parsed.ToString(3)) return false;
++        version = parsed;
++        return true;
++    }
++
++    internal static Candidate Parse(JsonElement root, Version current, Version shown)
++    {
++        if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()
++            || !StableTag(root.GetProperty("tag_name").GetString(), out var version)
++            || version <= current || version != shown)
++            throw new InvalidDataException("No matching newer stable release.");
++        string name = $"OuzenDesktop-{version}-x64-Setup.exe";
++        string expected = $"https://github.com/{Repository}/releases/download/v{version}/{name}";
++        Candidate? found = null;
++        foreach (var asset in root.GetProperty("assets").EnumerateArray())
++        {
++            if (asset.GetProperty("name").GetString() != name) continue;
++            if (found is not null || asset.GetProperty("state").GetString() != "uploaded"
++                || asset.GetProperty("id").GetInt64() <= 0
++                || asset.GetProperty("browser_download_url").GetString() != expected)
++                throw new InvalidDataException("Unexpected installer asset.");
++            long length = asset.GetProperty("size").GetInt64();
++            string digest = asset.GetProperty("digest").GetString() ?? "";
++            if (length is < 64 or > MaxInstaller || digest.Length != 71 || !digest.StartsWith("sha256:", StringComparison.Ordinal)
++                || !digest.AsSpan(7).ToString().All(char.IsAsciiHexDigit))
++                throw new InvalidDataException("Installer SHA-256 or size unavailable.");
++            found = new(version, new Uri(expected), length, digest[7..]);
++        }
++        return found ?? throw new InvalidDataException("Release has no verified x64 installer.");
++    }
++
++    internal static bool AssetRedirect(Uri uri)
++    {
++        return uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
++            && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0
++            && (uri.IdnHost == "release-assets.githubusercontent.com" || uri.IdnHost == "objects.githubusercontent.com")
++            && uri.AbsolutePath.Length > 1;
++    }
++
++    static async Task<HttpResponseMessage> Get(HttpClient http, Uri uri, bool manifest, CancellationToken token)
++    {
++        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
++        request.Headers.UserAgent.ParseAdd("Ouzen-Desktop");
++        request.Headers.Accept.ParseAdd(manifest ? "application/vnd.github+json" : "application/octet-stream");
++        if (manifest) request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
++        return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
++    }
++
++    static async Task<byte[]> ReadManifest(HttpClient http, CancellationToken token)
++    {
++        using var response = await Get(http, Latest, true, token).ConfigureAwait(false);
++        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaxManifest)
++            throw new IOException("GitHub release manifest unavailable.");
++        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
++        using var buffer = new MemoryStream();
++        byte[] chunk = new byte[16 * 1024];
++        while (true)
++        {
++            int n = await stream.ReadAsync(chunk.AsMemory(), token).ConfigureAwait(false);
++            if (n == 0) return buffer.ToArray();
++            if (buffer.Length + n > MaxManifest) throw new InvalidDataException("GitHub manifest too large.");
++            buffer.Write(chunk, 0, n);
++        }
++    }
++
++    internal static async Task<Candidate> LatestInstaller(Version shown, CancellationToken token)
++    {
++        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
++        deadline.CancelAfter(TimeSpan.FromSeconds(25));
++        using var json = JsonDocument.Parse(await ReadManifest(Client, deadline.Token).ConfigureAwait(false));
++        return Parse(json.RootElement, RunningVersion, shown);
++    }
++
++    static async Task<HttpResponseMessage> AssetResponse(HttpClient http, Candidate source, CancellationToken token)
++    {
++        string exact = $"https://github.com/{Repository}/releases/download/v{source.Version}/OuzenDesktop-{source.Version}-x64-Setup.exe";
++        if (source.Uri.OriginalString != exact) throw new InvalidDataException("Unexpected installer origin.");
++        Uri uri = source.Uri;
++        for (int hop = 0; hop <= 3; hop++)
++        {
++            var response = await Get(http, uri, false, token).ConfigureAwait(false);
++            if (response.StatusCode == HttpStatusCode.OK) return response;
++            using (response)
++            {
++                var next = response.Headers.Location;
++                if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)
++                    || next is null || !AssetRedirect(next))
++                    throw new IOException("Unexpected installer download response.");
++                uri = next;
++            }
++        }
++        throw new IOException("Too many installer redirects.");
++    }
++
++    internal static async Task<string> Download(Candidate source, string directory, IProgress<int>? progress,
++        CancellationToken token)
++    {
++        return await Download(Client, source, directory, progress, token).ConfigureAwait(false);
++    }
++
++    internal static async Task<string> Download(HttpClient http, Candidate source, string directory, IProgress<int>? progress,
++        CancellationToken token)
++    {
++        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
++        deadline.CancelAfter(TimeSpan.FromMinutes(15));
++        token = deadline.Token;
++        string name = $"OuzenDesktop-{source.Version}-x64-Setup.exe";
++        string file = Path.Combine(directory, name);
++        string partial = file + ".part";
++        bool owned = false;
++        try
++        {
++            using var response = await AssetResponse(http, source, token).ConfigureAwait(false);
++            if (response.Content.Headers.ContentLength is long size && size != source.Size
++                || response.Content.Headers.ContentEncoding.Count != 0)
++                throw new InvalidDataException("Unexpected installer length or encoding.");
++            await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
++            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
++            byte[] bytes = new byte[128 * 1024];
++            long total = 0;
++            int reported = -1;
++            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
++            {
++                owned = true;
++                while (true)
++                {
++                    int n = await input.ReadAsync(bytes.AsMemory(), token).ConfigureAwait(false);
++                    if (n == 0) break;
++                    if (total + n > source.Size) throw new InvalidDataException("Installer exceeds declared size.");
++                    await output.WriteAsync(bytes.AsMemory(0, n), token).ConfigureAwait(false);
++                    hash.AppendData(bytes, 0, n);
++                    total += n;
++                    int percent = (int)(total * 100 / source.Size);
++                    if (percent != reported) { progress?.Report(Math.Min(percent, 99)); reported = percent; }
++                }
++            }
++            if (total != source.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(source.Digest, StringComparison.OrdinalIgnoreCase))
++                throw new InvalidDataException("Installer verification failed.");
++            token.ThrowIfCancellationRequested();
++            File.Move(partial, file);
++            owned = false;
++            progress?.Report(100);
++            return file;
++        }
++        finally
++        {
++            if (owned) { try { File.Delete(partial); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
++        }
++    }
++
++    internal static async Task Verify(Stream file, Candidate candidate, CancellationToken token)
++    {
++        if (file.Length != candidate.Size
++            || !Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false))
++                .Equals(candidate.Digest, StringComparison.OrdinalIgnoreCase))
++            throw new InvalidDataException("Downloaded installer changed.");
++    }
++}
+--- a/Ouzen.Desktop.Updater/ReleaseNotice.cs
++++ b/Ouzen.Desktop.Updater/ReleaseNotice.cs
+@@ -1,15 +1,17 @@
++using Microsoft.Win32;
++
+ namespace Ouzen;
+ 
+ internal sealed partial class MainWindow
+ {
+-    const string ReleaseUrl="https://github.com/osama2005/Ouzen-Desktop/releases/latest";
+     bool checkingRelease;
++    CancellationTokenSource? downloadCancellation;
+     string shownRelease="";
+     InfoBar Notice => Find<InfoBar>("UpdateNotice");
+ 
+     async Task ReleaseNotice(bool manual)
+     {
+-        if (closed || checkingRelease || (!manual && (!S.B("githubUpdates",true) || vm.Safe))) return;
++        if (closed || checkingRelease || downloadCancellation != null || (!manual && (!S.B("githubUpdates",true) || vm.Safe))) return;
+         checkingRelease=true;
+         try
+         {
+@@ -25,14 +27,14 @@
+             if(manual && (reply.B("failed") || reply.B("checking")))throw new IOException();
+             if(!manual && !S.B("githubUpdates",true))return;
+             if(manual)Warn("");
+-            if(reply.B("available") && Version.TryParse(reply.S("latest"),out var release) && release>new Version(1,3,0))
++            if(reply.B("available") && Version.TryParse(reply.S("latest"),out var release) && release > GitHubInstall.RunningVersion)
+             {
+                 if(!manual && shownRelease==release.ToString())return;
+                 shownRelease=release.ToString();
+                 Notice.FlowDirection=Reading;
+                 Notice.Title=L("Update available","تحديث جديد متوفر");
+                 Notice.Message="Ouzen Desktop "+shownRelease;
+-                Notice.ActionButton=Act(L("View download","عرض التنزيل"),()=>Open(ReleaseUrl),true);
++                ShowUpdateAction(release);
+                 Notice.IsOpen=true;
+             }
+             else if(manual)
+@@ -44,4 +46,124 @@
+         catch(Exception) { if(manual && !closed) Warn(L("Could not check GitHub. Check your connection and try again later.","تعذّر الاتصال بـ GitHub. تحقّق من الاتصال وحاول لاحقًا.")); }
+         finally {checkingRelease=false;}
+     }
++
++    bool RegisteredInstaller()
++    {
++        try
++        {
++            using var hive = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
++            using var entry = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop");
++            if (entry?.GetValue("InstallLocation") is not string registered
++                || entry.GetValue("DisplayVersion") is not string version
++                || !Version.TryParse(version, out var parsed) || parsed != GitHubInstall.RunningVersion)
++                return false;
++            var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
++            return Path.IsPathFullyQualified(registered)
++                && string.Equals(folder, Path.TrimEndingDirectorySeparator(Path.GetFullPath(registered)), StringComparison.OrdinalIgnoreCase)
++                && new[] { "Uninstall.exe", "OuzenDesktop.exe", "Ouzen.Desktop.Core.exe" }.All(n => File.Exists(Path.Combine(folder, n)));
++        }
++        catch (Exception) { return false; }
++    }
++
++    void ShowUpdateAction(Version version)
++    {
++        Notice.Title = L("Update available", "تحديث جديد متوفر");
++        Notice.Message = "Ouzen Desktop " + version;
++        if (!RegisteredInstaller())
++        {
++            Notice.Message += " · " + L("Portable or unregistered copy: update it manually in a separate folder.",
++                "نسخة محمولة أو غير مسجّلة: حدّثها يدويًا في مجلد منفصل.");
++            Notice.ActionButton = null;
++            return;
++        }
++        Notice.ActionButton = Act(L("Download update", "تنزيل التحديث"), () => { _ = DownloadUpdate(version); }, true);
++    }
++
++    async Task DownloadUpdate(Version version)
++    {
++        if (closed || downloadCancellation != null || Program.PendingInstaller != null || !RegisteredInstaller()) return;
++        using var cancel = new CancellationTokenSource();
++        downloadCancellation = cancel;
++        // This closes only the user-requested transfer. No background install exists.
++        Windows.Foundation.TypedEventHandler<object, Microsoft.UI.Xaml.WindowEventArgs> close = (_, _) => cancel.Cancel();
++        Closed += close;
++        string? directory = null, file = null;
++        bool handedOff = false;
++        try
++        {
++            Notice.FlowDirection = Reading;
++            Notice.IsOpen = true;
++            Notice.IsClosable = false;
++            Notice.Title = L("Downloading update", "جارٍ تنزيل التحديث");
++            Notice.Message = L("Checking the official installer…", "جارٍ التحقق من المُثبّت الرسمي…");
++            Notice.ActionButton = Act(L("Cancel download", "إلغاء التنزيل"), cancel.Cancel, true);
++            var candidate = await GitHubInstall.LatestInstaller(version, cancel.Token);
++            directory = Path.Combine(Path.GetTempPath(), "OuzenUpdate-" + Guid.NewGuid().ToString("N"));
++            Directory.CreateDirectory(directory);
++            var progress = new Progress<int>(percent =>
++            {
++                if (!closed && downloadCancellation == cancel)
++                    Notice.Message = $"{percent}% · Ouzen Desktop {candidate.Version}";
++            });
++            file = await GitHubInstall.Download(candidate, directory, progress, cancel.Token);
++            // Preserve Windows' normal downloaded-file protection (including SmartScreen).
++            await File.WriteAllTextAsync(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", cancel.Token);
++            if (closed) return;
++            Notice.Message = L("Download verified. Nothing has been installed.", "تم التحقق من التنزيل. لم يُثبّت شيء بعد.");
++            Notice.ActionButton = null;
++            var content = Stack();
++            content.Children.Add(Hint(L(
++                "The file matches GitHub’s SHA-256. Windows may still warn if the publisher has not signed it.",
++                "الملف يطابق بصمة SHA-256 على GitHub. قد يعرض ويندوز تنبيهًا إذا لم يوقّعه الناشر.")));
++            content.Children.Add(Hint(L(
++                "Continue to close Ouzen, restore temporary Windows settings, and open its standard installer. Keep the existing installation folder when prompted.",
++                "تابع لإغلاق أوزن واستعادة إعدادات ويندوز المؤقتة ثم فتح المُثبّت المعتاد. اختر مجلد التثبيت الحالي عند الطلب.")));
++            if (!await Dialog("Ouzen Desktop " + candidate.Version, content, L("Open installer", "فتح المُثبّت"))
++                || closed || !RegisteredInstaller()) return;
++            // WinUI returns control to Program.Main only after its own window has closed.
++            // The engine's existing authenticated exit command restores Windows appearance.
++            var installer = file;
++            var staging = directory;
++            var failure = L("The installer could not start. Reopen Ouzen to retry.", "تعذّر فتح المُثبّت. أعد فتح أوزن وحاول مجددًا.");
++            Program.PendingInstaller = () => Program.StartVerifiedInstaller(installer, staging, candidate, failure);
++            try
++            {
++                willExit = true;
++                await Pipe.Ask(new() { { "cmd", "exit" } });
++                handedOff = true;
++                if (!closed) Close();
++            }
++            catch
++            {
++                // On a rejected exit, never try to force-close another component.
++                Program.PendingInstaller = null;
++                willExit = false;
++                throw;
++            }
++        }
++        catch (OperationCanceledException)
++        {
++            if (!closed) Warn(cancel.IsCancellationRequested
++                ? L("Download cancelled.", "أُلغي التنزيل.")
++                : L("The download timed out. Try again.", "انتهت مهلة التنزيل. حاول مرة أخرى."), true);
++        }
++        catch (Exception ex)
++        {
++            Program.Log("Update stopped: " + ex.GetType().Name);
++            if (!closed) Warn(L(
++                "Could not verify or prepare the update. No installer was started. Check for the latest release and try again.",
++                "تعذّر التحقق من التحديث أو تجهيزه. لم يُشغّل المُثبّت. تحقّق من أحدث إصدار وحاول مرة أخرى."));
++        }
++        finally
++        {
++            Closed -= close;
++            downloadCancellation = null;
++            if (!handedOff) Program.CleanUpdateFile(file, directory);
++            if (!closed)
++            {
++                Notice.IsClosable = true;
++                ShowUpdateAction(version);
++            }
++        }
++    }
+ }
+--- a/Ouzen.Desktop.Updater/Updates.cs
++++ b/Ouzen.Desktop.Updater/Updates.cs
+@@ -22,7 +22,7 @@
+             var data = Node.Parse(await File.ReadAllTextAsync(feed))!.AsObject();
+             if (data.S("app") != "Ouzen Desktop" || !Version.TryParse(data.S("version"), out var version))
+                 throw new InvalidDataException("Ouzen Desktop manifest");
+-            if (version <= new Version(1, 3, 0))
++            if (version <= GitHubInstall.RunningVersion)
+             {
+                 if (manual)
+                     Warn(L("This manifest has no newer release.", "لا يحتوي هذا الملف على إصدار أحدث."), true);
+--- a/Ouzen.Desktop.Updater/Version.hpp
++++ b/Ouzen.Desktop.Updater/Version.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ #include "../Ouzen.Desktop.Profiles/Rules.hpp"
+ namespace ouzen::updates {
+-inline constexpr unsigned installed=1003000; // 1.3.0, each part in [0,999]
++inline constexpr unsigned installed=1004000; // 1.4.0, each part in [0,999]
+ inline unsigned number(const string& tag) {
+     size_t i=!tag.empty() && (tag[0]=='v'||tag[0]=='V') ? 1 : 0;
+     unsigned result=0;
+--- a/Ouzen.Desktop.Widgets/Animation.hpp
++++ b/Ouzen.Desktop.Widgets/Animation.hpp
+@@ -8,7 +8,7 @@
+     if (!ctx.locked && !ctx.game && !ctx.full && !policy.hideWidgets) {
+         for (auto &p : all)
+             if (liveFace(p->type) && visibleLive(*p)) {
+-                audio |= p->type == "waves" || p->type == "player";
++                audio |= p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
+                 moving |= p->easeUntil > now;
+             }
+     }
+@@ -34,7 +34,7 @@
+     auto now = ticks();
+     for (auto &p : all)
+         if (liveFace(p->type) && visibleLive(*p)) {
+-            bool audio = p->type == "waves" || p->type == "player";
++            bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
+             if (audio && !sampled) {
+                 changed = output.read(now);
+                 sampled = true;
+--- a/Ouzen.Desktop.Widgets/Editor.cs
++++ b/Ouzen.Desktop.Widgets/Editor.cs
+@@ -64,10 +64,10 @@
+             if(type is "dayprogress" or "yearprogress" or "calendar" or "week" or "planner" or "date")v["refresh"]=45;
+             if(LiveDesign(type)){
+                 v["face"]="live";v["title"]=false;
+-                bool wide=type is "trace" or "flip" or "solar" or "stream" or "player";
++                bool wide=WideLiveDesign(type);
+                 v["width"]=wide?320:208;v["height"]=wide?136:208;
+                 if(type=="water"){v["amount"]=0;v["goal"]=2000;}
+-                if(type=="focus")v["minutes"]=25;
++                if(type is "focus" or "glassfocus")v["minutes"]=25;
+                 if(type=="cells")v["refresh"]=5;
+             }
+             if(type=="steps"){v["count"]=0;v["goal"]=10000;}
+@@ -253,7 +253,7 @@
+         {
+             if (type is "notes" or "todo" or "text" or "agenda" or "meeting")
+                 SetText(p, L("Content", "المحتوى"), o, "text", "", true);
+-            if (type is "pomodoro" or "focus")
++            if (type is "pomodoro" or "focus" or "glassfocus")
+                 Num(p, L("Minutes", "الدقائق"), o, "minutes", 25, 1, 180);
+             if (type is "countdown" or "meeting")
+             {
+--- a/Ouzen.Desktop.Widgets/LibraryView.cs
++++ b/Ouzen.Desktop.Widgets/LibraryView.cs
+@@ -5,10 +5,10 @@
+ {
+     int WidgetCategory(string type) => type switch
+     {
+-        "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
+-        "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
+-        "waves" or "player" or "media" or "volume" or "music" => 3,
+-        "focus" or "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
++        "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
++        "instrument" or "bento" or "prism" or "terminaltrace" or "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
++        "zenplayer" or "waves" or "player" or "media" or "volume" or "music" => 3,
++        "glassfocus" or "focus" or "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
+         "text" or "photo" => 6,
+         _ => 5
+     };
+--- a/Ouzen.Desktop.Widgets/LiveFaces.inl
++++ b/Ouzen.Desktop.Widgets/LiveFaces.inl
+@@ -4,7 +4,7 @@
+ bool primed = false;
+ int unitIndex = 0;
+ std::pair<int, int> faceSize() const {
+-    if (type == "flip" || type == "trace" || type == "stream" || type == "player" || type == "solar")
++    if (reference_faces::wide(type) || type == "flip" || type == "trace" || type == "stream" || type == "player" || type == "solar")
+         return {320, 136};
+     return {208, 208};
+ }
+@@ -15,7 +15,9 @@
+     return latest[i] + float(rest * rest * rest) * (prior[i] - latest[i]);
+ }
+ void sampleLive() {
+-    if (type == "waves" || type == "player" || type == "water")
++    using reference_faces::Kind;
++    const Kind family = reference_faces::kind(type);
++    if (family == Kind::zen || type == "waves" || type == "player" || type == "water")
+         return;
+     if (type == "rings" || type == "dial") {
+         std::array<float, 3> next{};
+@@ -29,15 +31,19 @@
+         primed = true;
+         latest = next;
+         easeUntil = reduced() || ctx.full || ctx.game || ctx.locked ? 0 : ticks() + 280;
+-    } else if (type != "trace" && type != "stream") {
++    } else if (family != Kind::terminal && type != "trace" && type != "stream") {
+         SYSTEMTIME tm{};
+         GetLocalTime(&tm);
+         auto key = two(tm.wHour) + two(tm.wMinute);
+         if (type == "flip" || type == "orbit" || (type == "solar" && alternate))
+             key += two(tm.wSecond);
+         if (type == "cells")
+-            key = value("battery") + value("seconds") + (flag(stats, "ac") ? L"+" : L"-");
+-        if (type == "focus")
++            key = value("battery") + L":" + value("seconds") + L":" + value("batteryPresence") + L":" + value("powerSource");
++        if (family == Kind::instrument)
++            key = value("cpu") + L"/" + value("ram") + L"/" + value("gpu");
++        if (family == Kind::bento || family == Kind::prism)
++            key += value("battery") + L":" + value("seconds") + L":" + value("batteryPresence") + L":" + value("powerSource");
++        if (type == "focus" || family == Kind::glass)
+             key = to_wstring(clocks[id].ms() / 1000);
+         if (key == previousText)
+             return;
+@@ -46,7 +52,27 @@
+     paint();
+ }
+ void liveClick(int xPos, int yPos) {
+-    if (type == "rings")
++    using reference_faces::Kind;
++    const Kind family = reference_faces::kind(type);
++    if (family == Kind::instrument)
++        unitIndex = reference_faces::nextMetric(unitIndex);
++    else if (family == Kind::glass && w > 0 && h > 0) {
++        int action = reference_faces::focusAction(float(xPos) / w, float(yPos) / h);
++        auto &timer = clocks[id];
++        if (action == 1)
++            timer = {};
++        else if (action == 0) {
++            if (timer.ms() >= num(item, "minutes", 25, 1, 180) * 60000ull)
++                timer = {};
++            timer.toggle();
++        }
++    } else if (family == Kind::zen) {
++        int key = reference_faces::mediaAction(xPos, w);
++        if (key >= 0 && yPos >= .665f * h && yPos <= .917f * h) {
++            J media = {{"type", "media"}};
++            press(media, key, 0);
++        }
++    } else if (type == "rings")
+         unitIndex = (unitIndex + 1) % 3;
+     else if (type == "waves" || type == "player") {
+         J media = {{"type", "media"}};
+@@ -74,7 +100,9 @@
+     int pink = dark ? 0xff587d : 0xd41b55, sub = dark ? 0xb3bbce : 0x53637a;
+     // The tint follows the card's accent and fades toward the center.
+     if (c.rt && !item.contains("bg") && str(item, "style", "modern") == "modern") {
+-        int tone = type == "solar"                       ? gold
++        int tone = type == "glassfocus" || type == "prism" || type == "zenplayer" ? lilac
++                   : type == "terminaltrace" || type == "instrument" ? gold
++                   : type == "solar"                       ? gold
+                    : type == "focus" || type == "orbit"  ? lilac
+                    : type == "player" || type == "rings" ? pink
+                    : type == "dial" || type == "trace"   ? mint
+@@ -218,18 +246,20 @@
+         }
+     } else if (type == "cells") {
+         int n = num(stats, "battery", -1);
+-        label(n >= 0 ? to_wstring(n) + L"%" : tr(L"No battery", L"لا توجد بطارية"), .5f, .205f, .93f, .25f,
+-              n >= 0 ? 36 : 22, ink);
++        int presence = num(stats, "batteryPresence", -1);
++        auto level = n >= 0 ? to_wstring(n) + L"%"
++                            : presence == 0 ? tr(L"No battery", L"لا توجد بطارية") : L"—";
++        label(level, .5f, .205f, .93f, .25f, n >= 0 ? 36 : 22, ink);
+         for (int i = 0; i < 5; i++) {
+             float x = .112f + .161f * i, f = std::clamp(n / 20.f - i, 0.f, 1.f);
+             bar(x, .365f, .13f, .316f, .027f, ink, .115f);
+             bar(x, .681f - .316f * f, .13f, .316f * f, .026f, n < 20 ? pink : i < 3 ? blue : mint);
+         }
+         int seconds = num(stats, "seconds", -1);
+-        auto supply = flag(stats, "ac") ? tr(L"Plugged in", L"موصول بالشاحن") : tr(L"On battery", L"على البطارية");
+-        label(n < 0       ? L"AC"
+-              : alternate ? (seconds < 0 ? L"—" : duration(seconds))
+-                          : supply,
++        int source = num(stats, "powerSource", -1);
++        auto supply = source == 1 ? tr(L"Plugged in", L"موصول بالشاحن")
++                                 : source == 0 ? tr(L"On battery", L"على البطارية") : L"—";
++        label(alternate ? (seconds < 0 ? L"—" : duration(seconds)) : supply,
+               .5f, .828f, .92f, .216f, 19, sub);
+     } else if (type == "solar") {
+         label(time, .225f, .207f, .41f, .33f, 29, ink);
+@@ -286,6 +316,7 @@
+         label(alternate ? (now.wHour < 12 ? L"AM" : L"PM") : dateString(now, L"ddd d"), .5f, .604f, .58f, .18f, 16,
+               sub);
+         dot(polar(.301f, now.wSecond * 6.f), .021f, mint);
++#include "ReferenceDraw.inl"
+     } else if (type == "player" || type == "waves") {
+         bool deck = type == "player";
+         int col = deck ? pink : blue;
+--- a/Ouzen.Desktop.Widgets/LiveGallery.cs
++++ b/Ouzen.Desktop.Widgets/LiveGallery.cs
+@@ -14,10 +14,27 @@
+         ("trace","Resource graph","منحنى الأداء","\uE9D9"),
+         ("water","Water · manual","الماء · يدوي","\uE9C4"),
+         ("focus","Focus dial","مؤقت التركيز الدائري","\uE916"),
+-        ("stream","Network graph","منحنى الشبكة","\uE968")];
++        ("stream","Network graph","منحنى الشبكة","\uE968"),
++        ("instrument","Instrument gauge","عدّاد المؤشرات","\uEC4A"),
++        ("metro","Metro time","ساعة مترو","\uE823"),
++        ("bento","Bento dashboard","لوحة بنتو","\uE80A"),
++        ("prism","Prism progress","تقدّم بريزم","\uE9D9"),
++        ("glassfocus","Glass focus","تركيز زجاجي","\uE916"),
++        ("matrixclock","Dot matrix clock","ساعة المصفوفة","\uE823"),
++        ("zenplayer","Zen audio","صوت زِن","\uE8D6"),
++        ("terminaltrace","Terminal telemetry","لوحة المؤشرات التقنية","\uE9D9")];
++    static bool WideLiveDesign(string id)=>id is "flip" or "trace" or "player" or "solar" or "stream" or
++        "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace";
+     static bool LiveDesign(string id)=>LiveDesigns.Any(d=>d.id==id);
+     bool liveMode;
+     string Gesture(string id)=>id switch{
++        "instrument"=>L("Click to cycle CPU, RAM, and GPU. A dash means a reading is unavailable.","انقر للتبديل بين المعالج والذاكرة والرسوميات. الشرطة تعني عدم توفّر القياس."),
++        "metro" or "matrixclock"=>L("Click to switch local time between 12 and 24 hours.","انقر للتبديل بين عرض الوقت المحلي بنظام 12 أو 24 ساعة."),
++        "bento"=>L("Click to switch between battery percentage and remaining time when reported by Windows.","انقر للتبديل بين نسبة البطارية والمدة المتبقية إذا أتاحها ويندوز."),
++        "prism"=>L("Click to switch between progress through today and real battery level.","انقر للتبديل بين تقدّم اليوم ومستوى البطارية الفعلي."),
++        "glassfocus"=>L("Use the Start/Pause and Reset buttons. Set minutes below.","استخدم زر البدء أو الإيقاف وزر التصفير. اضبط الدقائق أدناه."),
++        "zenplayer"=>L("Controls use Windows media keys. The bars show device audio, not the current track metadata.","الأزرار تتحكم بالوسائط في ويندوز. الأعمدة تعرض صوت الجهاز لا بيانات المقطع."),
++        "terminaltrace"=>L("Click to switch the live chart between CPU and RAM.","انقر للتبديل بين منحنيَي المعالج والذاكرة."),
+         "player"=>L("Previous, play or pause, next. Scroll for volume. Bars follow Windows audio output.","السابق، تشغيل أو إيقاف، التالي. مرّر لتعديل الصوت. الأعمدة تتبع صوت الجهاز."),
+         "waves"=>L("Click to play or pause. Scroll for volume. Waves follow the playback device.","انقر للتشغيل أو الإيقاف، ومرّر لتعديل الصوت. تتبع الموجات صوت الجهاز."),
+         "focus"=>L("Click to start or pause. Right-click to reset.","انقر للبدء أو الإيقاف. انقر بزر الفأرة الأيمن للتصفير."),
+@@ -35,7 +52,7 @@
+         var image=new Image{Stretch=Stretch.Uniform};
+         var key=(id,dark,Ar);
+         var wrapper=new Grid();
+-        var wide=id is "flip" or "trace" or "player" or "solar" or "stream";
++        var wide=WideLiveDesign(id);
+         wrapper.Width=wide?268:198;wrapper.Height=wide?114:198;
+         wrapper.Children.Add(image);
+         if(thumbs.TryGetValue(key,out var prior))image.Source=prior.image;
+@@ -44,7 +61,7 @@
+             try{
+                 if(closed||!image.IsLoaded||vm.Page!="widgets")return;
+                 if(thumbs.TryGetValue(key,out var cached)&&Environment.TickCount64-cached.at<8000){image.Source=cached.image;return;}
+-                if(id is "trace" or "stream" or "rings")await Pipe.Ask(new Obj{{"cmd","metrics"}});
++                if(id is "trace" or "stream" or "rings" or "instrument" or "terminaltrace")await Pipe.Ask(new Obj{{"cmd","metrics"}});
+                 var frame=await Pipe.Ask(new Obj{{"cmd","livePreview"},{"type",id},{"night",dark}});
+                 if(closed||!image.IsLoaded)return;
+                 int w=frame.I("width"),h=frame.I("height");
+--- /dev/null
++++ b/Ouzen.Desktop.Widgets/ReferenceDraw.inl
+@@ -0,0 +1,167 @@
++// User-approved reference families. Called with the existing native renderer's normalized drawing primitives.
++    } else if (reference_faces::kind(type) != reference_faces::Kind::none) {
++        using reference_faces::Kind;
++        const Kind face = reference_faces::kind(type);
++        auto battery = reference_faces::ratio(num(stats, "battery", -1));
++        auto localTime = alternate ? two(reference_faces::hour12(now.wHour)) + L":" + two(now.wMinute) : time;
++        auto period = now.wHour < 12 ? tr(L"AM", L"ص") : tr(L"PM", L"م");
++        const auto rail = [&](float left, float top, float width, float fraction, int tone) {
++            bar(left, top, width, .075f, .018f, ink, .13f);
++            bar(left, top, width * std::clamp(fraction, 0.f, 1.f), .075f, .018f, tone);
++        };
++        const auto clockHands = [&](float cx, float cy, float scale, int tone) {
++            auto point = [&](float radius, float steps) {
++                float angle = steps * .104719755f;
++                return at(cx + scale * radius * std::sin(angle) * S / W,
++                          cy - scale * radius * std::cos(angle) * S / H);
++            };
++            for (int i = 0; i < 60; ++i)
++                line(point(.47f, float(i)), point(i % 5 ? .44f : .38f, float(i)),
++                     i % 5 ? .006f : .011f, ink, i % 5 ? .25f : .76f);
++            line(at(cx, cy), point(.24f, (now.wHour % 12) * 5.f + now.wMinute / 12.f), .027f, ink);
++            line(at(cx, cy), point(.34f, float(now.wMinute)), .016f, tone);
++            dot(at(cx, cy), .025f, tone);
++        };
++        switch (face) {
++        case Kind::instrument: {
++            constexpr const char *keys[] = {"cpu", "ram", "gpu"};
++            constexpr const wchar_t *names[] = {L"CPU", L"RAM", L"GPU"};
++            int tone = unitIndex == 0 ? (dark ? 0xd8fc55 : 0x506600) : unitIndex == 1 ? blue : pink;
++            float r = reference_faces::ratio(num(stats, keys[unitIndex], -1));
++            dot(at(.5f, .49f), .448f, ink, .045f);
++            ring(.397f, -135, 270, r, .067f, tone, .49f);
++            for (int k = 0; k <= 24; ++k) {
++                float a = -135.f + k * 11.25f;
++                line(polar(.335f, a, .49f), polar(k % 4 ? .31f : .28f, a, .49f), k % 4 ? .006f : .011f,
++                     k > 21 ? pink : sub, .75f);
++            }
++            label(pct(r), .5f, .46f, .57f, .27f, 41, ink);
++            label(names[unitIndex], .5f, .64f, .56f, .15f, 20, tone);
++            label(tr(L"TAP TO SWITCH", L"انقر للتبديل"), .5f, .87f, .80f, .14f, 15, sub);
++            break;
++        }
++        case Kind::metro:
++            bar(.035f, .08f, .565f, .84f, .145f, blue, dark ? .23f : .15f);
++            bar(.625f, .08f, .34f, .84f, .145f, gold, dark ? .19f : .13f);
++            label(localTime, .317f, .46f, .51f, .64f, 65, ink);
++            label(alternate ? period : tr(L"LOCAL", L"محلي"), .317f, .77f, .50f, .22f, 16, blue);
++            clockHands(.795f, .39f, .60f, gold);
++            label(dateString(now, L"ddd d"), .795f, .779f, .31f, .23f, 19, ink);
++            break;
++        case Kind::bento: {
++            int red = dark ? 0xff6e67 : 0xb12229;
++            bar(.035f, .08f, .385f, .84f, .123f, ink, .10f);
++            bar(.45f, .08f, .515f, .38f, .105f, ink, .072f);
++            bar(.45f, .50f, .515f, .42f, .105f, red, .17f);
++            clockHands(.228f, .50f, .79f, red);
++            label(date, .706f, .27f, .49f, .30f, 25, ink);
++            auto supply = flag(stats, "ac") ? tr(L"AC", L"شاحن") : tr(L"Battery", L"بطارية");
++            int seconds = num(stats, "seconds", -1);
++            label(alternate ? (seconds >= 0 && battery >= 0 ? duration(seconds) : L"—") :
++                              (battery >= 0 ? pct(battery) : L"—"), .581f, .70f, .25f, .31f, 27, ink);
++            label(supply, .795f, .629f, .24f, .19f, 18, red);
++            rail(.725f, .755f, .194f, battery, red);
++            break;
++        }
++        case Kind::prism: {
++            int tone = alternate ? blue : lilac;
++            float fraction = alternate ? battery : day;
++            bar(.05f, .10f, .90f, .80f, .16f, tone, dark ? .26f : .16f);
++            for (int j = 0; j < 4; ++j)
++                bar(.57f + .012f * j, .18f + .018f * j, .314f - .024f * j, .25f - .036f * j, .096f,
++                    j % 2 ? blue : lilac, .080f);
++            label(alternate ? tr(L"Battery", L"البطارية") : tr(L"Day progress", L"تقدّم اليوم"),
++                  .265f, .26f, .39f, .27f, 22, ink);
++            label(pct(fraction), .26f, .555f, .41f, .37f, 48, ink);
++            for (int k = 0; k < 22; ++k) {
++                float fill = std::clamp(fraction * 22 - k, 0.f, 1.f), x = .506f + k * .0173f;
++                bar(x, .53f, .011f, .211f, .012f, ink, .20f);
++                bar(x, .741f - fill * .211f, .011f, fill * .211f, .012f, k < 11 ? tone : mint);
++            }
++            break;
++        }
++        case Kind::glass: {
++            Clock empty;
++            auto &timer = preview ? empty : clocks[id];
++            unsigned total = num(item, "minutes", 25, 1, 180) * 60;
++            unsigned elapsed = static_cast<unsigned>(std::min<uint64_t>(timer.ms() / 1000, total));
++            if (timer.started && elapsed >= total) {
++                timer = {0, total * 1000ull};
++                MessageBeep(MB_OK);
++            }
++            auto remaining = total - elapsed;
++            bar(.076f, .102f, .848f, .565f, .11f, lilac, .16f);
++            bar(.13f, .132f, .74f, .095f, .048f, blue, .17f);
++            label(tr(L"Focus", L"تركيز"), .5f, .241f, .78f, .2f, 25, ink);
++            label(two(remaining / 60) + L":" + two(remaining % 60), .5f, .422f, .83f, .29f, 42, ink);
++            rail(.185f, .555f, .63f, float(remaining) / total, mint);
++            bar(.104f, .709f, .365f, .19f, .091f, blue, .29f);
++            bar(.531f, .709f, .365f, .19f, .091f, pink, .24f);
++            label(timer.started ? tr(L"Pause", L"إيقاف") : tr(L"Start", L"ابدأ"), .287f, .803f, .352f, .19f, 20, ink);
++            label(tr(L"Reset", L"تصفير"), .714f, .803f, .352f, .19f, 20, ink);
++            break;
++        }
++        case Kind::matrix: {
++            for (int d = 0; d < 4; ++d) {
++                int digit = localTime[d < 2 ? d : d + 1] - L'0';
++                float left = .137f + d * .18f + (d >= 2 ? .043f : 0.f);
++                for (unsigned row = 0; row < 5; ++row)
++                    for (unsigned col = 0; col < 3; ++col)
++                        dot(at(left + col * .039f, .218f + row * .109f), .022f, ink,
++                            reference_faces::dot(digit, row, col) ? 1.f : .10f);
++            }
++            dot(at(.474f, .348f), .026f, pink);
++            dot(at(.474f, .534f), .026f, pink);
++            if (!c.rt) label(localTime, .5f, .44f, .90f, .67f, 49, ink);
++            label(alternate ? date + L"  ·  " + period : date, .5f, .838f, .94f, .22f, 20, sub);
++            break;
++        }
++        case Kind::zen: {
++            bar(.034f, .08f, .932f, .53f, .13f, lilac, .18f);
++            dot(at(.153f, .345f), .174f, ink, .18f);
++            dot(at(.153f, .345f), .102f, lilac, .28f);
++            dot(at(.153f, .345f), .034f, lilac);
++            label(!output.available ? tr(L"No audio output", L"لا يوجد مخرج صوت")
++                                   : (output.raw <= .01f ? tr(L"Quiet", L"صامت") : tr(L"System audio", L"صوت النظام")),
++                  .61f, .24f, .69f, .22f, 23, ink);
++            if (output.available)
++                for (int i = 0; i < 34; ++i) {
++                    float ht = std::max(.02f, output.trail[i] * .23f);
++                    bar(.301f + i * .0174f, .443f - ht / 2, .010f, ht, .008f, i < 17 ? blue : lilac);
++                }
++            for (int i = 0; i < 3; ++i) {
++                float x = (i + .5f) / 3;
++                bar(x - .127f, .665f, .254f, .252f, .099f, i == 1 ? lilac : ink, i == 1 ? .32f : .10f);
++                label(i == 0 ? L"\uE892" : i == 1 ? L"\uE768" : L"\uE893", x, .794f, .244f, .23f, 18, ink, true);
++            }
++            break;
++        }
++        case Kind::terminal: {
++            int tone = dark ? 0xff9160 : 0x9b350e;
++            string key = alternate ? "ram" : "cpu";
++            auto series = traces.find(key);
++            label(alternate ? L"RAM" : L"CPU", .177f, .232f, .28f, .28f, 22, tone);
++            label(pct(reference_faces::ratio(num(stats, key, -1))), .183f, .565f, .32f, .39f, 33, ink);
++            label(tr(L"LIVE", L"مباشر"), .181f, .827f, .32f, .17f, 16, sub);
++            bar(.37f, .12f, .58f, .76f, .09f, ink, .058f);
++            for (int i = 1; i <= 4; ++i) {
++                line(at(.40f, .14f + i * .14f), at(.92f, .14f + i * .14f), .005f, sub, .24f);
++                line(at(.40f + i * .102f, .20f), at(.40f + i * .102f, .80f), .004f, sub, .18f);
++            }
++            if (series == traces.end() || series->second.empty()) {
++                label(L"—", .655f, .48f, .43f, .40f, 31, sub);
++            } else {
++                const auto &history = series->second;
++                D2D1_POINT_2F last{};
++                for (int i = 0, n = static_cast<int>(history.size()); i < n; ++i) {
++                    auto pos = at(.405f + .50f * i / std::max(1, n - 1), .772f - .52f * std::clamp(history[i] / 100.f, 0.f, 1.f));
++                    line(at(pos.x / W, .764f), pos, .005f, tone, .35f);
++                    if (i) line(last, pos, .012f, tone);
++                    if (i + 1 == n) dot(pos, .018f, tone);
++                    last = pos;
++                }
++            }
++            break;
++        }
++        default: break;
++        }
+--- a/Ouzen.Desktop.Widgets/Surface.hpp
++++ b/Ouzen.Desktop.Widgets/Surface.hpp
+@@ -5,6 +5,7 @@
+ #include <windowsx.h>
+ #include <dwrite_3.h>
+ #include "../Ouzen.Desktop.Dock/Taskbar.hpp"
++#include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
+ namespace ouzen::panels {
+ inline ComPtr<ID2D1Factory> d2d;
+ inline ComPtr<IDWriteFactory> fonts;
+@@ -267,7 +268,8 @@
+             a=display.bounds;aw=a.right-a.left;ah=a.bottom-a.top;
+             h=std::clamp(int(a.bottom-display.work.bottom),px(38),px(76));
+             w=aw;x=a.left;y=a.bottom-h;vertical=false;
+-            icon=std::min(h-px(10),px(num(item,"icon",34,16,128)));unit=icon+px(num(item,"spacing",14,6,40));
++            icon=taskbar::replacementIconSize(h, px(num(item,"icon",34,16,128)), px(10), px(24), flag(item,"labels"));
++            unit=icon+px(num(item,"spacing",14,6,40));
+             slots=std::max(1,(w-px(246))/unit);
+             lead=(w-std::min(slots,(int)links.size())*unit)/2;
+         }
+@@ -363,13 +365,15 @@
+                         icon +
+                         (hot && flag(item, "zoom", true) && !flag(state, "reduce") && !policy.low ? px(7) : 0);
+                     int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
+-                        up = vertical ? start + (unit - sz) / 2 : replaces?(h-sz)/2:px(10) + (icon - sz) / 2;
++                        up = vertical ? start + (unit - sz) / 2 : replaces
++                            ? std::max(0,(h-(flag(item,"labels")?px(15):0)-sz)/2)
++                            : px(10) + (icon - sz) / 2;
+                     c.icon(link.icon, left, up, sz);
+-                    if (!replaces && flag(item, "labels") && !vertical)
+-                        c.label(link.label, start, up + sz, unit, px(18), 10, fg);
++                    if (flag(item, "labels") && !vertical)
++                        c.label(link.label, start, replaces?h-px(15):up+sz, unit, replaces?px(12):px(18), replaces?9:10, fg);
+                     if (link.running && flag(item, "indicator", true)) {
+                         auto pos = vertical ? D2D1::Point2F(float(w - 5), float(up + sz / 2))
+-                                            : D2D1::Point2F(float(left + sz / 2), float(h - 5));
++                                            : D2D1::Point2F(float(left + sz / 2), float(h - (replaces && flag(item,"labels") ? px(2) : 5)));
+                         if (!c.rt)
+                             c.fill({int(pos.x) - 2, int(pos.y) - 2, int(pos.x) + 3, int(pos.y) + 3},
+                                    link.active ? accent : fg);
+@@ -691,12 +695,26 @@
+                 persist();
+                 place();
+                 paint();
+-            } else if(replaces && a<px(53))taskbar::startMenu();
+-            else if(replaces && a<px(116))launchUI(L"--full dock");
+-            else if(replaces && a>=w-px(112)){
+-                taskbar::restore();
+-                if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
+-                requestRefresh();
++            } else if (replaces) {
++                auto restoreWindowsBar = [&] {
++                    taskbar::restore();
++                    if(auto v=source()){(*v)["replaceBar"]=false;saveState();}
++                    requestRefresh();
++                };
++                switch (taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))) {
++                    case taskbar::BarHit::Outside: break;
++                    case taskbar::BarHit::Start:
++                        if (!taskbar::startMenu()) {
++                            restoreWindowsBar();
++                            logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Windows Start input failed; restored Windows taskbar.");
++                        }
++                        break;
++                    case taskbar::BarHit::Ouzen: launchUI(L"--full dock"); break;
++                    case taskbar::BarHit::Restore: restoreWindowsBar(); break;
++                    case taskbar::BarHit::Links:
++                        if (int i=hit(a,b); i>=0) links[i]->open();
++                        break;
++                }
+             } else if (group && b < titleH()) {
+                 item["collapsed"] = !folded;
+                 persist();
+@@ -798,7 +816,7 @@
+         try {
+             auto panel = std::make_unique<Panel>(kind, index, entry);
+             if(!replaced && panel->dock && flag(entry,"replaceBar")){
+-                panel->item["side"]="bottom";panel->item["screen"]="";panel->item["running"]=true;
++                panel->item["side"]="bottom";panel->item["screen"]="";
+                 panel->item["through"]=false;panel->item["autohide"]=false;
+                 panel->replaces=true;
+             }
