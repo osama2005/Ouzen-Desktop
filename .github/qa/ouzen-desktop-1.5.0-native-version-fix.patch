@@ -1,0 +1,26 @@
+diff --git a/Ouzen.Desktop.Core/Core.rc b/Ouzen.Desktop.Core/Core.rc
+index ef0e43ca85e1c5708f13c29422cd8154fcf7786b..35de2362c2221244119a95e28143bb4c244705d4 100644
+--- a/Ouzen.Desktop.Core/Core.rc
++++ b/Ouzen.Desktop.Core/Core.rc
+@@ -15,4 +15,8 @@
+  VALUE "ProductVersion", "1.5.0"
+  END
+  END
++ BLOCK "VarFileInfo"
++ BEGIN
++ VALUE "Translation", 0x0409, 1200
++ END
+ END
+diff --git a/Ouzen.Desktop.Launcher/Launcher.rc b/Ouzen.Desktop.Launcher/Launcher.rc
+index abfe965043e170d54a99e4587d34e20e7b83938b..9dcd6a14422741eebf658d61425e451a32174811 100644
+--- a/Ouzen.Desktop.Launcher/Launcher.rc
++++ b/Ouzen.Desktop.Launcher/Launcher.rc
+@@ -15,4 +15,8 @@
+  VALUE "ProductVersion", "1.5.0"
+  END
+  END
++ BLOCK "VarFileInfo"
++ BEGIN
++ VALUE "Translation", 0x0409, 1200
++ END
+ END
