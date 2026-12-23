@@ -30,7 +30,25 @@ jobs:
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
-          $fixtureWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          $peWorkflow=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $peWorkflow.Count -ne 2){throw 'Expected the single-parent PE metadata verification workflow'}
+          $peHead=(git rev-list --parents -n 1 $peWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $peHead.Count -ne 2 -or $peHead[1] -cne '3765f27bd7000fdd49d6c2e7f52a036fba8a2996'){
+            throw 'Expected exact PE fix and workflow atop reviewed R6'
+          }
+          $peWorkflowPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $peWorkflow[0])
+          if($LASTEXITCODE -ne 0 -or $peWorkflowPaths.Count -ne 1 -or $peWorkflowPaths[0] -cne "M`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'PE metadata workflow may modify only the existing workflow'
+          }
+          $pePaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $peHead[0])
+          if($LASTEXITCODE -ne 0 -or $pePaths.Count -ne 1 -or $pePaths[0] -cne "A`t.github/qa/ouzen-desktop-1.5.0-native-version-fix.patch"){
+            throw 'PE inert commit must add only its reviewed patch'
+          }
+          $priorR6Yaml=git rev-parse "$($peHead[1]):.github/workflows/ouzen-windows-verify-only.yml"
+          if($LASTEXITCODE -ne 0 -or $priorR6Yaml -cne 'a790a297576cbdf914cd6161db8dfc71c60c41c9'){
+            throw 'Previous fixture-verification workflow did not match approved blob'
+          }
+          $fixtureWorkflow=(git rev-list --parents -n 1 $peHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $fixtureWorkflow.Count -ne 2){throw 'Expected the single-parent fixture verification workflow'}
           $fixtureHead=(git rev-list --parents -n 1 $fixtureWorkflow[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE -ne 0 -or $fixtureHead.Count -ne 2 -or $fixtureHead[1] -cne '9fcd467a8debe2b5f0e23790e058bd31bc92a9a3'){
@@ -134,7 +152,7 @@ jobs:
             throw 'Runner-only SDK manifest differs from pinned exact bytes'
           }
           $candidate=Join-Path $capsule 'source'
-          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $fixtureWorkflow[0]
+          git -c core.autocrlf=false -c core.eol=lf worktree add --detach -- $candidate $peWorkflow[0]
           if($LASTEXITCODE -ne 0){throw 'Cannot create an isolated exact candidate worktree'}
           Set-Location -LiteralPath $candidate
           $env:GIT_CONFIG_COUNT='2'
@@ -143,7 +161,7 @@ jobs:
           $env:GIT_CONFIG_KEY_1='core.eol'
           $env:GIT_CONFIG_VALUE_1='lf'
           $gotHead=git rev-parse HEAD
-          if($LASTEXITCODE -ne 0 -or $gotHead -cne $fixtureWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
+          if($LASTEXITCODE -ne 0 -or $gotHead -cne $peWorkflow[0]){throw 'Detached worktree does not point at exact verified HEAD'}
           $unexpected=@(git status --porcelain=v1 --untracked-files=all)
           if($LASTEXITCODE -ne 0){throw 'New worktree status not available'}
           if($unexpected.Count){
@@ -188,9 +206,17 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Version fixture preflight failed'}
           git apply --index --whitespace=error-all $fixtureFix
           if($LASTEXITCODE -ne 0){throw 'Version fixture patch did not apply'}
+          $nativeVersionFix='.github/qa/ouzen-desktop-1.5.0-native-version-fix.patch'
+          if((Get-FileHash -LiteralPath $nativeVersionFix -Algorithm SHA256).Hash.ToLowerInvariant() -cne '5bc3d011429360c3300045b15303467cfbfce70acbce18977c0048657486fccb'){throw 'Unreviewed inert PE correction'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.Core/Core.rc' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9b09494e8af402b958b64715deb154d81e424330b308ccc5f40b56b87872d333'){throw 'Native PE Translation fix requires exact earlier Ouzen.Desktop.Core/Core.rc'}
+          if((Get-FileHash -LiteralPath 'Ouzen.Desktop.Launcher/Launcher.rc' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '47ce01bd5b128e7f781b8c0c83dda0e62cca8f20adbeb229af1cac212cfd25f3'){throw 'Native PE Translation fix requires exact earlier Ouzen.Desktop.Launcher/Launcher.rc'}
+          git apply --check --index --whitespace=error-all $nativeVersionFix
+          if($LASTEXITCODE -ne 0){throw 'Native PE correction preflight failed'}
+          git apply --index --whitespace=error-all $nativeVersionFix
+          if($LASTEXITCODE -ne 0){throw 'Native PE correction did not apply'}
           $candidateFiles=@{
             'Build.ps1' = '5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9'
-            'Ouzen.Desktop.Core/Core.rc' = '9b09494e8af402b958b64715deb154d81e424330b308ccc5f40b56b87872d333'
+            'Ouzen.Desktop.Core/Core.rc' = 'a7b75c2ebb08cf71ca5db6815f6dcf9f8b962a08301d0543bf5b3288f888e8b8'
             'Ouzen.Desktop.Core/main.cpp' = '87b3a466ef503c96c374983a384baf8f0ef53105bd7f0fa42675d6b299e674e3'
             'Ouzen.Desktop.Dock/DockView.cs' = 'dc36c322b1b790423ec640494e157a4ecf664f17f50436315e5939cf66b8d103'
             'Ouzen.Desktop.Dock/Launch.hpp' = '54e7c938c65cb44530db949d69b2836abbf2c4d95ca53f756eed2193ec13e8a9'
@@ -199,7 +225,7 @@ jobs:
             'Ouzen.Desktop.Dock/Taskbar.hpp' = '1da535289c670ce0f622a2393c27c7394bebc55a81fbac2c94ebfc483c4f9d56'
             'Ouzen.Desktop.Dock/WindowsPins.hpp' = 'ae6765b676a37e42c7246df1ba3a468159e464fd4783392f9743a9f0205b52ac'
             'Ouzen.Desktop.Installer/Setup.nsi' = 'f7a8ec3fa58186a19f64a8a4ac4e1780b0ba8b83cacfe1f36abd2161390bb03b'
-            'Ouzen.Desktop.Launcher/Launcher.rc' = '47ce01bd5b128e7f781b8c0c83dda0e62cca8f20adbeb229af1cac212cfd25f3'
+            'Ouzen.Desktop.Launcher/Launcher.rc' = '79771cf46b920cad90a7e8efaa1dce7ee6ca342f7371b7d124f7489435b566e2'
             'Ouzen.Desktop.Launcher/main.cpp' = 'ddc4fb347c985e152dfbfe86e890d34da2f6c9ef7822724fc363051589c3da8a'
             'Ouzen.Desktop.Tests/RulesTests.cpp' = 'e3f07ea4fd2fc024107083a080d27f6f26e1708c97066614ccf66cc1e985f16a'
             'Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp' = '6d0170c753ca253e0af16771035a141ac1fc14091c3d88bcdf792e8b0e7d411c'
@@ -330,13 +356,48 @@ jobs:
           $null=New-Item -ItemType Directory -Path $out
           $app=(Resolve-Path artifacts/app).Path
           if(Get-ChildItem -LiteralPath $app -Recurse -Force -Attributes ReparsePoint){throw 'Refuse reparse points in app payload'}
-          foreach($n in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.exe')){
-            $f=Get-Item -LiteralPath (Join-Path $app $n)
-            if($f.VersionInfo.ProductVersion -notmatch '^1\.5\.0(?:[.+]|$)'){throw "Wrong exact PE version: $n"}
+          # Verify independently both Windows VERSIONINFO forms and the PE/COFF machine.
+          function Test-ReleaseVersion([object]$info,[bool]$managed) {
+            $fixed="$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+            if($fixed -cne '1.5.0.0'){return $false}
+            if($managed){return [string]$info.ProductVersion -cmatch '^1\.5\.0(?:\+[0-9a-fA-F]{7,64})?$'}
+            return [string]$info.ProductVersion -ceq '1.5.0'
+          }
+          $valid=[pscustomobject]@{ProductMajorPart=1; ProductMinorPart=5; ProductBuildPart=0; ProductPrivatePart=0; ProductVersion='1.5.0'}
+          if(!(Test-ReleaseVersion $valid $false)){throw 'PE fixture valid fixed/localized tuple rejected'}
+          foreach($s in @('', '1.4.0', '1.5.0-preview', '1.5.0+not-a-git-hash')){
+            $valid.ProductVersion=$s
+            if((Test-ReleaseVersion $valid $false) -or (Test-ReleaseVersion $valid $true)){throw 'PE fixture unapproved/missing version accepted'}
+          }
+          $valid.ProductVersion='1.5.0+0123456789abcdef'
+          if(!(Test-ReleaseVersion $valid $true) -or (Test-ReleaseVersion $valid $false)){throw 'PE fixture managed Git suffix separation failed'}
+          $valid.ProductVersion='1.5.0'; $valid.ProductMinorPart=4
+          if((Test-ReleaseVersion $valid $false) -or (Test-ReleaseVersion $valid $true)){throw 'PE fixture mismatched numeric resource accepted'}
+          function Require-Pe([string]$path,[int]$expectedMachine,[bool]$managed) {
+            $f=Get-Item -LiteralPath $path
+            $stream=$f.OpenRead()
+            $reader=[IO.BinaryReader]::new($stream)
+            try {
+              if($reader.ReadUInt16() -ne 0x5A4D){throw "Missing DOS signature: $($f.Name)"}
+              $stream.Position=0x3c
+              $pe=$reader.ReadUInt32()
+              if($pe -lt 64 -or $pe -gt ($stream.Length-24)){throw "Invalid PE offset: $($f.Name)"}
+              $stream.Position=$pe
+              if($reader.ReadUInt32() -ne 0x00004550){throw "Missing PE signature: $($f.Name)"}
+              $machine=$reader.ReadUInt16()
+              if($machine -ne $expectedMachine){throw "Wrong PE machine $($machine.ToString('X4')): $($f.Name)"}
+            } finally {$reader.Dispose(); $stream.Dispose()}
+            $info=$f.VersionInfo
+            Write-Host "$($f.Name) machine=0x$($machine.ToString('X4')) ProductVersion=[$($info.ProductVersion)] fixed=$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+            if(!(Test-ReleaseVersion $info $managed)){throw "Wrong exact fixed/localized product version: $($f.Name)"}
           }
           $installer='OuzenDesktop-1.5.0-x64-Setup.exe'
           $zip='OuzenDesktop-1.5.0-x64-Portable.zip'
-          if((Get-Item -LiteralPath "artifacts/$installer").VersionInfo.ProductVersion -cne '1.5.0'){throw 'Wrong installer version'}
+          Require-Pe (Join-Path $app 'OuzenDesktop.exe') 0x8664 $false
+          Require-Pe (Join-Path $app 'Ouzen.Desktop.Core.exe') 0x8664 $false
+          Require-Pe (Join-Path $app 'Ouzen.Desktop.UI.exe') 0x8664 $true
+          # NSIS is an x86 loader; its exact installed app payload is x64.
+          Require-Pe "artifacts/$installer" 0x014c $false
           Copy-Item -LiteralPath "artifacts/$installer" -Destination (Join-Path $out $installer)
           [IO.Compression.ZipFile]::CreateFromDirectory($app,(Join-Path $out $zip),[IO.Compression.CompressionLevel]::Optimal,$false)
           $z=[IO.Compression.ZipFile]::OpenRead((Join-Path $out $zip))
@@ -351,7 +412,7 @@ jobs:
           } finally { $z.Dispose() }
           @(foreach($n in @($installer,$zip)){ "$( (Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() )  $n" }) |
             Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
-          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
+          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; compile fix c900c28f92cd40b1e1d8b694f368e7e4df96c68848f336aecaec726db5fae179; Dock compile fix 51fd902030325d1a008804922b0033b166c7b0cac3b7d2b399911b64f917832a; version fixture fix e07d3a698187947be3f9d6f2f32b82d392d55828ef60d2c33cc86a11b747b6d9; PE metadata fix 5bc3d011429360c3300045b15303467cfbfce70acbce18977c0048657486fccb; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
             Set-Content -LiteralPath (Join-Path $out 'run-provenance.txt')
       - name: Exercise real portable launcher, WinUI, and supported native UI probes
         shell: pwsh
