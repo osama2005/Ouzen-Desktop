@@ -1,0 +1,222 @@
+# Verification-only: re-run corrected disposable tests against exact R4 product bytes.
+name: Ouzen Desktop 1.6.0 same-byte runtime verification
+'on':
+  push:
+    branches: [ouzen-160-runtime-r4]
+    paths: ['.github/workflows/ouzen-160-runtime-r4.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ouzen-160-runtime-r4
+  cancel-in-progress: true
+env:
+  PINNED_BASE: 'a7a784224dc860b0c367e00bb0dae8345effbe28'
+  PREVIOUS_HEAD: '03bca00d32755495d707de79f138b5859ff6e0e7'
+  PREVIOUS_RUN: '51387181188'
+  PREVIOUS_BUILD_JOB: '158771974512'
+  PRODUCT_ARTIFACT_ID: '17685424824'
+  PRODUCT_ARTIFACT_NAME: 'OuzenDesktop-1.6.0-verified-build-not-release'
+  PRODUCT_ARTIFACT_SIZE: '189465348'
+  PRODUCT_ARTIFACT_DIGEST: 'sha256:bb40f68f380b11f978d1a82c5de60a0d18a9e946460cfcf121c65323b8456a56'
+  SETUP_SHA: '934f5d93f78b0e8110ee296931e365006cea922f5f651e17fa59c14fc992f010'
+  SOURCE_SHA: '8a82cafb8f670c09ceb5cc7debc0ed6952e192084595b7f39af5102884477c6f'
+  PORTABLE_SHA: 'b2fd1a095d994d4e322d23cc6902b0d13ae823f52a50673d9feeab9df14e4ea4'
+  QUICK_SEARCH_SHA: 'fcd6fd0cdf3116bf3c4ccf278467c405b6c3cf355f4c05d00f70d87bab56a941'
+  WIDGETS_SHA: '1f11dc2977766633688a096fccdfa883e202b123fd0bcff1b4b7a8dc51246f94'
+  ORGANIZER_SHA: '8474734f4230a0cce0d1e115250707a8778b2f1c21160ea2fb60b45726ba5754'
+jobs:
+  runtime:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-160-runtime-r4'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [quick-search, widgets, organizer]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: 'core.autocrlf'
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Require fresh disposable runner and exact test-only scope
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted'){throw 'Refuse non-hosted runtime'}
+          if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected unused profile'}
+          if(Get-Process OuzenDesktop,Ouzen.Desktop.UI,Ouzen.Desktop.Core,pecofence -ErrorAction SilentlyContinue){throw 'Expected no Ouzen or PecoFence process'}
+          function Read-Git([string[]]$argsList){
+            $result=@(& git.exe @argsList)
+            if($LASTEXITCODE -ne 0){throw 'Git provenance command failed'}
+            $result
+          }
+          $head=@(Read-Git @('rev-parse','HEAD'))[0]
+          if($head -cne $env:GITHUB_SHA){throw 'Workflow checkout head mismatch'}
+          $stage=@(Read-Git @('rev-parse','HEAD^'))[0]
+          if(@(Read-Git @('rev-parse','HEAD^^'))[0] -cne $env:PINNED_BASE){throw 'Stage not based on pinned stable source'}
+          if(@(Read-Git @('rev-list','--parents','-n','1',$head))[0] -cne "$head $stage" -or @(Read-Git @('rev-list','--parents','-n','1',$stage))[0] -cne "$stage $env:PINNED_BASE"){throw 'Nonlinear verification staging'}
+          $workflow=@(Read-Git @('diff','--name-status',$stage,$head))
+          if($workflow.Count -ne 1 -or $workflow[0] -cne "A`t.github/workflows/ouzen-160-runtime-r4.yml"){throw 'Unexpected workflow commit path'}
+          $scripts=@(
+            @{path='.github/qa/runtime/Test-QuickSearchWindows-R5.ps1';sha=$env:QUICK_SEARCH_SHA;size=9480}
+            @{path='.github/qa/runtime/WidgetWindowsCheck.ps1';sha=$env:WIDGETS_SHA;size=33093}
+            @{path='.github/qa/runtime/OrganizerWindowsCheck-R5.1.ps1';sha=$env:ORGANIZER_SHA;size=17409}
+          )
+          $expected=@($scripts | ForEach-Object {"A`t$($_.path)"} | Sort-Object)
+          $actual=@(Read-Git @('diff','--name-status',$env:PINNED_BASE,$stage) | Sort-Object)
+          if(($actual -join "`n") -cne ($expected -join "`n")){throw 'Unexpected supplemental script paths'}
+          foreach($p in $scripts){
+            $file=Get-Item -LiteralPath $p.path
+            if($file.Length -ne $p.size -or (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() -cne $p.sha){throw "Reviewed test script bytes differ: $($p.path)"}
+            $tokens=$null;$parseErrors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$parseErrors) | Out-Null
+            if(@($parseErrors | Where-Object {$_}).Count -ne 0){throw "Reviewed test script syntax is invalid: $($p.path) : $($parseErrors -join '; ')"}
+          }
+          "OUZEN_RUNTIME_STATE=$env:LOCALAPPDATA\OuzenDesktop" >> $env:GITHUB_ENV
+          "OUZEN_TESTS=$(Join-Path $env:GITHUB_WORKSPACE '.github/qa/runtime')" >> $env:GITHUB_ENV
+      - name: Verify official previous successful build and artifact identity
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!$env:GH_READ_TOKEN){throw 'Missing read-only Actions token'}
+          $origin='https://api.github.com/repos/osama2005/Ouzen-Desktop'
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $run=Invoke-RestMethod -Uri "$origin/actions/runs/$env:PREVIOUS_RUN" -Headers $headers
+          if($run.id -ne [long]$env:PREVIOUS_RUN -or $run.head_sha -cne $env:PREVIOUS_HEAD -or $run.head_branch -cne 'ouzen-160-verify-r4'){throw 'Previous official run identity mismatch'}
+          $job=Invoke-RestMethod -Uri "$origin/actions/jobs/$env:PREVIOUS_BUILD_JOB" -Headers $headers
+          if($job.id -ne [long]$env:PREVIOUS_BUILD_JOB -or $job.run_id -ne [long]$env:PREVIOUS_RUN -or $job.head_sha -cne $env:PREVIOUS_HEAD -or $job.name -cne 'build' -or $job.status -cne 'completed' -or $job.conclusion -cne 'success'){throw 'Previous exact product build is not proven successful'}
+          $items=Invoke-RestMethod -Uri "$origin/actions/runs/$env:PREVIOUS_RUN/artifacts?per_page=100" -Headers $headers
+          $matches=@($items.artifacts | Where-Object {$_.id -eq [long]$env:PRODUCT_ARTIFACT_ID})
+          if($matches.Count -ne 1){throw 'Exact prior artifact unavailable'}
+          $a=$matches[0]
+          if($a.name -cne $env:PRODUCT_ARTIFACT_NAME -or $a.expired -or $a.digest -cne $env:PRODUCT_ARTIFACT_DIGEST -or $a.size_in_bytes -ne [long]$env:PRODUCT_ARTIFACT_SIZE -or $a.workflow_run.id -ne [long]$env:PREVIOUS_RUN -or $a.workflow_run.head_sha -cne $env:PREVIOUS_HEAD -or $a.workflow_run.repository_id -ne 1507668017){throw 'Official artifact metadata mismatch'}
+          Write-Host "Verified previous build $($job.id), artifact $($a.id) digest $($a.digest)"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.PRODUCT_ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/ouzen-runtime-input
+          github-token: ${{ github.token }}
+          repository: osama2005/Ouzen-Desktop
+          run-id: ${{ env.PREVIOUS_RUN }}
+      - name: Validate same-byte R4 package and unpack without modifying product
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP 'ouzen-runtime-input'
+          $pins=@(
+            @{p=(Join-Path $base 'OuzenDesktop-1.6.0-x64-Portable.zip');h=$env:PORTABLE_SHA}
+            @{p=(Join-Path $base 'OuzenDesktop-1.6.0-x64-Setup.exe');h=$env:SETUP_SHA}
+            @{p=(Join-Path $base 'OuzenDesktop-1.6.0-Source.zip');h=$env:SOURCE_SHA}
+          )
+          foreach($pin in $pins){if((Get-FileHash -LiteralPath $pin.p).Hash.ToLowerInvariant() -cne $pin.h){throw "R4 artifact bytes differ: $($pin.p)"}}
+          $portableBytes=(Get-Item -LiteralPath $pins[0].p).Length
+          if($portableBytes -le 0){throw 'Empty portable package'}
+          $app=Join-Path $env:RUNNER_TEMP 'ouzen-runtime-production-app'
+          if(Test-Path -LiteralPath $app){throw 'Refuse runtime path reuse'}
+          Expand-Archive -LiteralPath $pins[0].p -DestinationPath $app
+          "OUZEN_APP=$app" >> $env:GITHUB_ENV
+          Write-Host "Verified immutable portable SHA $env:PORTABLE_SHA; $portableBytes bytes"
+      - name: Exercise actual same-byte uninstrumented production lane
+        shell: pwsh
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=$env:OUZEN_APP
+          $tests=$env:OUZEN_TESTS
+          $state=Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
+          $enginePath=Join-Path $app 'Ouzen.Desktop.Core.exe'
+          $uiPath=Join-Path $app 'Ouzen.Desktop.UI.exe'
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Ouzen160Runtime {
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+            public static bool CloseOwned(IntPtr h,uint expected) {
+              uint owner; return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out owner)!=0 && owner==expected && PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero);
+            }
+          }
+          '@
+          function Wait-For([scriptblock]$check,[string]$reason,[int]$seconds=45){
+            $deadline=[DateTime]::UtcNow.AddSeconds($seconds)
+            while([DateTime]::UtcNow -lt $deadline){
+              $found=& $check
+              if($found){return $found}
+              Start-Sleep -Milliseconds 250
+            }
+            throw $reason
+          }
+          function Candidate([string]$name,[string]$file){
+            $p=@(Get-Process -Name $name -ErrorAction SilentlyContinue)
+            if($p.Count -gt 1){throw "Duplicate $name"}
+            if($p.Count -eq 0){return $null}
+            if($p[0].Path -ine $file){throw "Unexpected executable path for $name"}
+            return $p[0]
+          }
+          function Seed([string]$lang){
+            if(Test-Path -LiteralPath $state){throw 'Unexpected app data before fixture'}
+            New-Item -ItemType Directory -Path $state | Out-Null
+            @{schema=1;lang=$lang;profile='desktop';theme='Ouzen Blue';walls=@{};widgets=@();docks=@();groups=@();rules=@();
+              startup=$false;minimized=$true;tray=$true;confirmExit=$false;githubUpdates=$false;automatic=$false;
+              organizerStartup=$false;workspaceHotkeys='off'} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $state 'settings.json') -Encoding utf8NoBOM
+          }
+          function Open-Full {
+            Start-Process -FilePath (Join-Path $app 'OuzenDesktop.exe') -ArgumentList '--full' | Out-Null
+            return (Wait-For {
+              $p=Candidate 'Ouzen.Desktop.UI' $uiPath
+              if($p){$p.Refresh();if($p.MainWindowTitle -eq 'Ouzen Desktop' -and $p.MainWindowHandle -ne [IntPtr]::Zero -and $p.Responding -and (Test-Path -LiteralPath (Join-Path $state 'ui.log')) -and (Select-String -LiteralPath (Join-Path $state 'ui.log') -SimpleMatch 'Library ready,' -Quiet)){return $p}}
+              return $null
+            } 'Actual candidate WinUI did not initialize')
+          }
+          function Stop-Exact {
+            $core=Candidate 'Ouzen.Desktop.Core' $enginePath
+            if($core){
+              $h=[Ouzen160Runtime]::FindWindow('Ouzen.Desktop.Engine','Ouzen Engine')
+              if(![Ouzen160Runtime]::CloseOwned($h,[uint32]$core.Id) -or !$core.WaitForExit(18000)){throw 'Exact core normal cleanup failed'}
+            }
+            $null=Wait-For {!(Candidate 'Ouzen.Desktop.UI' $uiPath) -and !(Test-Path -LiteralPath (Join-Path $state 'running.lock'))} 'Candidate UI or engine lock remained' 20
+          }
+          try{
+            switch($env:LANE){
+              'quick-search' {
+                Seed 'en'
+                $ui=Open-Full
+                & (Join-Path $tests 'Test-QuickSearchWindows-R5.ps1') -UiProcessId $ui.Id
+                Stop-Exact
+              }
+              'widgets' {
+                & (Join-Path $tests 'WidgetWindowsCheck.ps1') -App $app
+              }
+              'organizer' {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tests 'OrganizerWindowsCheck-R5.1.ps1') -App $app
+                if($LASTEXITCODE -ne 0){throw "External organizer probe failed ($LASTEXITCODE)"}
+              }
+              default {throw 'Unknown reviewed test lane'}
+            }
+            if(-not $?){throw "Actual runtime probe failed: $env:LANE"}
+            Write-Host "Same-byte R4 supplemental lane completed: $env:LANE"
+          }finally{
+            $log=Join-Path $state 'ui.log'
+            if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 45}
+            if($env:LANE -eq 'quick-search' -and (Candidate 'Ouzen.Desktop.Core' $enginePath)){Stop-Exact}
+          }
+      - name: Retain scoped actual runtime logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OuzenDesktop-1.6.0-R4-supplemental-${{ matrix.lane }}-evidence
+          path: |
+            ${{ env.OUZEN_RUNTIME_STATE }}/ui.log
+            ${{ env.OUZEN_RUNTIME_STATE }}/engine.log
+            ${{ env.OUZEN_RUNTIME_STATE }}/startup.log
+          if-no-files-found: ignore
+          retention-days: 3
