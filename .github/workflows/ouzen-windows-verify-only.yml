@@ -1,0 +1,223 @@
+# REVIEWED DRAFT. Inert exact patches on the pinned base. No GitHub Releases, product install, or signing.
+name: Ouzen Desktop 1.5.0 Windows verification only
+'on':
+  push:
+    branches: [ouzen-150-pinned-overlay-verify]
+    paths: ['.github/workflows/ouzen-windows-verify-only.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ouzen-post140-windows-verify
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-150-pinned-overlay-verify'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      PINNED_BASE: 'dff9482d1bca8c67e7ed1a414f541a85a72a7cbc'
+      PRODUCT_PATCH_SHA: '824181d295451490fad60e7e3f30ab551c4ec2832fcb3187464904b7da165128'
+      SMOKE_PATCH_SHA: '35c695ce4b0c53faf9ad525bab5e9502588ad76d574fab1e0e50d9b7de0f6deb'
+      DOTNET_SDK: '10.0.405'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a disposable hosted runner and exact candidate
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Refuse self-hosted runner' }
+          $workflowHead=(git rev-list --parents -n 1 HEAD).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $workflowHead.Count -ne 2){throw 'Expected a single-parent workflow commit'}
+          $patchHead=(git rev-list --parents -n 1 $workflowHead[1]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE -ne 0 -or $patchHead.Count -ne 2 -or $patchHead[1] -cne $env:PINNED_BASE){
+            throw 'Expected exactly two commits above pinned original main'
+          }
+          $workflowChanges=@(git diff-tree --no-commit-id --no-renames --name-status -r $workflowHead[0])
+          if($LASTEXITCODE -ne 0 -or $workflowChanges.Count -ne 1 -or
+              $workflowChanges[0] -cne "A`t.github/workflows/ouzen-windows-verify-only.yml"){
+            throw 'Final commit must add only the reviewed workflow'
+          }
+          $patchChanges=@(git diff-tree --no-commit-id --no-renames --name-status -r $patchHead[0])
+          $allow=@("A`t.github/qa/ouzen-desktop-1.5.0-integrated.patch","A`t.github/qa/ouzen-desktop-1.5.0-smoke.patch")
+          if($LASTEXITCODE -ne 0 -or $patchChanges.Count -ne 2 -or @(Compare-Object ($allow | Sort-Object) ($patchChanges | Sort-Object) -CaseSensitive).Count -ne 0){
+            throw 'First commit must add only the two reviewed inert patches'
+          }
+          # Restamp exact LF Git blobs for all tracked files after disabling worktree CRLF conversion locally.
+          git config --local core.autocrlf false
+          if($LASTEXITCODE -ne 0){throw 'Cannot set exact checkout byte mode'}
+          git checkout-index --all --force
+          if($LASTEXITCODE -ne 0){throw 'Cannot restamp exact checkout byte mode'}
+          $product='.github/qa/ouzen-desktop-1.5.0-integrated.patch'
+          $smoke='.github/qa/ouzen-desktop-1.5.0-smoke.patch'
+          foreach($spec in @(@{p=$product;h=$env:PRODUCT_PATCH_SHA},@{p=$smoke;h=$env:SMOKE_PATCH_SHA})){
+            if((Get-FileHash -LiteralPath $spec.p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $spec.h){throw "Unreviewed patch $($spec.p)"}
+          }
+          if (@(git status --porcelain --untracked-files=all).Count){throw 'Expected untouched verification checkout'}
+          git apply --check --index --whitespace=error-all $product $smoke
+          if($LASTEXITCODE -ne 0){throw 'Patch preflight failed; no build'}
+          git apply --index --whitespace=error-all $product $smoke
+          if($LASTEXITCODE -ne 0){throw 'Patch application failed; no build'}
+          $candidateFiles=@{
+            'Build.ps1' = '5d825b814ee4063c46b46f0be500efdffa87defb1bd51316d89fe0e0eb4d7ff9'
+            'Ouzen.Desktop.Core/Core.rc' = '9b09494e8af402b958b64715deb154d81e424330b308ccc5f40b56b87872d333'
+            'Ouzen.Desktop.Core/main.cpp' = '87b3a466ef503c96c374983a384baf8f0ef53105bd7f0fa42675d6b299e674e3'
+            'Ouzen.Desktop.Dock/DockView.cs' = '7b77131306f5772654f39b424007baa52a11599be27ec7b0f7e0f5e6b40ee2c2'
+            'Ouzen.Desktop.Dock/Launch.hpp' = '54e7c938c65cb44530db949d69b2836abbf2c4d95ca53f756eed2193ec13e8a9'
+            'Ouzen.Desktop.Dock/ReplacementOptions.hpp' = 'c70ed7edc6ec071ba701c00fe3e93a0ec24608f557c052f33a3cdaf9313785b1'
+            'Ouzen.Desktop.Dock/StartMenu.hpp' = '961289fa24d6031890eb0d64b0ffa3569a03447a7bfe23b95c371a6002af62ab'
+            'Ouzen.Desktop.Dock/Taskbar.hpp' = '1da535289c670ce0f622a2393c27c7394bebc55a81fbac2c94ebfc483c4f9d56'
+            'Ouzen.Desktop.Dock/WindowsPins.hpp' = 'ae6765b676a37e42c7246df1ba3a468159e464fd4783392f9743a9f0205b52ac'
+            'Ouzen.Desktop.Installer/Setup.nsi' = 'f7a8ec3fa58186a19f64a8a4ac4e1780b0ba8b83cacfe1f36abd2161390bb03b'
+            'Ouzen.Desktop.Launcher/Launcher.rc' = '47ce01bd5b128e7f781b8c0c83dda0e62cca8f20adbeb229af1cac212cfd25f3'
+            'Ouzen.Desktop.Launcher/main.cpp' = 'ddc4fb347c985e152dfbfe86e890d34da2f6c9ef7822724fc363051589c3da8a'
+            'Ouzen.Desktop.Tests/RulesTests.cpp' = '67f98cf8bf066cd9faa7f2e85f52752a156ede65356e93c79df22f4f68fa568b'
+            'Ouzen.Desktop.Tests/TaskbarReplacementSafetyTests.cpp' = '6d0170c753ca253e0af16771035a141ac1fc14091c3d88bcdf792e8b0e7d411c'
+            'Ouzen.Desktop.Tests/TaskbarReplacementWindowsCheck.md' = 'e8802898e6e28cb268c0106eeb53e420f887e84614e646f2114177b358468f2c'
+            'Ouzen.Desktop.Tests/Widget-arrangement-checklist.md' = '5d1c9d2ec32219613fc76606a802c80f6aafef5e25446ed82a7937dc451a0a0e'
+            'Ouzen.Desktop.Tests/WidgetArrangementTests.cpp' = '9d3b95086743000c7db4a7da476c1b7e1bd935e1d99d8e17a4518f613aa15bf9'
+            'Ouzen.Desktop.Themes/ThemePage.cs' = '395001c3c96b8b030820ba816d0c0b0062cc09183a2c5f42f44e29f15d27c707'
+            'Ouzen.Desktop.UI/Controls.cs' = '9f0695fa4224b6f4a0bc6f6ffa2417c29ef682b58af7d054ad3d79915f501f21'
+            'Ouzen.Desktop.UI/LibraryCheck.cs' = '4d2fac1b3ca20fad3121beb436d78abbf34969ebe13918d5ad679588dbfae7f7'
+            'Ouzen.Desktop.UI/MainWindow.cs' = '5e4cb789ab7a847ff28eb5e4f4d65a61da76e12929d00b2319d22cb67e0868b8'
+            'Ouzen.Desktop.UI/Navigation.cs' = 'f9116363ea0a9fa22e85ca66fcbbd63ebd4f1f07013170acfaa97545f4ae77c6'
+            'Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj' = '5aa9791e52f95b89e1696b7882d4340dab85c165871f3106a21cf2287360c867'
+            'Ouzen.Desktop.UI/PageMotion.cs' = '62cb0572252b75ecbf4dee94a0efce5d6afcb1e4fc8d7caae5961b9f153294ab'
+            'Ouzen.Desktop.UI/Program.cs' = '5b9209b4b26f7a8cc89adc9c4836a58d04b1618b76b87dec656878c319b3a959'
+            'Ouzen.Desktop.UI/Settings.cs' = '1594fd0300b010bc22d0896c5891d519fc2e136188801f50e476ac811b6f5b3a'
+            'Ouzen.Desktop.UI/Shell.xaml' = '8288620f982656fcd608d0e6c3f0815adb22ff19b5cd6943cc84b53a1c051ce8'
+            'Ouzen.Desktop.UI/StylePreferences.cs' = '020e7e453da7c6593195182201ae052ac80cc8e98568f0860482ad11ec8937de'
+            'Ouzen.Desktop.UI/Visuals.cs' = 'd0497c654da19bf7600b5bd4c345a1205d7f350e0bc47a4c909bef0ee8284db8'
+            'Ouzen.Desktop.Updater/Version.hpp' = '8ec9aaea2e79b4577584b832d0551f0656ce617374c4a49911c3adede5ccfb26'
+            'Ouzen.Desktop.Widgets/Animation.hpp' = '31a99376d8368ffe8cba645174d4226cf414c9c86665ebbd0f5bae3b6be4689f'
+            'Ouzen.Desktop.Widgets/Arrangement.hpp' = 'f864c65a51f7ef5024fab104d61dfbfffb2a4caf78b4dba3db09c117128061a2'
+            'Ouzen.Desktop.Widgets/Editor.cs' = 'a57803663f875f6741d146fc69adc40f17e9690fbc6e86995d61463f1a4a727a'
+            'Ouzen.Desktop.Widgets/LibraryView.cs' = '53dc47117ee5b3ec109b8741fdfe12266e6c65faeee333140c9e4f93800513eb'
+            'Ouzen.Desktop.Widgets/LiveFaces.inl' = 'a1abe3dd858c76f556dedb3db0ad5874e94b5fa0c3869646b08bc2da849fa69f'
+            'Ouzen.Desktop.Widgets/Surface.hpp' = '5601f57996922ab04faf6e00d42f3ccec5ac4f18054be572d75d7d4d4caf698b'
+            'Ouzen.Desktop.Widgets/WidgetAppearance.hpp' = '85a1bc0939e60dad183456a7ed3781fe61116499dcdbacb462c636c5370509b0'
+            'Ouzen.Desktop.Tests/Post150Smoke.ps1' = 'cb23c6cfa8080a4329a2dae6fdc213d4c5cea3b1dbc10cbff0bfb737419a24b7'
+          }
+          $staged=@(git diff --cached --name-only)
+          if($LASTEXITCODE -ne 0 -or @(Compare-Object @($candidateFiles.Keys | Sort-Object) @($staged | Sort-Object) -CaseSensitive).Count -ne 0){throw 'Unexpected added/deleted/unmodified product paths'}
+          if(@(git ls-files --others --exclude-standard).Count){throw 'Unexpected untracked files after overlay'}
+          git diff --exit-code
+          if($LASTEXITCODE -ne 0){throw 'Work tree does not match the staged exact candidate overlay'}
+          foreach ($item in $candidateFiles.GetEnumerator()) {
+            if (!(Test-Path -LiteralPath $item.Key -PathType Leaf) -or
+                 (Get-FileHash -LiteralPath $item.Key -Algorithm SHA256).Hash.ToLowerInvariant() -cne $item.Value) {
+              throw "Unreviewed file $($item.Key)"
+            }
+          }
+          if (Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop") { throw 'Expected an unused application profile' }
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - id: mingw
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: MINGW64
+          update: false
+          cache: false
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+      - name: Validate toolchain and host regression tests
+        shell: pwsh
+        env:
+          MSYS2_BASE: ${{ steps.mingw.outputs.msys2-location }}
+        run: |
+          $gccDir = Join-Path $env:MSYS2_BASE 'mingw64\bin'
+          $gxx = Join-Path $gccDir 'g++.exe'
+          if (!(Test-Path -LiteralPath $gxx)) { throw 'Expected MSYS2 x64 MinGW compiler' }
+          $env:PATH = "$gccDir;$env:PATH"
+          $gccDir >> $env:GITHUB_PATH
+          $target = & $gxx -dumpmachine
+          if ($LASTEXITCODE -ne 0 -or $target -ne 'x86_64-w64-mingw32') { throw 'Wrong compiler architecture' }
+          $info = & $gxx -v 2>&1 | Out-String
+          Write-Host $info
+          if ($info -notmatch 'Thread model: posix') { throw 'MinGW POSIX thread model required' }
+          $sdk = dotnet --version
+          if ($LASTEXITCODE -ne 0 -or $sdk -cne $env:DOTNET_SDK) { throw "Unreviewed .NET SDK $sdk" }
+          foreach ($name in @('ReplacementOptionsTests','PowerTelemetryTests','ReferenceFacesTests','WidgetArrangementTests','TaskbarReplacementSafetyTests')) {
+            $exe = Join-Path $env:RUNNER_TEMP "$name.exe"
+            & $gxx -std=c++20 -Wall -Wextra -Werror -pedantic -static "Ouzen.Desktop.Tests/$name.cpp" -o $exe
+            if ($LASTEXITCODE -ne 0) { throw "$name failed to compile" }
+            & $exe
+            if ($LASTEXITCODE -ne 0) { throw "$name failed" }
+          }
+      - name: Run secure updater fixtures using simulated HTTP responses
+        shell: pwsh
+        run: |
+          dotnet run --project Ouzen.Desktop.Tests/UpdaterFixtures/UpdaterFixtures.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Updater fixtures failed' }
+      - name: Build exact portable and NSIS installer without installing the product
+        shell: pwsh
+        run: |
+          choco install nsis.portable --version=3.11.0 --source=https://community.chocolatey.org/api/v2/ --no-progress --yes
+          if($LASTEXITCODE -ne 0){throw 'Pinned portable NSIS dependency did not install'}
+          $nsis=(Get-Command makensis -ErrorAction Stop).Source
+          $v=& $nsis /VERSION
+          if($LASTEXITCODE -ne 0 -or $v -notmatch '^v3\.11$'){throw 'Unreviewed NSIS binary'}
+          ./Build.ps1
+          if(-not $?){throw 'Verified product build failed'}
+          git diff --exit-code
+          if($LASTEXITCODE -ne 0){throw 'Build changed tracked inputs vs exact staged overlay'}
+          $candidateTree=git write-tree
+          if($LASTEXITCODE -ne 0 -or $candidateTree -cnotmatch '^[a-f0-9]{40}$'){throw 'Cannot attest exact candidate overlay tree'}
+          $out=Join-Path $env:RUNNER_TEMP 'ouzen-150-evidence'
+          if(Test-Path -LiteralPath $out){throw 'Expected unused staging'}
+          $null=New-Item -ItemType Directory -Path $out
+          $app=(Resolve-Path artifacts/app).Path
+          if(Get-ChildItem -LiteralPath $app -Recurse -Force -Attributes ReparsePoint){throw 'Refuse reparse points in app payload'}
+          foreach($n in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe','Ouzen.Desktop.UI.exe')){
+            $f=Get-Item -LiteralPath (Join-Path $app $n)
+            if($f.VersionInfo.ProductVersion -notmatch '^1\.5\.0(?:[.+]|$)'){throw "Wrong exact PE version: $n"}
+          }
+          $installer='OuzenDesktop-1.5.0-x64-Setup.exe'
+          $zip='OuzenDesktop-1.5.0-x64-Portable.zip'
+          if((Get-Item -LiteralPath "artifacts/$installer").VersionInfo.ProductVersion -cne '1.5.0'){throw 'Wrong installer version'}
+          Copy-Item -LiteralPath "artifacts/$installer" -Destination (Join-Path $out $installer)
+          [IO.Compression.ZipFile]::CreateFromDirectory($app,(Join-Path $out $zip),[IO.Compression.CompressionLevel]::Optimal,$false)
+          $z=[IO.Compression.ZipFile]::OpenRead((Join-Path $out $zip))
+          try {
+            foreach($f in (Get-ChildItem -LiteralPath $app -File -Force -Recurse)){
+              $rel=[IO.Path]::GetRelativePath($app,$f.FullName).Replace([IO.Path]::DirectorySeparatorChar,[char]'/')
+              $entry=$z.GetEntry($rel); if(!$entry -or $entry.Length -ne $f.Length){throw "Portable entry missing: $rel"}
+              $stream=$entry.Open()
+              try { if((Get-FileHash -InputStream $stream).Hash -cne (Get-FileHash -LiteralPath $f.FullName).Hash){throw "Portable bytes differ: $rel"} }
+              finally { $stream.Dispose() }
+            }
+          } finally { $z.Dispose() }
+          @(foreach($n in @($installer,$zip)){ "$( (Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() )  $n" }) |
+            Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          "Base $env:PINNED_BASE; product patch $env:PRODUCT_PATCH_SHA; smoke patch $env:SMOKE_PATCH_SHA; overlay tree $candidateTree; verification $env:GITHUB_SHA; installer built, not installed" |
+            Set-Content -LiteralPath (Join-Path $out 'run-provenance.txt')
+      - name: Exercise real portable launcher, WinUI, and supported native UI probes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected fresh disposable account'}
+          $app=(Resolve-Path 'artifacts/app').Path
+          $out=Join-Path $env:RUNNER_TEMP 'ouzen-150-evidence'
+          ./Ouzen.Desktop.Tests/FullSmoke.ps1 -App $app
+          if(-not $?){throw 'Actual portable launcher/WinUI smoke failed'}
+          ./Ouzen.Desktop.Tests/Post150Smoke.ps1 -App $app -Evidence $out |
+            Tee-Object -FilePath (Join-Path $out 'ui-acceptance.txt')
+      - name: Retain only reviewed app output and scoped QA evidence, not a public release
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OuzenDesktop-1.5.0-verified-candidate
+          path: |
+            ${{ runner.temp }}/ouzen-150-evidence/OuzenDesktop-1.5.0-x64-Setup.exe
+            ${{ runner.temp }}/ouzen-150-evidence/OuzenDesktop-1.5.0-x64-Portable.zip
+            ${{ runner.temp }}/ouzen-150-evidence/SHA256SUMS.txt
+            ${{ runner.temp }}/ouzen-150-evidence/run-provenance.txt
+            ${{ runner.temp }}/ouzen-150-evidence/ui-acceptance.txt
+            ${{ runner.temp }}/ouzen-150-evidence/01-widgets.png
+            ${{ runner.temp }}/ouzen-150-evidence/02-native-start.png
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
