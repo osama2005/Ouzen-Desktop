@@ -35,7 +35,7 @@ jobs:
       SOURCE_REF: 'ouzen-v112-verified-release-source'
       EXE_SHA: '51d03c17fe9a8fa183fa1777e0b5172cc5ac611a2b7fbe6d6d6eccb61cbe0436'
       PORTABLE_SHA: 'ecc29c9a6e09d0ea5ae0f4cfd40fcace0b263abcf70012232853e9bd2e0c05d3'
-      GATE_SHA: '4a5078d3d991573dbe0135adf2802a52e821a7dd93d52b34b3c50f3716b0fcf1'
+      GATE_SHA: 'c027b2a0f0f77007872ff23bf072ca99a95e4f5ec14c61a1ef736736762f279a'
       PINS_SHA: '8e3dda74acc67857eb34a095c6a5d93ff045269ef66c0d6bc3289c47517ff1f6'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -52,10 +52,14 @@ jobs:
           for n in BASE BASE_TREE PRODUCT_TREE FINAL_TREE PRODUCT_COMMIT DOCS_COMMIT PREVIOUS_TAG_SHA; do [[ "${!n}" =~ ^[0-9a-f]{40}$ ]]; done
           for n in PRODUCT_PATCH_SHA DOCS_SHA EXE_SHA PORTABLE_SHA GATE_SHA PINS_SHA; do [[ "${!n}" =~ ^[0-9a-f]{64}$ ]]; done
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $DOCS_COMMIT" ]]
+          failed_gate='1558d259e7b37ec85be38c0a53ef1841f64e7426'
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $failed_gate" ]]
+          [[ "$(git rev-list --parents -n1 "$failed_gate")" == "$failed_gate $DOCS_COMMIT" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$failed_gate")" == $'A\t.github/workflows/ouzen-desktop-v112-release.yml' ]]
+          [[ "$(git show "$failed_gate:.github/workflows/ouzen-desktop-v112-release.yml" | sha256sum | cut -d' ' -f1)" == '2fd8f1c4eca49b18b506efd9f145ecc9fb07b42afc862b3e008c5122546dc41e' ]]
           [[ "$(git rev-list --parents -n1 "$DOCS_COMMIT")" == "$DOCS_COMMIT $PRODUCT_COMMIT" ]]
           [[ "$(git rev-list --parents -n1 "$PRODUCT_COMMIT")" == "$PRODUCT_COMMIT $BASE" ]]
-          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'A\t.github/workflows/ouzen-desktop-v112-release.yml' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'M\t.github/workflows/ouzen-desktop-v112-release.yml' ]]
           [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$DOCS_COMMIT")" == $'A\touzen-112-reviewed-docs.zip' ]]
           [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$PRODUCT_COMMIT")" == $'A\touzen-112-product.patch' ]]
           [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
