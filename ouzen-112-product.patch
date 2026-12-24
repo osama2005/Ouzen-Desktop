@@ -1,0 +1,1420 @@
+diff --git a/Build.ps1 b/Build.ps1
+index 7dfa433be93d73a46aaf92ee5fae6a36f4c36852..e6f9fff44cc23f7acb835075197acbc4af43fd63 100644
+--- a/Build.ps1
++++ b/Build.ps1
+@@ -49,7 +49,7 @@ $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length)
+ Copy-Item Notices -Destination $App -Recurse -Force
+ Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
+ if (-not $SkipInstaller) {
+-    $Setup=Join-Path $Build 'OuzenDesktop-1.11.0-x64-Setup.exe'
++    $Setup=Join-Path $Build 'OuzenDesktop-1.12.0-x64-Setup.exe'
+     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
+     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+diff --git a/Ouzen.Desktop.Core/Core.rc b/Ouzen.Desktop.Core/Core.rc
+index b6e06588b2495678e115f2bb2a48191228fd3571..ba3c08dad1a3818db47ba2a02714e986d958142e 100644
+--- a/Ouzen.Desktop.Core/Core.rc
++++ b/Ouzen.Desktop.Core/Core.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,11,0,0
+-PRODUCTVERSION 1,11,0,0
++FILEVERSION 1,12,0,0
++PRODUCTVERSION 1,12,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@ BEGIN
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop • Core"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.11.0"
++ VALUE "ProductVersion", "1.12.0"
+  END
+  END
+  BLOCK "VarFileInfo"
+diff --git a/Ouzen.Desktop.Core/main.cpp b/Ouzen.Desktop.Core/main.cpp
+index 9e041c2bb811a25f931152066758b6a2f01246eb..f83ad51a5b2828006a7e6ea6a32ceb573dbdec28 100644
+--- a/Ouzen.Desktop.Core/main.cpp
++++ b/Ouzen.Desktop.Core/main.cpp
+@@ -25,7 +25,7 @@ void installTray() {
+     tray.uCallbackMessage = TrayMsg;
+     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.11.0");
++    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.12.0");
+     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
+     if (trayInstalled) {
+         KillTimer(host, TrayRetryTimer);
+diff --git a/Ouzen.Desktop.Installer/Setup.nsi b/Ouzen.Desktop.Installer/Setup.nsi
+index b78210bece12ce133224fce253840c31ebdf34b6..93208a246a40288a60596d145fd05a311eb81d1f 100644
+--- a/Ouzen.Desktop.Installer/Setup.nsi
++++ b/Ouzen.Desktop.Installer/Setup.nsi
+@@ -7,7 +7,7 @@ Unicode true
+ !endif
+ !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
+ !define APPNAME "Ouzen Desktop"
+-Name "Ouzen Desktop 1.11.0"
++Name "Ouzen Desktop 1.12.0"
+ OutFile "${OUTPUT}"
+ RequestExecutionLevel user
+ InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
+@@ -16,11 +16,11 @@ SetCompressorDictSize 8
+ ShowInstDetails show
+ ShowUninstDetails show
+ ManifestDPIAware true
+-VIProductVersion "1.11.0.0"
++VIProductVersion "1.12.0.0"
+ VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
+-VIAddVersionKey /LANG=1033 "ProductVersion" "1.11.0"
++VIAddVersionKey /LANG=1033 "ProductVersion" "1.12.0"
+ VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
+-VIAddVersionKey /LANG=1033 "FileVersion" "1.11.0.0"
++VIAddVersionKey /LANG=1033 "FileVersion" "1.12.0.0"
+ VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
+ !define MUI_ICON "..\Assets\Ouzen.ico"
+ !define MUI_UNICON "..\Assets\Ouzen.ico"
+@@ -123,7 +123,7 @@ Section "Ouzen Desktop"
+  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Safe mode.lnk" "$INSTDIR\Ouzen.Desktop.Core.exe" "--safe" "$INSTDIR\Assets\Ouzen.ico"
+  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
+- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.11.0"
++ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.12.0"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
+  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+diff --git a/Ouzen.Desktop.Launcher/Launcher.rc b/Ouzen.Desktop.Launcher/Launcher.rc
+index ee1302d522192dfb2fdc5094540a6f0446c820a0..07db2cb245b38f305c6273fc80ab7eb016a95d04 100644
+--- a/Ouzen.Desktop.Launcher/Launcher.rc
++++ b/Ouzen.Desktop.Launcher/Launcher.rc
+@@ -1,8 +1,8 @@
+ 1 ICON "Assets/Ouzen.ico"
+ 1 24 "Ouzen.Desktop.Core/desktop.manifest"
+ 1 VERSIONINFO
+-FILEVERSION 1,11,0,0
+-PRODUCTVERSION 1,11,0,0
++FILEVERSION 1,12,0,0
++PRODUCTVERSION 1,12,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+ BEGIN
+@@ -12,7 +12,7 @@ BEGIN
+  BEGIN
+  VALUE "FileDescription", "Ouzen Desktop"
+  VALUE "ProductName", "Ouzen Desktop"
+- VALUE "ProductVersion", "1.11.0"
++ VALUE "ProductVersion", "1.12.0"
+  END
+  END
+  BLOCK "VarFileInfo"
+diff --git a/Ouzen.Desktop.Launcher/main.cpp b/Ouzen.Desktop.Launcher/main.cpp
+index 4e6d2668c25b2f9f821081906da53d9cd1c4721a..fa8637ab6bcd0fd8a0dff54f1fe4e7cefa74d427 100644
+--- a/Ouzen.Desktop.Launcher/main.cpp
++++ b/Ouzen.Desktop.Launcher/main.cpp
+@@ -417,7 +417,7 @@ void paint(HDC dc) {
+     auto ir = rect(17, 24, 34, 34);
+     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
+     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, colors.fg);
+-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.11.0", L"واجهة خفيفة  ·  1.11.0"), regular, colors.muted);
++    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.12.0", L"واجهة خفيفة  ·  1.12.0"), regular, colors.muted);
+     drawText(dc, rect(235, 20, 402, 45), label(page), title, colors.fg);
+     auto c = connected ? colors.ok : colors.warning;
+     drawText(dc, rect(622, 26, 142, 34),
+@@ -844,7 +844,7 @@ int launch() {
+     modern = fullOnly || !quickOnly;
+     if (modern && route < 0)
+         page = 0;
+-    record("1.11.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
++    record("1.12.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+     WNDCLASSW wc{};
+     wc.hInstance = instance;
+diff --git a/Ouzen.Desktop.Organizer/OrganizerInlineHost.cs b/Ouzen.Desktop.Organizer/OrganizerInlineHost.cs
+index 0b6c4032cc2e9d6146a48699692cb32f6d384585..719e7ea348c474734d354396462c0105efd36b15 100644
+--- a/Ouzen.Desktop.Organizer/OrganizerInlineHost.cs
++++ b/Ouzen.Desktop.Organizer/OrganizerInlineHost.cs
+@@ -14,6 +14,9 @@ internal sealed partial class MainWindow
+     const uint ChildStyle=0x40000000,ClipChildren=0x02000000,ClipSiblings=0x04000000;
+     const uint NoActivate=0x0010,NoZOrder=0x0004,ShowPos=0x0040,AsyncPos=0x4000;
+     [StructLayout(LayoutKind.Sequential)] struct InlineRect { public int Left,Top,Right,Bottom; }
++    [StructLayout(LayoutKind.Sequential)] struct InlineThemeData { public nuint Tag; public uint Bytes; public nint Data; }
++    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",SetLastError=true)]
++    static extern nint InlineSendTheme(nint child,uint msg,nint sender,ref InlineThemeData data,uint flags,uint timeout,out nuint result);
+     [DllImport("user32.dll",EntryPoint="CreateWindowExW",CharSet=CharSet.Unicode,SetLastError=true)]
+     static extern nint InlineCreate(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
+     [DllImport("user32.dll",EntryPoint="FindWindowExW",CharSet=CharSet.Unicode)]
+@@ -38,6 +41,56 @@ internal sealed partial class MainWindow
+     DateTime organizerInlineRequestAt;
+     (int x,int y,int w,int h) organizerInlineHostBounds;
+     readonly Dictionary<nint,(int x,int y,int w,int h)> organizerInlineChildBounds=new();
++    readonly Dictionary<nint,string> organizerInlineSkins=new();
++    readonly Dictionary<nint,DateTime> organizerInlineSkinRetry=new();
++    readonly record struct OrganizerSkinValues(bool Light,string Background,string Surface,string Elevated,string Border,
++        string Text,string Muted,string Accent,string Primary,string OnPrimary,string OnAccent,string Body,string Heading,
++        int Scale,int Radius,bool ReduceMotion,bool Contrast);
++    OrganizerSkinValues? organizerInlineSkinValues;
++    string organizerInlineSkinJson="";
++    string OrganizerSkinJson()
++    {
++        string id=AppearanceStyle.S("arabicTypeface","harmattan");
++        string family=Ar?(InstalledArabicFamily(id)??"Harmattan"):"Segoe UI";
++        string body=Ar&&(id is "ruqah" or "thuluth")?"Harmattan":family;
++        string primary=WorkspacePrimaryFill;
++        var current=new OrganizerSkinValues(light,Palette.Background,surface,elevated,border,fg,muted,WorkspaceAccent,
++            primary,OnFill(primary),OnFill(WorkspaceAccent),body,family,(int)Math.Round(zoom*100),
++            (int)Math.Round(WorkspaceButtonRadius),!IsMotionAllowed,S.B("accessContrast"));
++        if(organizerInlineSkinValues==current)return organizerInlineSkinJson;
++        organizerInlineSkinValues=current;
++        organizerInlineSkinJson=new Obj {
++            {"light",current.Light},{"background",current.Background},{"surface",current.Surface},{"elevated",current.Elevated},{"border",current.Border},
++            {"text",current.Text},{"muted",current.Muted},{"accent",current.Accent},{"primary",current.Primary},
++            {"onPrimary",current.OnPrimary},{"onAccent",current.OnAccent},{"bodyFont",current.Body},{"headingFont",current.Heading},
++            {"scale",current.Scale},{"radius",current.Radius},{"reduceMotion",current.ReduceMotion},{"contrast",current.Contrast}
++        }.ToJsonString();
++        return organizerInlineSkinJson;
++    }
++    void ApplyOrganizerSkin(nint child,uint pid,string skin)
++    {
++        if(child==0||!InlineVisible(child)||InlinePid(child,out uint actual)==0||actual!=pid)return;
++        if(organizerInlineSkins.TryGetValue(child,out string? prior)&&prior==skin)return;
++        if(organizerInlineSkinRetry.TryGetValue(child,out var retry)&&DateTime.UtcNow<retry)return;
++        organizerInlineSkinRetry[child]=DateTime.UtcNow.AddSeconds(1);
++        byte[] payload=System.Text.Encoding.UTF8.GetBytes(skin);
++        if(payload.Length==0||payload.Length>2048)return;
++        var pinned=GCHandle.Alloc(payload,GCHandleType.Pinned);
++        try{
++            var data=new InlineThemeData{Tag=0x4F555A53,Bytes=(uint)payload.Length,Data=pinned.AddrOfPinnedObject()};
++            // A stuck native engine must not hold the UI. The receiver
++            // acknowledges validation and queues browser work asynchronously.
++            if(InlineSendTheme(child,0x004A,organizerInlineHost,ref data,0x0003,100,out nuint result)!=0&&result==1)
++            {
++                organizerInlineSkins[child]=skin;
++                organizerInlineSkinRetry.Remove(child);
++            }
++        }finally{pinned.Free();}
++    }
++    void ClearOrganizerSkinCache()
++    {
++        organizerInlineSkins.Clear();organizerInlineSkinRetry.Clear();
++    }
+ 
+     void InitializeOrganizerInline()
+     {
+@@ -120,7 +173,7 @@ internal sealed partial class MainWindow
+             {
+                 organizerInlineHost=InlineCreate(0,"Static",InlineHostName,ChildStyle|ClipChildren|ClipSiblings,0,0,1,1,hwnd,0,0,0);
+                 if(organizerInlineHost==0)throw new IOException(L("Could not create the organizer panel.","تعذر إنشاء لوحة التنظيم."));
+-                organizerInlineHostBounds=default;organizerInlineChildBounds.Clear();ResetOrganizerInlineRetry();
++                organizerInlineHostBounds=default;organizerInlineChildBounds.Clear();ClearOrganizerSkinCache();ResetOrganizerInlineRetry();
+             }
+             var bounds=(x,y,right-x,bottom-y);
+             if(!organizerInlineShown||organizerInlineHostBounds!=bounds)
+@@ -131,8 +184,11 @@ internal sealed partial class MainWindow
+             }
+             uint pid=InlineEnginePid();
+             if(pid==0)return;
+-            if(organizerInlineEngine!=pid){organizerInlineEngine=pid;ResetOrganizerInlineRetry();organizerInlineChildBounds.Clear();}
++            if(organizerInlineEngine!=pid){organizerInlineEngine=pid;ResetOrganizerInlineRetry();organizerInlineChildBounds.Clear();ClearOrganizerSkinCache();}
+             nint settings=FindInlineChild(InlineSettingsClass,pid),smart=FindInlineChild(InlineSmartClass,pid);
++            foreach(var stale in organizerInlineSkins.Keys.Where(h=>h!=settings&&h!=smart).ToArray())organizerInlineSkins.Remove(stale);
++            foreach(var stale in organizerInlineSkinRetry.Keys.Where(h=>h!=settings&&h!=smart).ToArray())organizerInlineSkinRetry.Remove(stale);
++            string skin=OrganizerSkinJson();
+             foreach(var child in new[]{settings,smart})
+             {
+                 if(child==0)continue;
+@@ -142,6 +198,7 @@ internal sealed partial class MainWindow
+                     if(InlinePosition(child,0,cb.Item1,cb.Item2,cb.Item3,cb.Item4,NoActivate|NoZOrder|AsyncPos))
+                         organizerInlineChildBounds[child]=cb;
+                 }
++                ApplyOrganizerSkin(child,pid,skin);
+             }
+             if(!organizerInlineRequested&&!organizerInlineRequesting&&InlineHostVisible()) _=AttachOrganizerInlineAsync();
+             else if(settings==0&&organizerInlineRequestAt!=default&&DateTime.UtcNow-organizerInlineRequestAt>TimeSpan.FromSeconds(18))
+@@ -192,6 +249,6 @@ internal sealed partial class MainWindow
+     {
+         organizerInlineTimer.Stop();HideOrganizerInline();
+         if(organizerInlineHost!=0&&InlineIsWindow(organizerInlineHost)) InlineDestroy(organizerInlineHost);
+-        organizerInlineHost=0;organizerInlineShown=false;organizerInlineChildBounds.Clear();
++        organizerInlineHost=0;organizerInlineShown=false;organizerInlineChildBounds.Clear();ClearOrganizerSkinCache();
+     }
+ }
+diff --git a/Ouzen.Desktop.Tests/RulesTests.cpp b/Ouzen.Desktop.Tests/RulesTests.cpp
+index 9b8aa9c13b514367eb00071086ddfbbc7a3a6e4e..9fd1124d98381000780536533f08fac0a9a15d67 100644
+--- a/Ouzen.Desktop.Tests/RulesTests.cpp
++++ b/Ouzen.Desktop.Tests/RulesTests.cpp
+@@ -13,8 +13,8 @@ int main() {
+     };
+     J release={{"tag_name","v"+updates::version(updates::installed+1)},{"draft",false},{"prerelease",false}};
+     expect(updates::stable(release)>updates::installed,"new stable release");
+-    expect(updates::number("v1.11.0")==updates::installed,"installed version is current");
+-    expect(updates::number("1.11.0")>updates::number("1.10.12"),"numeric version ordering");
++    expect(updates::number("v1.12.0")==updates::installed,"installed version is current");
++    expect(updates::number("1.12.0")>updates::number("1.11.12"),"numeric version ordering");
+     expect(updates::number("v1.0.2")<updates::installed,"older release");
+     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
+     release["draft"]=true;
+diff --git a/Ouzen.Desktop.Tests/Test-SharedLayout.ps1 b/Ouzen.Desktop.Tests/Test-SharedLayout.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..f74e1c17baae76142db28b37c3638f6192a49a9f
+--- /dev/null
++++ b/Ouzen.Desktop.Tests/Test-SharedLayout.ps1
+@@ -0,0 +1,44 @@
++[CmdletBinding()]
++param([Parameter(Mandatory)][string]$SourceRoot)
++$ErrorActionPreference='Stop'
++$source=[Security.SecurityElement]::Escape((Join-Path (Resolve-Path -LiteralPath $SourceRoot).Path 'Ouzen.Desktop.UI/VisualDesignLogic.cs'))
++$tmp=Join-Path ([IO.Path]::GetTempPath()) ('ouzen-layout-'+[Guid]::NewGuid().ToString('N'))
++New-Item -ItemType Directory -Path $tmp|Out-Null
++try{
++@"
++<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><Compile Include="$source" Link="VisualDesignLogic.cs"/></ItemGroup></Project>
++"@|Set-Content -LiteralPath (Join-Path $tmp 'Fixture.csproj') -Encoding utf8
++@'
++using Ouzen;
++using static Ouzen.VisualDesignLogic;
++int count=0;
++void Check(bool value,string name){if(!value)throw new InvalidOperationException(name);Console.WriteLine("PASS "+name);count++;}
++double Used(NavigationMetrics m,double outside,int slots)=>m.ButtonWidth*slots+m.Gap*(slots-1)+2*outside+22;
++var standard=Navigation(1024,8,8,false,false,1,100);
++Check(standard.ButtonWidth>=92 && Used(standard,8,8)<=1024,"all eight capsules fit a normal 1024 DIP window");
++var minimum=Navigation(850,8,8,false,false,1,100);
++Check(minimum.ButtonWidth>=92&&Used(minimum,8,8)<=850,"all eight named capsules fit at auto label threshold");
++var scaled=Navigation(850,8,8,false,false,1.35,130);
++Check(scaled.ButtonWidth>=105&&scaled.LabelWidth>=48,"larger text and icon scale retain readable targets, scroll if needed");
++var expandedNarrow=Navigation(560,8,8,false,false,1,100);
++Check(expandedNarrow.ButtonWidth>=92&&Used(expandedNarrow,8,8)>560,"explicit expanded narrow labels keep readable scrollable width");
++var compact=Navigation(560,6,8,true,true,1,130);
++Check(compact.ButtonWidth>=44&&compact.LabelWidth==0&&Used(compact,6,8)<=560,"compact eight icon targets fit small windows");
++var wide=Navigation(3840,8,8,false,false,1,100);
++Check(wide.ButtonWidth==178&&wide.Gap==8,"very wide navigation avoids overgrown capsules");
++var invalid=Navigation(double.NaN,double.NaN,0,false,false,double.NaN,-4);
++Check(double.IsFinite(invalid.ButtonWidth)&&invalid.ButtonWidth>=88,"nonfinite inputs and missing slots remain bounded");
++Check(UseHorizontalSectionMenu(899)&&!UseHorizontalSectionMenu(900)&&UseHorizontalSectionMenu(double.NaN),"compact content gains full width, normal side list retained");
++string[] routes=["general","appearance","performance","displays","storage","updates","advanced","shortcuts","accessibility","notifications","changelog","future"];
++var order=SettingsOrder(routes);
++Check(order.Length==routes.Length&&order.Distinct().Count()==routes.Length,"all current and future settings preserved exactly once");
++var actual=order.Select(i=>routes[i]).ToArray();
++Check(actual.SequenceEqual(new[]{"general","appearance","accessibility","shortcuts","performance","displays","storage","advanced","updates","notifications","changelog","future"}),"intuitive stable settings groups");
++Check(actual.Select(SettingsGroup).SequenceEqual(new[]{0,0,0,0,1,1,1,1,2,2,2,3}),"group headers align with every route");
++Check(SettingsOrder(new[]{"unlisted-1","unlisted-2"}).SequenceEqual(new[]{0,1}),"unrecognized entries retain original order");
++Check(Page(true).X==-Page(false).X,"Arabic and English retain mirrored page motion");
++Console.WriteLine($"PASS shared layout {count}");
++'@|Set-Content -LiteralPath (Join-Path $tmp 'Program.cs') -Encoding utf8
++& dotnet run --project (Join-Path $tmp 'Fixture.csproj') -c Release
++if($LASTEXITCODE){throw 'Shared layout deterministic checks failed'}
++}finally{Remove-Item -LiteralPath $tmp -Recurse -Force}
+diff --git a/Ouzen.Desktop.UI/Controls.cs b/Ouzen.Desktop.UI/Controls.cs
+index 139f7df535768bbbc882434eea6fbc4288731f8e..89dd9c69243ec0f18a0319ec723193eade42e3d3 100644
+--- a/Ouzen.Desktop.UI/Controls.cs
++++ b/Ouzen.Desktop.UI/Controls.cs
+@@ -56,14 +56,15 @@ internal sealed partial class MainWindow
+         ToolTipService.SetToolTip(b, title);
+         AutomationProperties.SetName(b, title);
+     }
++    double ControlHeight=>WorkspaceDensity=="compact"?36:38;
+     Button MakeButton(string title, bool primary, string? glyph)
+     {
+         string tone = primary ? WorkspacePrimaryFill : elevated;
+         string ink = primary ? OnFill(tone) : fg;
+-        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = WorkspaceDensity=="compact"?34:38, Padding = WorkspaceDensity=="compact"?new Thickness(10,3,10,3):new Thickness(14,3,14,4), CornerRadius = new CornerRadius(WorkspaceButtonRadius), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
++        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 15 * zoom, MinHeight = ControlHeight, Padding = WorkspaceDensity=="compact"?new Thickness(10,4,10,4):new Thickness(13,5,13,5), CornerRadius = new CornerRadius(WorkspaceButtonRadius), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
+         if (glyph != null)
+         {
+-            var r = Row(7);
++            var r = Row(8);
+             r.FlowDirection = Reading;
+             var icon = Glyph(glyph, 15);
+             icon.Foreground = Brush(primary?ink:IconInk(tone,ink));
+@@ -89,12 +90,14 @@ internal sealed partial class MainWindow
+     Button IconBtn(string icon, string label, Action action, bool visible = false)
+     {
+         var b = Act(label, action);
+-        b.Padding = new Thickness(10, 6, 10, 6);
++        b.Padding = new Thickness(10, 5, 10, 5);
++        b.MinWidth=ControlHeight;
+         b.Background = Brush("#000000", 0);
+         b.BorderThickness = new Thickness(0);
+         if (visible)
+         {
+-            var row = Row(14);
++            var row = Row(8);
++            row.FlowDirection=Reading;
+             row.Children.Add(Glyph(icon));
+             row.Children.Add(Txt(label, 13));
+             b.Content = row;
+@@ -142,12 +145,14 @@ internal sealed partial class MainWindow
+         }
+         return g;
+     }
+-    static ScrollViewer Strip(params UIElement[] controls)
++    ScrollViewer Strip(params UIElement[] controls)
+     {
+-        var row = Row();
+-        foreach (var child in controls)
+-            row.Children.Add(child);
+-        return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
++        var row=Row(WorkspaceDensity=="compact"?6:9);
++        row.FlowDirection=Reading;
++        foreach(var child in controls)row.Children.Add(child);
++        return new ScrollViewer {HorizontalScrollMode=ScrollMode.Enabled,VerticalScrollMode=ScrollMode.Disabled,
++            HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
++            FlowDirection=Reading,HorizontalContentAlignment=HorizontalAlignment.Left,Content=row};
+     }
+     Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceSurfaceBrush(), CornerRadius = new CornerRadius(WorkspaceTileRadius), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(WorkspaceCardPadding(padding)) };
+     StackPanel Section(string title, string? note = null)
+@@ -200,7 +205,7 @@ internal sealed partial class MainWindow
+     static Border Round(UIElement content, double radius = 8) => new() { Child = content, CornerRadius = new CornerRadius(radius) };
+     TextBox Field(StackPanel parent, string label, string text = "", bool multiline = false)
+     {
+-        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17*zoom,Header = label, Text = text, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 36, MaxLength = multiline ? 16000 : 2048 };
++        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17*zoom,Header = label, Text = text, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : ControlHeight, MaxLength = multiline ? 16000 : 2048 };
+         parent.Children.Add(t);
+         return t;
+     }
+@@ -214,7 +219,7 @@ internal sealed partial class MainWindow
+     }
+     ComboBox Select(StackPanel parent, string label, IList<string> labels, int index, Action<int>? change = null)
+     {
+-        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17*zoom,MinHeight=36,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13) };
++        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17*zoom,MinHeight=ControlHeight,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13) };
+         if (label.Length != 0)
+             c.Header = label;
+         c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && !rendering) change?.Invoke(c.SelectedIndex); };
+@@ -228,7 +233,7 @@ internal sealed partial class MainWindow
+     }
+     NumberBox Num(StackPanel p, string label, Obj o, string key, int fallback, int min, int max)
+     {
+-        var box = new NumberBox { FontFamily=InterfaceFont,FontSize=17*zoom, MinHeight=36,Header = label, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
++        var box = new NumberBox { FontFamily=InterfaceFont,FontSize=17*zoom, MinHeight=ControlHeight,Header = label, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+         box.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) o[key] = (int)Math.Round(e.NewValue); };
+         p.Children.Add(box);
+         return box;
+diff --git a/Ouzen.Desktop.UI/LibraryCheck.cs b/Ouzen.Desktop.UI/LibraryCheck.cs
+index f29ab96e7513b83e586f42cc3d65eed4afd2af7e..feeed3c13506f654a2002aaca3cb8024352236e5 100644
+--- a/Ouzen.Desktop.UI/LibraryCheck.cs
++++ b/Ouzen.Desktop.UI/LibraryCheck.cs
+@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
+         if (closed) return;
+         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
+         {
+-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.11.0";
++            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.12.0";
+             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
+                 throw new InvalidOperationException("Missing release notice");
+             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
+diff --git a/Ouzen.Desktop.UI/Navigation.cs b/Ouzen.Desktop.UI/Navigation.cs
+index 20a8abc0e01d4abef7852a3351aa27703034cd91..b27f5ab2fe92df047f883c5ce682d3d6e3e61ac9 100644
+--- a/Ouzen.Desktop.UI/Navigation.cs
++++ b/Ouzen.Desktop.UI/Navigation.cs
+@@ -109,40 +109,41 @@ internal sealed partial class MainWindow
+         workspace.Margin=new(outside,0,outside,outside);
+         var toolbar=Find<Grid>("Toolbar");
+         toolbar.FlowDirection=Reading;toolbar.BorderBrush=Brush(border);
+-        rail.Height=collapsed?54:62;
++        rail.Height=collapsed?56:64;
+         rail.CornerRadius=new(15,15,0,0);
+         rail.BorderThickness=new(0);
+         rail.Background=Brush(Tint(RailBase,"#000000",.12));
+         nav.FlowDirection=Reading;
+-        nav.Spacing=WorkspaceDensity=="compact"?5:8;
+         var routes=AllRailRoutes().ToArray();
+         var primary=routes.Where(x=>!x.Pinned).ToArray();
+         var secondary=routes.Where(x=>x.Pinned).ToArray();
+         // Normal windows show all seven names. Icons-only mode, requested
+         // narrow expansion, scrolling, and More never make routes unreachable.
+-        double widthPer=collapsed?46:Math.Floor(Math.Clamp(
+-            (width-2*outside-24-nav.Spacing*primary.Length)/(primary.Length+1),94,171));
+-        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{widthPer}|{string.Join(",",routes.Select(r=>r.Page))}";
++        var metrics=VisualDesignLogic.Navigation(width,outside,primary.Length+1,collapsed,
++            WorkspaceDensity=="compact",zoom,WorkspaceIconSize);
++        nav.Spacing=metrics.Gap;
++        double widthPer=metrics.ButtonWidth;
++        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{widthPer}|{metrics.LabelWidth}|{string.Join(",",routes.Select(r=>r.Page))}";
+         if(railSignature!=signature)
+         {
+             nav.Children.Clear();railButtons.Clear();overflowRoutes.Clear();
+             FrameworkElement Inner(string iconText,string label)
+             {
+-                var inner=Row(8);inner.FlowDirection=Reading;
++                var inner=Row(6);inner.FlowDirection=Reading;
+                 inner.Children.Add(Glyph(iconText,18));
+                 if(!collapsed)
+                 {
+                     var text=Txt(label,14,false,"#F5F6F1");
+-                    text.FontSize=Math.Clamp(14*zoom,12,17);
++                    text.FontSize=Math.Clamp(14*zoom,12,19);
+                     text.MaxLines=1;text.TextTrimming=TextTrimming.CharacterEllipsis;
+-                    text.MaxWidth=Math.Max(48,widthPer-48);
++                    text.MaxWidth=metrics.LabelWidth;
+                     inner.Children.Add(text);
+                 }
+                 return inner;
+             }
+             void Shape(Button b)
+             {
+-                b.Width=widthPer;b.Height=collapsed?37:42;b.MinHeight=0;b.Padding=collapsed?new(5):new(8,3,8,3);
++                b.Width=widthPer;b.Height=collapsed?39:44;b.MinHeight=0;b.MinWidth=0;b.Padding=collapsed?new(5):new(7,3,7,3);
+                 b.CornerRadius=new(23);
+                 b.HorizontalContentAlignment=HorizontalAlignment.Center;
+                 b.VerticalContentAlignment=VerticalAlignment.Center;
+@@ -200,9 +201,9 @@ internal sealed partial class MainWindow
+         }
+         void Paint(Button b,bool active)
+         {
+-            b.Background=active?RailSelection(Ar):Brush(Tint(RailBase,"#FFFFFF",.095));
++            b.Background=active?RailSelection(Ar):Brush(Tint(RailBase,"#FFFFFF",.055));
+             b.BorderThickness=new Thickness(1);
+-            b.BorderBrush=Brush(active?RailHighlight:"#FFFFFF",active&&WorkspaceGlow?(byte)220:(byte)43);
++            b.BorderBrush=Brush(active?RailHighlight:"#FFFFFF",active&&WorkspaceGlow?(byte)220:S.B("accessContrast")?(byte)155:(byte)32);
+             b.Foreground=Brush(active?OnFill(RailHighlight):"#F5F6F1");
+             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
+             foreach(var child in ((StackPanel)b.Content).Children)
+@@ -242,7 +243,9 @@ internal sealed partial class MainWindow
+         shortcuts.Children.Add(QuickSearchButton());
+         if(!captionAttached)
+         {
+-            var appearanceButton=Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
++            var appearanceButton=width<740
++                ?IconBtn("\uE790",L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter())
++                :Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
+             Tip(appearanceButton,L("Interface appearance","مظهر الواجهة"));
+             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appearanceButton,"Ouzen.Toolbar.Appearance");
+             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(appearanceButton,L("System title bar toolbar","أدوات شريط عنوان النظام"));
+@@ -257,7 +260,7 @@ internal sealed partial class MainWindow
+             shortcut.BorderBrush=Brush(border);
+             shortcut.BorderThickness=new Thickness(1);
+             shortcut.CornerRadius=new CornerRadius(21);
+-            shortcut.MinHeight=36;
++            shortcut.MinHeight=ControlHeight;
+         }
+         search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : vm.Page=="settings" ? L("Search all settings...", "البحث في جميع الإعدادات...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
+         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
+@@ -326,7 +329,7 @@ internal sealed partial class MainWindow
+         string pageTitle=vm.Page=="home"?L("Dashboard","لوحة التحكم الرئيسية"):
+             vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):RouteCaption(vm.Page);
+         title.Children.Add(Txt(pageTitle,compact?23:28,true,fg,true));
+-        if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted));
++        if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted,true));
+         foreach(var label in title.Children.OfType<TextBlock>()) label.HorizontalAlignment = HorizontalAlignment.Left;
+         heading.Children.Add(title);
+     }
+diff --git a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+index 574603c7eafa081e8e2ff003fce8f3181cf96003..5712d6359d37474d0d64c6606cffeb75ece99e58 100644
+--- a/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
++++ b/Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj
+@@ -21,7 +21,7 @@
+     <ApplicationManifest>../Ouzen.Desktop.Core/desktop.manifest</ApplicationManifest>
+     <ApplicationIcon>../Assets/Ouzen.ico</ApplicationIcon>
+     <ApplicationTitle>Ouzen Desktop</ApplicationTitle>
+-    <Version>1.11.0</Version>
++    <Version>1.12.0</Version>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+diff --git a/Ouzen.Desktop.UI/Program.cs b/Ouzen.Desktop.UI/Program.cs
+index 2d4f31289bdcee849eb20d178c798e6bcd6c0fb0..8270773293776f86d3f47be0e6e853a31ad762d1 100644
+--- a/Ouzen.Desktop.UI/Program.cs
++++ b/Ouzen.Desktop.UI/Program.cs
+@@ -136,7 +136,7 @@ internal static class Program
+             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
+             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
+                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
+-            Log("1.11.0 x64 managed entry");
++            Log("1.12.0 x64 managed entry");
+             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
+             ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
+             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
+diff --git a/Ouzen.Desktop.UI/QualitySettingsView.cs b/Ouzen.Desktop.UI/QualitySettingsView.cs
+index 227e4130aafbfabe514abf0d0445f12a93d34e98..4486252058e1e72fa5f65fb4a24b1e10c1dc2bd1 100644
+--- a/Ouzen.Desktop.UI/QualitySettingsView.cs
++++ b/Ouzen.Desktop.UI/QualitySettingsView.cs
+@@ -174,6 +174,11 @@ internal sealed partial class MainWindow
+     {
+         p.Children.Add(Txt("Ouzen Desktop "+GitHubInstall.RunningVersion,22,true));
+         p.Children.Add(Hint(L("Release notes included with this installation. Online checks only look for official stable releases.", "ملاحظات الإصدار المرفقة بهذه النسخة. يبحث التحقق عبر الإنترنت عن الإصدارات الرسمية المستقرة فقط.")));
++        p.Children.Add(Txt(L("Unified organizer appearance","مظهر تنظيم موحّد"),17,true));
++        p.Children.Add(Hint(L("The original organizer controls are styled inside Ouzen, following the application appearance without replacing the appearance of saved desktop fences.", "إعدادات المنظّم الأصلية تتناسق بصريًا داخل أوزن، دون تغيير مظهر لوحات سطح المكتب المحفوظة.")));
++        p.Children.Add(Txt(L("Clearer controls and navigation","قوائم وأزرار أوضح"),17,true));
++        p.Children.Add(Hint(L("More consistent spacing, button hierarchy and responsive menu layout across the interface, while retaining the existing navigation and motion settings.", "مسافات متناسقة وتسلسل أوضح للأزرار وقوائم تتكيّف مع حجم النافذة، مع الحفاظ على التنقل وإعدادات الحركة.")));
++        p.Children.Add(Txt("1.11.0",17,true));
+         p.Children.Add(Txt(L("Performance and appearance","الأداء والمظهر"),17,true));
+         p.Children.Add(Hint(L("Optional adaptive resource and battery policies, bounded local preview cache, softer page transitions, wave navigation, adaptive glass and customizable card spacing.", "سياسات اختيارية للموارد والبطارية، ذاكرة معاينات محلية محدودة، انتقالات أهدأ، موجة للتنقل، زجاجية متكيّفة وتخصيص مسافات البطاقات.")));
+         p.Children.Add(Txt(L("Widget tools","أدوات الويدجت"),17,true));
+diff --git a/Ouzen.Desktop.UI/Settings.cs b/Ouzen.Desktop.UI/Settings.cs
+index 6190d48e2f614eb147443d008c5178c507012e14..980881359bbd2ac071ce6624ed99b55417febef2 100644
+--- a/Ouzen.Desktop.UI/Settings.cs
++++ b/Ouzen.Desktop.UI/Settings.cs
+@@ -316,7 +316,7 @@ internal sealed partial class MainWindow
+             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
+             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
+             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
+-            p.Children.Add(Hint("1.11.0  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
++            p.Children.Add(Hint("1.12.0  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
+             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
+         }
+         if (tab == "advanced")
+@@ -419,7 +419,7 @@ internal sealed partial class MainWindow
+     }
+     void About()
+     {
+-        var p = Section("Ouzen Desktop   1.11.0");
++        var p = Section("Ouzen Desktop   1.12.0");
+         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
+         logo.HorizontalAlignment = HorizontalAlignment.Left;
+         p.Children.Add(logo);
+diff --git a/Ouzen.Desktop.UI/Shell.xaml b/Ouzen.Desktop.UI/Shell.xaml
+index 0d90249363a50b49a535fc4197ba619e09e068af..1d02cc52c0e39fb85966ee84ead1f6c87eeeaccf 100644
+--- a/Ouzen.Desktop.UI/Shell.xaml
++++ b/Ouzen.Desktop.UI/Shell.xaml
+@@ -36,7 +36,7 @@
+         </Grid>
+         <Grid Grid.Row="1" x:Name="WorkspacePanel" Margin="8,0,8,8" CornerRadius="19" BorderThickness="1">
+             <Grid.RowDefinitions>
+-                <RowDefinition Height="46"/>
++                <RowDefinition Height="48"/>
+                 <RowDefinition Height="Auto"/>
+                 <RowDefinition Height="Auto"/>
+                 <RowDefinition Height="*"/>
+@@ -46,11 +46,11 @@
+                     <ColumnDefinition Width="*"/>
+                     <ColumnDefinition Width="Auto"/>
+                 </Grid.ColumnDefinitions>
+-                <Grid Grid.Column="0" x:Name="SearchBox" MaxWidth="480" Height="36" Margin="0,0,12,0">
++                <Grid Grid.Column="0" x:Name="SearchBox" MaxWidth="490" Height="38" Margin="0,0,10,0">
+                     <TextBox x:Name="Search" FontSize="18" Padding="15,2,41,3" CornerRadius="20" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
+                     <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="17" Margin="15,0" HorizontalAlignment="Right" IsHitTestVisible="False"/>
+                 </Grid>
+-                <StackPanel x:Name="Shortcuts" Grid.Column="1" Spacing="3" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"/>
++                <StackPanel x:Name="Shortcuts" Grid.Column="1" Spacing="5" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+             </Grid>
+             <Grid Grid.Row="1" x:Name="Shelf" Height="61" BorderThickness="0,0,0,1" BorderBrush="#343843" Padding="32,0,16,0">
+                 <StackPanel x:Name="Quick" Orientation="Horizontal" Spacing="19" VerticalAlignment="Stretch"/>
+diff --git a/Ouzen.Desktop.UI/VisualDesignLogic.cs b/Ouzen.Desktop.UI/VisualDesignLogic.cs
+index 2200d8928ed2a71fdc6bf8f278b5bdc6e0f7961d..7220628182724adc4956509b75c177d22e1a1f36 100644
+--- a/Ouzen.Desktop.UI/VisualDesignLogic.cs
++++ b/Ouzen.Desktop.UI/VisualDesignLogic.cs
+@@ -17,6 +17,45 @@ internal static class VisualDesignLogic
+         candidate=Math.Clamp(candidate,Math.Min(0,target),Math.Max(target,Math.Max(0,trackWidth-width)));
+         return (float)candidate;
+     }
++    internal readonly record struct NavigationMetrics(double Gap,double ButtonWidth,double LabelWidth);
++    // Account for both rail insets, the track padding and all inter-button gaps.
++    // A wider accessibility scale keeps the minimum readable capsule; the
++    // existing horizontal ScrollViewer keeps every route accessible on narrow screens.
++    internal static NavigationMetrics Navigation(double width,double outside,int slots,bool compactIcons,
++        bool compactDensity,double scale,int iconPercent)
++    {
++        width=double.IsFinite(width)?Math.Max(0,width):0;
++        outside=double.IsFinite(outside)?Math.Clamp(outside,0,32):8;
++        slots=Math.Clamp(slots,1,32);
++        scale=double.IsFinite(scale)?Math.Clamp(scale,.85,1.35):1;
++        iconPercent=Math.Clamp(iconPercent,85,130);
++        double gap=compactDensity?4:width<1080?5:8;
++        double icon=18*iconPercent/100d;
++        if(compactIcons)return new(gap,Math.Clamp(Math.Ceiling(icon+22),44,50),0);
++        double min=Math.Clamp(Math.Ceiling(92+28*(scale-1)+Math.Max(0,iconPercent-100)*.18),88,116);
++        double available=(width-2*outside-22-(slots-1)*gap)/slots;
++        double button=Math.Floor(Math.Clamp(available,min,178));
++        return new(gap,button,Math.Max(24,button-icon-22));
++    }
++    internal static int SettingsGroup(string id)=>id switch
++    {
++        "general" or "appearance" or "accessibility" or "shortcuts"=>0,
++        "performance" or "displays" or "storage" or "advanced"=>1,
++        "updates" or "notifications" or "changelog"=>2,
++        _=>3
++    };
++    internal static int[] SettingsOrder(IReadOnlyList<string> ids)
++    {
++        string[] preferred=["general","appearance","accessibility","shortcuts",
++            "performance","displays","storage","advanced","updates","notifications","changelog"];
++        return Enumerable.Range(0,ids.Count).OrderBy(i=>{
++            int position=Array.IndexOf(preferred,ids[i]);
++            return position<0?preferred.Length+i:position;
++        }).ToArray();
++    }
++    internal static bool UseHorizontalSectionMenu(double availableWidth)
++        => !double.IsFinite(availableWidth)||availableWidth<900;
++
+     internal static int Spacing(string preference,int fallback)=>preference switch{"tight"=>8,"regular"=>14,"relaxed"=>20,_=>fallback};
+     internal static int CardRadius(string preference,int fallback)=>preference switch{"square"=>8,"rounded"=>17,"soft"=>24,_=>fallback};
+     static bool Hex(string value)=>value.Length==7&&value[0]=='#'&&value.Skip(1).All(Uri.IsHexDigit);
+diff --git a/Ouzen.Desktop.UI/Visuals.cs b/Ouzen.Desktop.UI/Visuals.cs
+index 4f227ef9e59646ba965bfc36174483b635339a2c..0613fa26a7cd2dbbd0263a755624f2516f8d617f 100644
+--- a/Ouzen.Desktop.UI/Visuals.cs
++++ b/Ouzen.Desktop.UI/Visuals.cs
+@@ -89,7 +89,7 @@ internal sealed partial class MainWindow
+         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
+             Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
+     }
+-    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false,string[]? automationIds=null)
++    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false,string[]? automationIds=null,bool revealSelection=false)
+     {
+         var strip=Strip(names.Select((name,i)=>{
+             var button=Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i);
+@@ -111,7 +111,16 @@ internal sealed partial class MainWindow
+             }
+             return button;
+         }).ToArray());
+-        if(prominent)strip.FlowDirection=Reading;
++        strip.FlowDirection=Reading;
++        if(revealSelection&&strip.Content is StackPanel row&&active>=0&&active<row.Children.Count
++            &&row.Children[active] is FrameworkElement selected)
++        {
++            strip.Loaded+=(_,_)=>DispatcherQueue.TryEnqueue(()=>{
++                if(!closed&&strip.IsLoaded&&selected.IsLoaded)
++                    selected.StartBringIntoView(new BringIntoViewOptions{
++                        AnimationDesired=false,HorizontalAlignmentRatio=.5});
++            });
++        }
+         return strip;
+     }
+     Slider RangeControl(StackPanel panel, string title, Obj data, string key, int value, int min, int max, string suffix, Action<int>? update=null)
+@@ -169,25 +178,66 @@ internal sealed partial class MainWindow
+     {
+         var menu=Find<StackPanel>("Subnav");
+         var panel=Find<ScrollViewer>("Subrail");
+-        var automationIds=ids.Select(id=>(vm.Page=="settings"?"Ouzen.Settings.Tab.":"Ouzen.Section."+vm.Page+".")+id).ToArray();
+-        if(root.ActualWidth-RailWidth<710)
++        bool settings=vm.Page=="settings";
++        var automationIds=ids.Select(id=>(settings?"Ouzen.Settings.Tab.":"Ouzen.Section."+vm.Page+".")+id).ToArray();
++        var order=settings?VisualDesignLogic.SettingsOrder(ids):Enumerable.Range(0,ids.Length).ToArray();
++        if(VisualDesignLogic.UseHorizontalSectionMenu(root.ActualWidth-RailWidth))
+         {
+-            heading.Children.Add(FilterBar(names,Array.IndexOf(ids,tab),i=>{tab=ids[i];JumpTop();},automationIds:automationIds));
++            // Preserve route IDs and reachable controls while the content
++            // receives the full width in a compact or restored window.
++            int selected=Array.FindIndex(order,i=>ids[i]==tab);
++            heading.Children.Add(FilterBar(order.Select(i=>names[i]).ToArray(),selected,
++                n=>{tab=ids[order[n]];JumpTop();},
++                automationIds:order.Select(i=>automationIds[i]).ToArray(),revealSelection:true));
+             return;
+         }
+         panel.Background=Brush(surface);
+-        panel.Width=Math.Clamp(root.ActualWidth*.155,180,236);
++        panel.BorderBrush=Brush(border);
++        panel.BorderThickness=new Thickness(1);
++        panel.Width=Math.Clamp(root.ActualWidth*.18,202,258);
+         panel.Visibility=Visibility.Visible;
+-        for(int i=0;i<ids.Length;i++)
++        menu.FlowDirection=Reading;
++        menu.Spacing=5;
++        menu.Padding=new Thickness(10,12,10,12);
++        int previousGroup=-1;
++        foreach(int i in order)
+         {
+             string id=ids[i];
+-            var b=Act(names[i],()=>{tab=id;JumpTop();},id==tab,glyphs[i]);
++            if(settings)
++            {
++                int group=VisualDesignLogic.SettingsGroup(id);
++                if(group!=previousGroup)
++                {
++                    if(previousGroup>=0)menu.Children.Add(new Border{
++                        Height=1,Margin=new Thickness(4,6,4,4),Background=Brush(border),IsHitTestVisible=false});
++                    string groupLabel=group switch {
++                        0=>L("Your workspace","مساحة عملك"),
++                        1=>L("System and resources","النظام والموارد"),
++                        2=>L("Updates and support","التحديثات والدعم"),
++                        _=>L("More settings","إعدادات أخرى")};
++                    var groupTitle=Txt(groupLabel,11,true,muted,true);
++                    groupTitle.Margin=new Thickness(5,2,5,3);
++                    menu.Children.Add(groupTitle);
++                    previousGroup=group;
++                }
++            }
++            bool current=id==tab;
++            var b=Act(names[i],()=>{tab=id;JumpTop();},current,glyphs[i]);
+             b.HorizontalContentAlignment=HorizontalAlignment.Left;
+             b.HorizontalAlignment=HorizontalAlignment.Stretch;
+-            b.Height=44;
++            b.MinHeight=Math.Max(ControlHeight,42*zoom);
++            b.Padding=new Thickness(10,6,10,6);
++            b.BorderThickness=new Thickness(1);
++            Tip(b,names[i]);
++            if(b.Content is StackPanel content&&content.Children.LastOrDefault() is TextBlock title)
++            {
++                title.MaxWidth=Math.Max(80,panel.Width-20-20-18*WorkspaceIconSize/100d-8-4);
++                title.TextTrimming=TextTrimming.CharacterEllipsis;
++                title.FontWeight=current?Microsoft.UI.Text.FontWeights.SemiBold:Microsoft.UI.Text.FontWeights.Normal;
++            }
+             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,automationIds[i]);
+-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,id==tab?L("Selected","محدد"):"");
+-            if(id!=tab){ b.BorderThickness=new Thickness(0); b.Background=Brush(surface); }
++            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,current?L("Selected","محدد"):"");
++            if(!current){b.BorderBrush=Brush(border,S.B("accessContrast")?(byte)200:(byte)70);b.Background=Brush(surface);}
+             menu.Children.Add(b);
+         }
+     }
+diff --git a/Ouzen.Desktop.Updater/Version.hpp b/Ouzen.Desktop.Updater/Version.hpp
+index 38c41d11e6499aa5a7aef22c6197c369feae4f4c..d1ff96c219eca1d907a4021bdbd1b88c2e68a9ec 100644
+--- a/Ouzen.Desktop.Updater/Version.hpp
++++ b/Ouzen.Desktop.Updater/Version.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ #include "../Ouzen.Desktop.Profiles/Rules.hpp"
+ namespace ouzen::updates {
+-inline constexpr unsigned installed=1011000; // 1.11.0, each part in [0,999]
++inline constexpr unsigned installed=1012000; // 1.12.0, each part in [0,999]
+ inline unsigned number(const string& tag) {
+     size_t i=!tag.empty() && (tag[0]=='v'||tag[0]=='V') ? 1 : 0;
+     unsigned result=0;
+diff --git a/ThirdParty/PecoFence/README.md b/ThirdParty/PecoFence/README.md
+index 160083885e467746a1795608ec7597477da6d927..2493d7cc663b76bf8b5e60feb9284e7942d1cbf0 100644
+--- a/ThirdParty/PecoFence/README.md
++++ b/ThirdParty/PecoFence/README.md
+@@ -8,14 +8,18 @@ The adjacent embedded.patch records the Ouzen modifications to that exact source
+ The complete source can be reconstructed by running `git apply --unidiff-zero embedded.patch` on that exact commit.
+ The upstream LICENSE, NOTICE, and third-party notices accompany each engine binary.
+ 
+-Enable Desktop Organization to open the bundled, original PecoFence settings
+-window on the desktop. The "Open original PecoFence settings" action reopens that
+-same native window. Its original pages, themes, search, organization rules,
+-snapshot tools, native desktop fences, tray and right-click menus are used
+-directly rather than duplicated in Ouzen; the monitor map is a separate Ouzen
+-tool. The embedded copy can use the Arabic or English native interface and keeps
+-its own saved language, appearance and other configuration. The lifecycle
+-exceptions below deliberately preserve safe integration with Ouzen.
++Enable Desktop Organization to show the complete original settings inside the
++Ouzen Organizer page, not a standalone PecoFence application or tray icon.
++The original native WebView2 settings and smart-fence editor are direct child
++windows of the verified Ouzen main window; original settings pages, search,
++fence controls, rules, snapshots and desktop right-click menus are retained.
++The monitor map is a separate Ouzen tool. The embedded settings' interface
++colors, light/dark mode, current readable/heading font, scale and motion follow
++Ouzen's active interface appearance without writing those presentation values
++into the native organizer profile. Native fence appearance and desktop
++organization options remain independently configurable, as before. Arabic
++and English labels retain their native direction, and the original language
++choice remains available. Lifecycle and updates belong to Ouzen.
+ 
+ The changes isolate settings and logs, use an Ouzen-only IPC pipe, retain the
+ original mutual exclusion with standalone PecoFence, require the owning Ouzen
+diff --git a/ThirdParty/PecoFence/embedded.patch b/ThirdParty/PecoFence/embedded.patch
+index 0da5e90f093b87f0d0e0106518a4d6dd5c3c8953..3b1a233482db8dfc62661a7d97c1777d99bbcef0 100644
+--- a/ThirdParty/PecoFence/embedded.patch
++++ b/ThirdParty/PecoFence/embedded.patch
+@@ -453,7 +453,7 @@ index 90c48a6..bcc8965 100644
+ +            return;
+ +        }
+ diff --git a/crates/app/src/app/settings.rs b/crates/app/src/app/settings.rs
+-index f86d36a..2ba85b4 100644
++index f86d36a..8b43115 100644
+ --- a/crates/app/src/app/settings.rs
+ +++ b/crates/app/src/app/settings.rs
+ @@ -609,0 +610 @@ impl App {
+@@ -532,7 +532,11 @@ index f86d36a..2ba85b4 100644
+ +            ed.host.show_frame();
+ @@ -904,0 +902 @@ impl App {
+ +            "scheduledReviewCount": self.scheduled_review_count,
+-@@ -1314,0 +1313,14 @@ impl App {
++@@ -1182,0 +1181,3 @@ impl App {
+++            Some("ouzenSkinDrawn") => {if let Some(h)=&self.settings {h.report_ouzen_skin(&v);}}
+++            Some("ouzenFontLoaded") => {if let Some(h)=&self.settings {h.report_ouzen_font(&v,true);}}
+++            Some("ouzenFontUnavailable") => {if let Some(h)=&self.settings {h.report_ouzen_font(&v,false);}}
++@@ -1314,0 +1316,14 @@ impl App {
+ +                Some("ouzenNewFence") => {
+ +                    let at = window::cursor_pos();
+ +                    self.new_fence_near(at.x, at.y);
+@@ -547,19 +551,19 @@ index f86d36a..2ba85b4 100644
+ +                        app.create_portal(folder, at.x, at.y, None)
+ +                    });
+ +                }
+-@@ -1700 +1712 @@ impl App {
++@@ -1700 +1715 @@ impl App {
+ -                Some("quit") => self.queue.push(Command::Quit("settings page")),
+ +                Some("quit") => (), // lifecycle belongs to Ouzen
+-@@ -1702 +1714 @@ impl App {
++@@ -1702 +1717 @@ impl App {
+ -                Some("rateInStore") => self.open_store_rating(),
+ +                Some("rateInStore") => (), // standalone app action disabled
+-@@ -1713,4 +1725 @@ impl App {
++@@ -1713,4 +1728 @@ impl App {
+ -                Some("openForkReleases") => {
+ -                    let url = pecofence_core::brand::RELEASES_URL;
+ -                    super::items::open_detached(url, None, "fork releases", |_| ());
+ -                }
+ +                Some("openForkReleases") => (), // Ouzen owns updates
+-@@ -1734,0 +1744,9 @@ impl App {
++@@ -1734,0 +1747,9 @@ impl App {
+ +        if !matches!(rules.review_minutes, 0 | 15 | 30 | 60 | 120) { rules.review_minutes = 0; }
+ +        if rules != self.state.config.rules {
+ +            self.scheduled_review_checked = Some(std::time::Instant::now());
+@@ -569,7 +573,7 @@ index f86d36a..2ba85b4 100644
+ +            }
+ +        }
+ +
+-@@ -1837,0 +1856,6 @@ impl App {
++@@ -1837,0 +1859,6 @@ impl App {
+ +        // The containing Ouzen app owns its lifecycle and privacy policy.
+ +        new.autostart = false;
+ +        new.auto_check_updates = false;
+@@ -577,7 +581,7 @@ index f86d36a..2ba85b4 100644
+ +        new.keep_icons_hidden = false;
+ +        new.show_tray_icon = false;
+ diff --git a/crates/app/src/app/smart_editor.rs b/crates/app/src/app/smart_editor.rs
+-index 8c6c415..ea97a2b 100644
++index 8c6c415..ab74bf4 100644
+ --- a/crates/app/src/app/smart_editor.rs
+ +++ b/crates/app/src/app/smart_editor.rs
+ @@ -54,0 +55,9 @@ impl App {
+@@ -598,6 +602,10 @@ index 8c6c415..ea97a2b 100644
+ -            Ok(mut host) => {
+ -                self.set_host_icons(&mut host);
+ +            Ok(host) => {
++@@ -141,0 +149,3 @@ impl App {
+++            Some("ouzenSkinDrawn") => ed.host.report_ouzen_skin(&v),
+++            Some("ouzenFontLoaded") => ed.host.report_ouzen_font(&v,true),
+++            Some("ouzenFontUnavailable") => ed.host.report_ouzen_font(&v,false),
+ diff --git a/crates/app/src/app/updates.rs b/crates/app/src/app/updates.rs
+ index b578b1c..d2c94b3 100644
+ --- a/crates/app/src/app/updates.rs
+@@ -662,10 +670,88 @@ index b409cee..806abef 100644
+ +            return;
+ +        }
+ diff --git a/crates/app/src/main.rs b/crates/app/src/main.rs
+-index d0a8c35..51a296e 100644
++index d0a8c35..6dd962c 100644
+ --- a/crates/app/src/main.rs
+ +++ b/crates/app/src/main.rs
+-@@ -351,0 +352,8 @@ impl Drop for LogWritten {
++@@ -29,0 +30,77 @@ mod settings_host;
+++mod ouzen_skin {
+++    //! Display-only theme supplied by the verified Ouzen HWND parent.
+++    //! No field is part of a PecoFence profile, fence theme or persisted setting.
+++    use serde::{Deserialize, Serialize};
+++
+++    pub const MESSAGE: u32 = 0x004A; // WM_COPYDATA
+++    pub const TAG: usize = 0x4F555A53; // OUZS
+++    pub const MAX_BYTES: usize = 2048;
+++
+++    #[repr(C)]
+++    pub struct CopyData { pub tag: usize, pub bytes: u32, pub data: *const u8 }
+++
+++    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+++    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+++    pub struct Skin {
+++        pub light: bool,
+++        pub background: String,
+++        pub surface: String,
+++        pub elevated: String,
+++        pub border: String,
+++        pub text: String,
+++        pub muted: String,
+++        pub accent: String,
+++        pub primary: String,
+++        pub on_primary: String,
+++        pub on_accent: String,
+++        pub body_font: String,
+++        pub heading_font: String,
+++        pub scale: u32,
+++        pub radius: u32,
+++        pub reduce_motion: bool,
+++        pub contrast: bool,
+++    }
+++
+++    fn rgb(s: &str) -> bool {
+++        let b = s.as_bytes();
+++        b.len() == 7 && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
+++    }
+++    fn font(s: &str) -> bool {
+++        matches!(s, "Segoe UI" | "Harmattan" | "Noto Naskh Arabic" | "Aref Ruqaa" | "Ruqaa" | "Diwan Thuluth" | "Thuluth")
+++    }
+++
+++    impl Skin {
+++        pub fn parse(bytes: &[u8]) -> Option<Self> {
+++            if bytes.is_empty() || bytes.len() > MAX_BYTES { return None; }
+++            let s: Self = serde_json::from_slice(bytes).ok()?;
+++            let colors = [&s.background,&s.surface,&s.elevated,&s.border,&s.text,&s.muted,&s.accent,&s.primary,&s.on_primary,&s.on_accent];
+++            (colors.iter().all(|v| rgb(v)) && font(&s.body_font) && font(&s.heading_font)
+++             && (85..=135).contains(&s.scale) && (8..=25).contains(&s.radius)).then_some(s)
+++        }
+++        pub fn rgb(&self) -> (u8,u8,u8) {
+++            let n = u32::from_str_radix(&self.background[1..],16).unwrap_or(0x191B1B);
+++            ((n>>16) as u8,(n>>8) as u8,n as u8)
+++        }
+++        pub fn colorref(&self) -> u32 {
+++            let (r,g,b)=self.rgb();u32::from(r)|u32::from(g)<<8|u32::from(b)<<16
+++        }
+++        pub fn wants_fonts(&self) -> bool { self.body_font=="Harmattan" || self.heading_font=="Harmattan" }
+++    }
+++
+++    #[cfg(test)]
+++    mod tests {
+++        use super::*;
+++        const GOOD:&str=r##"{"light":false,"background":"#191B1B","surface":"#232626","elevated":"#303434","border":"#323838","text":"#FFFFFF","muted":"#ADBBD0","accent":"#E8FF39","primary":"#E8FF39","onPrimary":"#000000","onAccent":"#000000","bodyFont":"Harmattan","headingFont":"Harmattan","scale":100,"radius":14,"reduceMotion":false,"contrast":false}"##;
+++        #[test] fn valid_bounded_skin_is_rgb_and_read_only_data() {
+++            let s=Skin::parse(GOOD.as_bytes()).unwrap();
+++            assert_eq!(s.colorref(),0x1B1B19);assert!(s.wants_fonts());
+++            assert_eq!(Skin::parse(&serde_json::to_vec(&s).unwrap()),Some(s));
+++        }
+++        #[test] fn rejects_injection_unknown_fields_and_unbounded_values() {
+++            for bad in [GOOD.replace("#191B1B","red; background:url(x)"), GOOD.replace("Harmattan","url(x)"), GOOD.replace("\"scale\":100","\"scale\":999"), GOOD.replace("\"radius\":14","\"radius\":1"), GOOD.replace("\"light\":false","\"light\":false,\"fenceTheme\":\"dark\"")] {
+++                assert!(Skin::parse(bad.as_bytes()).is_none());
+++            }
+++            assert!(Skin::parse(&vec![b'x';MAX_BYTES+1]).is_none());
+++        }
+++    }
+++}
++@@ -351,0 +429,8 @@ impl Drop for LogWritten {
+ +/// Only the parent Ouzen runtime may start this embedded copy.
+ +pub(crate) fn ouzen_owner_pid() -> Option<u32> {
+ +    let args: Vec<String> = std::env::args().collect();
+@@ -674,7 +760,7 @@ index d0a8c35..51a296e 100644
+ +        .and_then(|value| value.parse().ok())
+ +}
+ +
+-@@ -352,0 +361,8 @@ fn main() -> Result<()> {
++@@ -352,0 +438,8 @@ fn main() -> Result<()> {
+ +    let Some(owner) = ouzen_owner_pid() else { return Ok(()) };
+ +    let Ok(exe) = std::env::current_exe() else { return Ok(()) };
+ +    let Some(expected) = exe.parent().and_then(|p| p.parent()).map(|p| p.join("Ouzen.Desktop.Core.exe")) else { return Ok(()) };
+@@ -683,14 +769,14 @@ index d0a8c35..51a296e 100644
+ +        return Ok(());
+ +    }
+ +
+-@@ -367 +383,2 @@ fn main() -> Result<()> {
++@@ -367 +460,2 @@ fn main() -> Result<()> {
+ -    let instance_name = pecofence_core::brand::var("PECOFENCE_INSTANCE").ok();
+ +    // The default shared mutex is deliberate: never coexist with ordinary PecoFence.
+ +    let instance_name: Option<String> = None;
+-@@ -424,0 +442 @@ fn main() -> Result<()> {
++@@ -424,0 +519 @@ fn main() -> Result<()> {
+ +    args.portable = true;
+ diff --git a/crates/app/src/settings_host.rs b/crates/app/src/settings_host.rs
+-index bc07f48..62dc4da 100644
++index bc07f48..a53cca3 100644
+ --- a/crates/app/src/settings_host.rs
+ +++ b/crates/app/src/settings_host.rs
+ @@ -21,2 +21,32 @@ use windows_webview::{Controller, Environment, EnvironmentOptions, WebView};
+@@ -728,17 +814,60 @@ index bc07f48..62dc4da 100644
+ +        tracing::warn!(%error, "Ouzen organizer interface unavailable");
+ +    }
+ +}
+-@@ -419,0 +450 @@ pub struct SettingsHost {
++@@ -256,0 +287,4 @@ struct HostState {
+++    ouzen_skin: Option<crate::ouzen_skin::Skin>,
+++    ouzen_fonts_sent: bool,
+++    ouzen_page_ready: bool,
+++    ouzen_last_sent: Option<crate::ouzen_skin::Skin>,
++@@ -404,0 +439 @@ const CLOSE_TIMER: usize = 3;
+++const OUZEN_SKIN_TIMER: usize = 0x4F55;
++@@ -419,0 +455 @@ pub struct SettingsHost {
+ +    parent: HWND,
+-@@ -467,0 +499 @@ impl SettingsHost {
++@@ -467,0 +504 @@ impl SettingsHost {
+ +        let parent = ouzen_settings_parent().ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(0x80004005u32 as i32)))?;
+-@@ -524 +556 @@ impl SettingsHost {
++@@ -469,0 +507,4 @@ impl SettingsHost {
+++            ouzen_skin: None,
+++            ouzen_fonts_sent: false,
+++            ouzen_page_ready: false,
+++            ouzen_last_sent: None,
++@@ -524 +565 @@ impl SettingsHost {
+ -        let mica_asked = pecofence_core::brand::var_os("PECOFENCE_SETTINGS_MICA").is_some();
+ +        let mica_asked = false; // opaque child inside Ouzen; no top-level DWM backdrop
+-@@ -572,0 +605,2 @@ impl SettingsHost {
++@@ -533,0 +575,27 @@ impl SettingsHost {
+++                        crate::ouzen_skin::MESSAGE => {
+++                            // The direct parent was verified when this embedded child was
+++                            // created. Only a small validated theme message is accepted.
+++                            if wparam != parent.0 as usize || lparam == 0 { return Some(0); }
+++                            // SAFETY: Windows supplies a COPYDATASTRUCT and its copied bytes
+++                            // for the synchronous duration of WM_COPYDATA.
+++                            let data = unsafe { &*(lparam as *const crate::ouzen_skin::CopyData) };
+++                            if data.tag != crate::ouzen_skin::TAG || data.bytes == 0
+++                                || data.bytes as usize > crate::ouzen_skin::MAX_BYTES || data.data.is_null() { return Some(0); }
+++                            let bytes = unsafe { std::slice::from_raw_parts(data.data, data.bytes as usize) };
+++                            let Some(skin) = crate::ouzen_skin::Skin::parse(bytes) else { return Some(0); };
+++                            if let Ok(mut s) = state.try_borrow_mut() {
+++                                if s.ouzen_skin.as_ref() != Some(&skin) {
+++                                    s.ouzen_skin = Some(skin);
+++                                    // Return to the managed sender promptly; WebView and font
+++                                    // work are done later on the native thread.
+++                                    window::set_timer(hwnd, OUZEN_SKIN_TIMER, 1);
+++                                }
+++                                return Some(1);
+++                            }
+++                            Some(0)
+++                        }
+++                        msg::WM_TIMER if wparam == OUZEN_SKIN_TIMER => {
+++                            window::kill_timer(hwnd, OUZEN_SKIN_TIMER);
+++                            apply_ouzen_skin(hwnd, &state, false);
+++                            Some(0)
+++                        }
++@@ -557 +625 @@ impl SettingsHost {
++-                                paint::erase_background(hwnd, wparam, sheet_colorref(s.mode));
+++                                paint::erase_background(hwnd, wparam, s.ouzen_skin.as_ref().map_or_else(|| sheet_colorref(s.mode), |skin| skin.colorref()));
++@@ -572,0 +641,2 @@ impl SettingsHost {
+ +                            // The Ouzen parent owns child bounds in physical pixels.
+ +                            if desktop::style(hwnd) & style::CHILD != 0 { return Some(0); }
+-@@ -872,7 +906,4 @@ impl SettingsHost {
++@@ -872,7 +942,4 @@ impl SettingsHost {
+ -        let (x, y, w, h) = place.map(|p| (p.x, p.y, p.w, p.h)).unwrap_or((
+ -            100,
+ -            100,
+@@ -750,13 +879,13 @@ index bc07f48..62dc4da 100644
+ +        // reparenting, taskbar item or detached window). WinUI maintains and
+ +        // clips the exact reserved host rectangle.
+ +        let (w, h) = window::client_size_of(parent);
+-@@ -881,2 +912,3 @@ impl SettingsHost {
++@@ -881,2 +948,3 @@ impl SettingsHost {
+ -            .style(style::OVERLAPPEDWINDOW | style::CLIPCHILDREN)
+ -            .bounds(x, y, w, h)
+ +            .style(style::CHILD | style::CLIPCHILDREN | style::CLIPSIBLINGS)
+ +            .parent(parent)
+ +            .bounds(0, 0, w.max(1), h.max(1))
+-@@ -884,7 +916,2 @@ impl SettingsHost {
++@@ -884,7 +952,2 @@ impl SettingsHost {
+ -        let hwnd = window.hwnd();
+ -        tracing::debug!(?hwnd, "settings: host window created");
+ -        let _ = dwm::set_immersive_dark_mode(hwnd, matches!(mode, ThemeMode::Dark));
+@@ -766,12 +895,16 @@ index bc07f48..62dc4da 100644
+ -        apply_caption(hwnd, mode, mica);
+ +        tracing::info!(kind = ?kind, "Ouzen organizer native child created");
+ +        let mica = false;
+-@@ -892,0 +920 @@ impl SettingsHost {
++@@ -892,0 +956 @@ impl SettingsHost {
+ +            parent,
+-@@ -943,0 +972,2 @@ impl SettingsHost {
++@@ -916,0 +981,3 @@ impl SettingsHost {
+++            s.ouzen_fonts_sent = false;
+++            s.ouzen_page_ready = false;
+++            s.ouzen_last_sent = None;
++@@ -943,0 +1011,2 @@ impl SettingsHost {
+ +    pub fn embedded_parent(&self) -> HWND { self.parent }
+ +
+-@@ -946,3 +976,5 @@ impl SettingsHost {
++@@ -946,3 +1015,5 @@ impl SettingsHost {
+ -        window::show_normal(hwnd);
+ -        // Also when the command line asked for it while another program is in front.
+ -        let front = window::claim_foreground(hwnd);
+@@ -780,7 +913,7 @@ index bc07f48..62dc4da 100644
+ +        // the standalone Alt+F4 raw key watch.
+ +        self.window.show_no_activate();
+ +        let _ = self.window.set_bounds_z(0, 0, 0, 0, window::ZOrder::Top, window::swp::NOMOVE | window::swp::NOSIZE);
+-@@ -950,8 +982 @@ impl SettingsHost {
++@@ -950,8 +1021 @@ impl SettingsHost {
+ -        // About 0.2 s from now WebView2 gives the keyboard to its own window, and only once
+ -        // its controller is ready, about 0.1 s later, a key pressed there comes to this
+ -        // window. Alt+F4 pressed in that time closed nothing, about every second time
+@@ -790,12 +923,18 @@ index bc07f48..62dc4da 100644
+ -        let ms = self.opened.elapsed().as_millis() as u64;
+ -        tracing::info!(kind = ?self.kind, ms, front, "settings: window frame shown, the page follows");
+ +        tracing::info!(kind = ?self.kind, "Ouzen organizer inline host shown");
+-@@ -1145,2 +1170,2 @@ impl SettingsHost {
++@@ -1072 +1136 @@ impl SettingsHost {
++-        controller.set_default_background_color(page_background(mode, mica))?;
+++        controller.set_default_background_color(ouzen_background(&self.state.borrow(), mode, mica))?;
++@@ -1145,2 +1209,2 @@ impl SettingsHost {
+ -                "<title>PecoFence 设置</title>",
+ -                "<title>PecoFence smart fence editor</title>",
+ +                "<title>Ouzen Desktop Organizer</title>",
+ +                "<title>Ouzen smart fence editor</title>",
+-@@ -1230,21 +1255,2 @@ impl SettingsHost {
++@@ -1158,0 +1223,2 @@ impl SettingsHost {
+++        let skin = self.state.borrow().ouzen_skin.as_ref().map(|s| serde_json::to_string(s).unwrap_or_else(|_| "null".into())).unwrap_or_else(|| "null".into());
+++        let document = document.replacen("<head>", &format!("<head><script>window.OUZEN_SKIN={skin};</script>"), 1);
++@@ -1230,21 +1296,2 @@ impl SettingsHost {
+ -    pub fn place_beside(&self, fence: RECT) {
+ -        const WS_MAXIMIZE: u32 = 0x0100_0000;
+ -        let hwnd = self.window.hwnd();
+@@ -819,6 +958,88 @@ index bc07f48..62dc4da 100644
+ -        let _ = window::set_window_bounds(hwnd, r.left, r.top, r.right - r.left, r.bottom - r.top);
+ +    pub fn place_beside(&self, _fence: RECT) {
+ +        // Inline panel remains within the Ouzen host.
++@@ -1314,0 +1362,27 @@ impl SettingsHost {
+++    /// Browser-computed skin confirmation, accepted only for our latest
+++    /// validated parent palette. Fixed bounded log fields support hosted QA.
+++    pub fn report_ouzen_skin(&self, v: &serde_json::Value) {
+++        let s=self.state.borrow();
+++        let Some(skin)=&s.ouzen_skin else {return;};
+++        let Some(reported)=v.get("skin").and_then(|v|serde_json::to_vec(v).ok()).and_then(|b|crate::ouzen_skin::Skin::parse(&b)) else {return;};
+++        if &reported!=skin {return;}
+++        let Some(a)=v.get("actual") else {return;};
+++        let is=|key:&str,value:&str|a.get(key).and_then(|v|v.as_str())==Some(value);
+++        let alias=|font:&str|if font=="Harmattan"{"Ouzen Harmattan".to_string()}else{font.to_string()};
+++        let font_ok=|key:&str,font:&str|a.get(key).and_then(|v|v.as_str()).is_some_and(|x|x.len()<300&&x.contains(&alias(font)));
+++        if a.get("light").and_then(|v|v.as_bool())==Some(skin.light)&&is("background",&skin.background)
+++            &&is("accent",&skin.accent)&&is("primary",&skin.primary)&&font_ok("bodyFont",&skin.body_font) {
+++            let rtl=a.get("rtl").and_then(|v|v.as_bool()).unwrap_or(false);
+++            let heading=font_ok("headingFont",&skin.heading_font);
+++            tracing::info!(light=skin.light,background=%skin.background,accent=%skin.accent,primary=%skin.primary,body_font=%skin.body_font,heading_font=%skin.heading_font,heading,rtl,"Ouzen organizer browser skin drawn");
+++        }
+++    }
+++
+++    pub fn report_ouzen_font(&self,v:&serde_json::Value,loaded:bool) {
+++        if self.state.borrow().ouzen_fonts_sent {
+++            if let Some(weight @ ("400"|"600"))=v.get("weight").and_then(|v|v.as_str()) {
+++                tracing::info!(weight,loaded,"Ouzen organizer bundled font");
+++            }
+++        }
+++    }
+++
++@@ -1315,0 +1390 @@ impl SettingsHost {
+++        if self.ready { apply_ouzen_skin(self.window.hwnd(), &self.state, true); }
++@@ -1447 +1522,50 @@ fn apply_theme(hwnd: HWND, state: &Rc<RefCell<HostState>>, mode: ThemeMode, mica
++-        let _ = c.set_default_background_color(page_background(mode, mica));
+++        let _ = c.set_default_background_color(ouzen_background(&state.borrow(), mode, mica));
+++    }
+++}
+++
+++fn ouzen_background(s: &HostState, mode: ThemeMode, mica: bool) -> windows_webview::Color {
+++    if let Some(skin)=&s.ouzen_skin {
+++        let (r,g,b)=skin.rgb();windows_webview::Color{a:255,r,g,b}
+++    } else { page_background(mode,mica) }
+++}
+++
+++fn ouzen_font_payload() -> Vec<(&'static str, String)> {
+++    let Some(root)=std::env::current_exe().ok().and_then(|p|p.parent()?.parent().map(|p|p.join("Assets").join("Fonts"))) else {return Vec::new()};
+++    [("400","Harmattan-Regular.ttf"),("600","Harmattan-Bold.ttf")].into_iter().filter_map(|(weight,name)| {
+++        let path=root.join(name);
+++        let meta=std::fs::metadata(&path).ok()?;
+++        if !meta.is_file() || meta.len()>800_000 || meta.len()<1024 {return None;}
+++        let bytes=std::fs::read(path).ok()?;
+++        if bytes.len()>800_000 || !bytes.starts_with(&[0,1,0,0]) {return None;}
+++        Some((weight,pecofence_core::page_csp::base64(&bytes)))
+++    }).collect()
+++}
+++
+++fn apply_ouzen_skin(hwnd: HWND, state: &Rc<RefCell<HostState>>, ready: bool) {
+++    // The received palette is presentation-only; do not call App::apply_settings.
+++    let fonts = {
+++        let Ok(mut s)=state.try_borrow_mut() else {return};
+++        if ready {s.ouzen_page_ready=true;}
+++        let Some(skin)=s.ouzen_skin.clone() else {return};
+++        let send_skin=s.ouzen_page_ready && s.ouzen_last_sent.as_ref()!=Some(&skin);
+++        let send_fonts=s.ouzen_page_ready && skin.wants_fonts() && !s.ouzen_fonts_sent;
+++        if ready && !send_skin && !send_fonts {return;}
+++        if let Some(c)=s.controller.as_ref() {
+++            let _=c.set_default_background_color(ouzen_background(&s,s.mode,false));
+++        }
+++        if let Some(w)=s.webview.as_ref() {
+++            if send_skin {
+++                let _=w.post_web_message_as_json(&serde_json::json!({"type":"ouzenSkin","skin":skin}).to_string());
+++            }
+++        } else {return;}
+++        if send_skin {s.ouzen_last_sent=Some(skin);}
+++        if send_fonts {s.ouzen_fonts_sent=true;}
+++        send_fonts
+++    };
+++    if !ready {paint::update_now(hwnd);}
+++    if fonts {
+++        for (weight,data) in ouzen_font_payload() {
+++            if let Some(w)=state.borrow().webview.as_ref() {
+++                let _=w.post_web_message_as_json(&serde_json::json!({"type":"ouzenFont","weight":weight,"data":data}).to_string());
+++            }
+++        }
+ diff --git a/crates/app/src/state.rs b/crates/app/src/state.rs
+ index 5ed1283..bbb952a 100644
+ --- a/crates/app/src/state.rs
+@@ -1260,38 +1481,78 @@ index 9310c0a..e76f103 100644
+ +  "请先解锁栅栏再删除。": "請先解鎖柵欄再刪除。",
+ +  "最近 24 小时下载": "最近 24 小時下載",
+ diff --git a/ui/settings.html b/ui/settings.html
+-index 9ea3c72..3dcfd0f 100644
++index 9ea3c72..dba5e8f 100644
+ --- a/ui/settings.html
+ +++ b/ui/settings.html
+ @@ -23 +23 @@
+ -<title>PecoFence 设置</title>
+ +<title>Ouzen Desktop Organizer</title>
+-@@ -805 +805 @@
++@@ -796,0 +797,39 @@
+++
+++  /* Ouzen host skin: the original control tree, IDs, locale and handlers
+++     remain intact. Only presentation follows the parent application. */
+++  :root.ouzen-skin { --r-card: max(12px,var(--ouzen-radius)); --r-control: var(--ouzen-radius);
+++    --glass-highlight: transparent; --shadow: 0 8px 24px #00000025; }
+++  :root.ouzen-skin body { font-family: var(--ouzen-body), "Segoe UI", var(--font-cjk), sans-serif; background: var(--sheet); font-size: calc(14px * var(--ouzen-scale)); line-height: 1.5; }
+++  :root.ouzen-skin h1, :root.ouzen-skin h2, :root.ouzen-skin h3, :root.ouzen-skin .brand-name { font-family: var(--ouzen-heading),var(--ouzen-body),"Segoe UI",sans-serif; }
+++  :root.ouzen-skin .t, :root.ouzen-skin .nav-text { font-size: calc(14px * var(--ouzen-scale)); line-height:1.45; }
+++  :root.ouzen-skin .s, :root.ouzen-skin .picker-note { font-size: calc(13px * var(--ouzen-scale)); line-height:1.5; }
+++  :root.ouzen-skin h2 { font-size:calc(24px * var(--ouzen-scale));line-height:1.35; }
+++  :root.ouzen-skin[dir=rtl] .t, :root.ouzen-skin[dir=rtl] .nav-text { font-size:calc(16px * var(--ouzen-scale)); }
+++  :root.ouzen-skin[dir=rtl] .s { font-size:calc(15px * var(--ouzen-scale)); }
+++  :root.ouzen-skin .app > nav { border-inline-end: 1px solid var(--line); background: var(--ouzen-surface); }
+++  :root.ouzen-skin nav a { border:1px solid transparent; border-radius: 999px; min-height: 38px; }
+++  :root.ouzen-skin nav a.sel { color: var(--ouzen-on-primary); background: var(--ouzen-primary); font-weight: 600; }
+++  :root.ouzen-skin nav a.sel:hover { background: color-mix(in srgb,var(--ouzen-primary) 91%,var(--ouzen-surface)); }
+++  :root.ouzen-skin nav a[aria-current=page]::after { display:none; }
+++  :root.ouzen-skin .brand-mark { color: var(--ouzen-accent); }
+++  :root.ouzen-skin .card { border-color: var(--card-stroke); margin-bottom: 6px; }
+++  :root.ouzen-skin .group > .card, :root.ouzen-skin .rows > .card { margin:0; }
+++  :root.ouzen-skin button.accent:not(:disabled), :root.ouzen-skin .toggle.on:not([aria-disabled=true]) { background: var(--ouzen-primary); border-color: var(--ouzen-primary); color: var(--ouzen-on-primary); }
+++  :root.ouzen-skin button.accent:not(:disabled):hover, :root.ouzen-skin .toggle.on:not([aria-disabled=true]):hover { background: color-mix(in srgb,var(--ouzen-primary) 90%,var(--ouzen-surface)); }
+++  :root.ouzen-skin .toggle.on::after { background: var(--ouzen-on-primary); }
+++  :root.ouzen-skin :focus-visible { outline: 2px solid var(--ouzen-accent); outline-offset: 2px; }
+++  :root.ouzen-skin input, :root.ouzen-skin select, :root.ouzen-skin button { font-size: max(13px,calc(14px * var(--ouzen-scale))); min-height:34px; }
+++  :root.ouzen-skin input:not([type=text]):not([type=number]):not([type=email]):not([type=time]) { min-height:0; }
+++  :root.ouzen-skin .iconbtn, :root.ouzen-skin .ic { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; }
+++  :root.ouzen-skin.ouzen-reduced *, :root.ouzen-skin.ouzen-reduced *::before, :root.ouzen-skin.ouzen-reduced *::after { animation:none!important;transition:none!important;scroll-behavior:auto!important; }
+++  /* These samples represent native fence appearance, not settings chrome.
+++     Keep their original light/dark material and original native accent. */
+++  :root.ouzen-skin .fence-appearance-demo, :root.ouzen-skin .shot {
+++    --card: var(--native-card); --mini-panel:var(--native-mini-panel); --mini-stroke:var(--native-mini-stroke);
+++    --wall:var(--native-wall); --accent:var(--native-accent); --text:var(--native-text);
+++  }
+++  @media (forced-colors: active) {
+++    :root.ouzen-skin nav a.sel { background:Highlight;color:HighlightText; }
+++    :root.ouzen-skin :focus-visible { outline-color:Highlight; }
+++    :root.ouzen-skin button.accent:not(:disabled), :root.ouzen-skin .toggle.on:not([aria-disabled=true]) { background:Highlight;color:HighlightText;border-color:Highlight; }
+++  }
++@@ -805 +844 @@
+ -      <span class="brand-name">PecoFence</span>
+ +      <span class="brand-name">Ouzen Desktop</span>
+-@@ -837 +837 @@
++@@ -837 +876 @@
+ -      <div class="card"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
+ +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
+-@@ -839,2 +839,2 @@
++@@ -839,2 +878,2 @@
+ -        <div class="card"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
+ -        <div class="card child" id="quitCard" hidden><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
+ +        <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
+ +        <div class="card child" id="quitCard" hidden style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
+-@@ -846 +846 @@
++@@ -846 +885 @@
+ -        <div class="card child" id="keepIconsCard"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
+ +        <div class="card child" id="keepIconsCard" style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
+-@@ -954,0 +955 @@
++@@ -954,0 +994 @@
+ +      <div class="actions"><button id="ouzenNewFence">新建栅栏</button><button id="ouzenNewSmart">新建智能栅栏…</button><button id="ouzenNewPortal">在此显示文件夹…</button></div>
+-@@ -1049,0 +1051 @@
++@@ -1049,0 +1090 @@
+ +      <div class="card"><div class="l"><span class="ic">&#xE823;</span><div><div class="t">计划整理预览</div><div class="s">按间隔检查建议，不会自动应用；在下方预览并确认。</div><div class="s keep" id="scheduledReviewStatus"></div></div></div><select data-bind="rules.reviewMinutes"><option value="0">关</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>
+-@@ -1183,3 +1185,3 @@
++@@ -1183,3 +1224,3 @@
+ -      <div class="card" id="updateCard" hidden><div class="l"><span class="ic">&#xE895;</span><div><div class="t">更新</div><div class="s keep" id="updateStatus"></div></div></div><div class="actions"><button id="updateSite" hidden>打开下载页</button><button id="updateAction"></button></div></div>
+ -      <div class="card" id="updateAutoCard" hidden><div class="l"><span class="ic">&#xE823;</span><div><div class="t">自动检查更新</div><div class="s">每天检查一次有没有新版本，有新版本时提醒一次</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autoCheckUpdates"></div></div>
+ -      <div class="card"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
+ +      <div class="card" style="display:none!important" id="updateCard" hidden><div class="l"><span class="ic">&#xE895;</span><div><div class="t">更新</div><div class="s keep" id="updateStatus"></div></div></div><div class="actions"><button id="updateSite" hidden>打开下载页</button><button id="updateAction"></button></div></div>
+ +      <div class="card" style="display:none!important" id="updateAutoCard" hidden><div class="l"><span class="ic">&#xE823;</span><div><div class="t">自动检查更新</div><div class="s">每天检查一次有没有新版本，有新版本时提醒一次</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autoCheckUpdates"></div></div>
+ +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
+-@@ -1187,3 +1189,4 @@
++@@ -1187,3 +1228,4 @@
+ -      <div class="card" id="rateCard" hidden><div class="l"><span class="ic">&#xE719;</span><div><div class="t">给 PecoFence 评分</div><div class="s">在 Microsoft Store 给它打个分，几秒钟就好。</div></div></div><button id="rateStore">去评分</button></div>
+ -      <div class="card"><div class="l"><span class="ic">&#xE734;</span><div><div class="t">喜欢 PecoFence 吗？</div><div class="s">你的支持能让更多人发现它。</div></div></div><button id="starRepo">在 GitHub 点 Star</button></div>
+ -      <div class="card"><div class="l"><span class="ic">&#xE896;</span><div class="t">更新</div></div><button id="forkReleases">打开下载页</button></div>
+@@ -1299,18 +1560,114 @@ index 9ea3c72..3dcfd0f 100644
+ +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE734;</span><div><div class="t">喜欢 PecoFence 吗？</div><div class="s">你的支持能让更多人发现它。</div></div></div><button id="starRepo">在 GitHub 点 Star</button></div>
+ +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE896;</span><div class="t">更新</div></div><button id="forkReleases">打开下载页</button></div>
+ +      <div hidden style="display:none!important">
+-@@ -1210,0 +1214 @@
++@@ -1210,0 +1253 @@
+ +      </div>
+-@@ -2944,0 +2949,2 @@
++@@ -1251,0 +1295,67 @@
+++  let ouzenSkin = null;
+++  const localFontNames = new Set(["Segoe UI","Harmattan","Noto Naskh Arabic","Aref Ruqaa","Ruqaa","Diwan Thuluth","Thuluth"]);
+++  const skinHex = /^#[0-9a-f]{6}$/i;
+++  const skinColorFields = ["background","surface","elevated","border","text","muted","accent","primary","onPrimary","onAccent"];
+++  function skinFont(name) { return name === "Harmattan" ? '"Ouzen Harmattan", "Segoe UI"' : '"' + name + '"'; }
+++  function updateNativePreviewTokens() {
+++    if (!state || !ouzenSkin) return;
+++    const r=document.documentElement, light=state.themeMode==='light';
+++    const v={
+++      '--native-card':light?'#fbfbfb':'#2b2b2b',
+++      '--native-mini-panel':light?'#f3f3f3b8':'#2020209e',
+++      '--native-mini-stroke':light?'#ffffff8c':'#ffffff1f',
+++      '--native-text':light?'#1b1b1b':'#ffffff',
+++      '--native-accent':skinHex.test(state.accent||'')?state.accent:(light?'#005fb8':'#60cdff'),
+++      '--native-wall':light?'radial-gradient(120% 110% at 12% 0%, #a9c3f3 0%, transparent 58%), radial-gradient(90% 110% at 100% 100%, #f1c3b3 0%, transparent 55%), linear-gradient(160deg, #c3d3f5, #e9eefb)':'radial-gradient(120% 110% at 12% 0%, #6f93d8 0%, transparent 58%), radial-gradient(90% 110% at 100% 100%, #c98a78 0%, transparent 55%), linear-gradient(160deg, #34467a, #1f2744)'
+++    };
+++    Object.entries(v).forEach(([k,val])=>r.style.setProperty(k,val));
+++  }
+++  function reportOuzenSkin() {
+++    if (!state || !ouzenSkin) return;
+++    const s=ouzenSkin,r=document.documentElement,c=getComputedStyle(r),body=getComputedStyle(document.body);
+++    const heading=document.querySelector('.page.on h2')||document.querySelector('h2');
+++    send({type:'ouzenSkinDrawn',skin:s,actual:{
+++      light:r.classList.contains('light'),background:c.getPropertyValue('--sheet').trim(),
+++      accent:c.getPropertyValue('--accent').trim(),primary:c.getPropertyValue('--ouzen-primary').trim(),
+++      bodyFont:body.fontFamily,headingFont:heading?getComputedStyle(heading).fontFamily:"",
+++      rtl:r.dir==='rtl'
+++    }});
+++  }
+++  function applyOuzenSkin(s) {
+++    if (!s || typeof s.light !== 'boolean' || skinColorFields.some(k=>!skinHex.test(s[k]||'')) ||
+++        !localFontNames.has(s.bodyFont) || !localFontNames.has(s.headingFont) ||
+++        !Number.isInteger(s.scale) || s.scale<85 || s.scale>135 || !Number.isInteger(s.radius) || s.radius<8 || s.radius>25) return false;
+++    ouzenSkin=s;
+++    const r=document.documentElement;
+++    r.classList.add('ouzen-skin');
+++    r.classList.toggle('light',s.light);
+++    r.classList.remove('liquid-glass');
+++    r.classList.toggle('ouzen-reduced',!!s.reduceMotion);
+++    const tokens={
+++      '--sheet':s.background,'--card':s.surface,'--text':s.text,'--text2':s.muted,'--text3':s.muted,
+++      '--card-stroke':s.border,'--line':s.border,'--control':s.elevated,
+++      '--control-hover':'color-mix(in srgb, '+s.elevated+' 85%, '+s.text+')',
+++      '--control-pressed':'color-mix(in srgb, '+s.elevated+' 90%, '+s.background+')',
+++      '--control-disabled':s.surface,'--control-stroke':s.border,'--control-stroke-bottom':s.border,
+++      '--control-strong':s.muted,'--control-alt':s.elevated,'--control-alt-hover':s.surface,
+++      '--subtle':s.elevated,'--subtle-pressed':s.surface,'--tip':s.elevated,'--tip-stroke':s.border,
+++      '--thumb':s.border,'--scroll-thumb':s.muted,'--accent':s.accent,'--accent-hover':s.accent+'E6',
+++      '--on-accent':s.onAccent,'--brand':s.accent,'--ouzen-accent':s.accent,
+++      '--ouzen-primary':s.primary,'--ouzen-on-primary':s.onPrimary,'--ouzen-surface':s.surface,
+++      '--ouzen-body':skinFont(s.bodyFont),'--ouzen-heading':skinFont(s.headingFont),
+++      '--ouzen-scale':String(s.scale/100),'--ouzen-radius':s.radius+'px'
+++    };
+++    Object.entries(tokens).forEach(([k,v])=>r.style.setProperty(k,v));
+++    updateNativePreviewTokens();
+++    if (state) requestAnimationFrame(reportOuzenSkin);
+++    return true;
+++  }
+++  async function loadOuzenFont(m) {
+++    if (!['400','600'].includes(m.weight) || typeof m.data!=='string'||m.data.length>1100000||!(/^[A-Za-z0-9+/]+={0,2}$/).test(m.data)) return;
+++    try {
+++      const face = new FontFace("Ouzen Harmattan","url(data:font/ttf;base64,"+m.data+")",{weight:m.weight});
+++      await face.load();document.fonts.add(face);
+++      send({type:'ouzenFontLoaded',weight:m.weight});
+++    } catch (_) {send({type:'ouzenFontUnavailable',weight:m.weight});}
+++  }
+++  applyOuzenSkin(window.OUZEN_SKIN);
++@@ -1421 +1531 @@
++-    document.documentElement.classList.toggle('liquid-glass', glass);
+++    document.documentElement.classList.toggle('liquid-glass', glass && !ouzenSkin);
++@@ -1512 +1622 @@
++-    const mode = document.documentElement.classList.contains('light') ? 'light' : 'dark';
+++    const mode = state.themeMode === 'light' ? 'light' : 'dark';
++@@ -2893 +3003 @@
++-      demo.style.setProperty('--mini-panel', values.opacity === 'solid' ? 'var(--card)' : '');
+++      demo.style.setProperty('--mini-panel', values.opacity === 'solid' ? (ouzenSkin ? 'var(--native-card)' : 'var(--card)') : '');
++@@ -2944,0 +3055,2 @@
+ +    for (const name of ['ouzenNewFence','ouzenNewSmart','ouzenNewPortal'])
+ +      document.getElementById(name).onclick = () => send({ type: 'action', name });
+-@@ -3585,0 +3592,4 @@
++@@ -3585,0 +3698,4 @@
+ +  function renderScheduledReview(count) {
+ +    const status = document.getElementById('scheduledReviewStatus');
+ +    status.textContent = count == null ? '' : tf("计划预览：{0} 个建议，点击预览查看。", String(count));
+ +  }
+-@@ -4607,0 +4618 @@
++@@ -4559 +4675,5 @@
++-    if (m.type === 'state') {
+++    if (m.type === 'ouzenSkin') {
+++      applyOuzenSkin(m.skin);
+++    } else if (m.type === 'ouzenFont') {
+++      void loadOuzenFont(m);
+++    } else if (m.type === 'state') {
++@@ -4587,3 +4707,3 @@
++-      const modeChanged = root.classList.contains('light') !== (m.themeMode === 'light');
++-      if (modeChanged || (m.accent && root.style.getPropertyValue('--accent') !== m.accent)) root.classList.remove('ready');
++-      document.documentElement.classList.toggle('light', m.themeMode === 'light');
+++      const modeChanged = !ouzenSkin && root.classList.contains('light') !== (m.themeMode === 'light');
+++      if (modeChanged || (!ouzenSkin && m.accent && root.style.getPropertyValue('--accent') !== m.accent)) root.classList.remove('ready');
+++      document.documentElement.classList.toggle('light', ouzenSkin ? ouzenSkin.light : m.themeMode === 'light');
++@@ -4593 +4713 @@
++-      if (m.accent) {
+++      if (m.accent && !ouzenSkin) {
++@@ -4596,0 +4717 @@
+++      if (ouzenSkin) {updateNativePreviewTokens();requestAnimationFrame(reportOuzenSkin);}
++@@ -4607,0 +4729 @@
+ +      renderScheduledReview(m.scheduledReviewCount);
+-@@ -4617,0 +4629,2 @@
++@@ -4617,0 +4740,2 @@
+ +    } else if (m.type === 'scheduledReview') {
+ +      state.scheduledReviewCount = m.count; renderScheduledReview(m.count);
