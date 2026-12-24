@@ -64,6 +64,19 @@ try
     }
     var restored = Backup.Parse("""{"schema":1,"widgets":[{"type":"clipboard","enabled":true}],"startup":true,"autoUpdates":true}"""u8.ToArray());
     Verify(restored["startup"]!.ToString() == "false" && restored["widgets"]![0]!["enabled"]!.ToString() == "false" && !restored.ContainsKey("feed"), "privacy defaults on restore");
+    var smartDockBackup=Backup.Parse("""
+        {"schema":1,"smartPerformance":true,"docks":[{"adaptiveDock":true,"adaptiveRules":[{"app":"C:\\Demo\\Editor.exe","side":"top","icon":32,"opacity":45,"enabled":true}]}]}
+        """u8.ToArray());
+    Verify(smartDockBackup["docks"]![0]!["adaptiveRules"]![0]!["side"]!.GetValue<string>()=="top"
+        &&smartDockBackup["smartPerformance"]!.GetValue<bool>(),"adaptive dock and smart performance backup round-trip");
+    Verify(WorkspaceSnapshots.Capture(smartDockBackup)["smartPerformance"]!.GetValue<bool>(),
+        "workspace snapshot carries smart performance preference");
+    Reject(()=>Backup.Parse("""
+        {"schema":1,"docks":[{"adaptiveRules":[{"app":"https://example.com/app.exe","opacity":45}]}]}
+        """u8.ToArray()),"adaptive dock refuses remote executable rule");
+    Reject(()=>Backup.Parse("""
+        {"schema":1,"docks":[{"adaptiveRules":[{"app":"C:\\app.exe","opacity":200}]}]}
+        """u8.ToArray()),"adaptive dock refuses invalid backup value");
     using (var db = new Library(temp))
     {
         var wallpaper = new Wall("C:\\a.jpg", "صورة ' ; SELECT", "image", "1920 × 1080", "", false, 0, "");
@@ -111,6 +124,25 @@ try
       "widgets":[{"text":"private note"}],"clipboard":"private","quickFocus":true,"timeAppearance":{"enabled":true},"startup":true}
     """)!.AsObject();
     var rawBefore=rawAppearance.ToJsonString();
+    // The Themes → Personalization route stages only its interface colors.
+    var previewTheme=JsonNode.Parse("""
+      {"name":"Fixture","appearance":"light","accent":"#AABBCC","bg":"#E0E0E0","fg":"#121212",
+       "style":"glass","limit":15,"file":"must-not-open.jpg","widgets":[{"name":"not imported"}],"startup":false}
+    """)!.AsObject();
+    var sourceBefore=previewTheme.ToJsonString();
+    var staged=PersonalizationPreviewLogic.StageTheme(rawAppearance,previewTheme)!;
+    Verify(staged["appearance"]!.GetValue<string>()=="light" && staged["workspacePalette"]!.GetValue<string>()=="theme" &&
+        staged["workspaceThemeBackground"]!.GetValue<string>()=="#E0E0E0" && staged["workspaceThemeForeground"]!.GetValue<string>()=="#121212" &&
+        staged["accent"]!.GetValue<string>()=="#AABBCC","selected theme stages its five interface-only fields");
+    Verify(Equals(staged["arabicTypeface"]?.ToString(),rawAppearance["arabicTypeface"]?.ToString()) &&
+        staged.All(x=>AppearancePresetLogic.Keys.Contains(x.Key)) && !staged.ContainsKey("widgets")&&!staged.ContainsKey("file")&&!staged.ContainsKey("limit")&&!staged.ContainsKey("startup"),
+        "preview retains typography and excludes widgets, media, performance and startup");
+    staged["accent"]="#111111";
+    Verify(rawBefore==rawAppearance.ToJsonString() && sourceBefore==previewTheme.ToJsonString(),"preview copy cannot write settings or theme source");
+    previewTheme["accent"]="red";
+    Verify(PersonalizationPreviewLogic.StageTheme(rawAppearance,previewTheme)==null,"preview rejects invalid palette color");
+    previewTheme["accent"]="#AABBCC";previewTheme["appearance"]=new JsonArray();
+    Verify(PersonalizationPreviewLogic.StageTheme(rawAppearance,previewTheme)==null,"preview rejects malformed mode type");
     var named=AppearancePresetLogic.Capture(rawAppearance)!;
     var namedValues=AppearancePresetLogic.Read(named)!;
     Verify(namedValues.Count==13 && !namedValues.ContainsKey("widgets")&&!namedValues.ContainsKey("clipboard")&&

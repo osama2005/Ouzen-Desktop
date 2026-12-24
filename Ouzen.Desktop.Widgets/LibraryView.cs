@@ -44,6 +44,7 @@ internal sealed partial class MainWindow
     FrameworkElement WidgetArt(string type,string icon,Obj? value=null)
     {
         bool dark=value?.B("night",true)??cardDark??!light;
+        if(type=="composition"&&value!=null)return StudioArt(value);
         if(LiveDesign(type))return LiveArt(type,dark);
         bool dots=value==null?dotFace:value.S("face")=="dots";
         string ink=value.S("fg",dark?"#FFFFFF":"#131623"), subdued=dark?"#A7ABB6":"#616677";
@@ -144,6 +145,9 @@ internal sealed partial class MainWindow
         int.TryParse(tab,out int which);
         var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();},prominent:true);
         var actions=Row(4);
+        var studio=Btn(L("Widget Studio","استوديو الويدجت"),()=>OpenWidgetStudio(),true,"\uE70F");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studio,"Ouzen.Widgets.Studio");
+        actions.Children.Add(studio);
         if(undo.Count>0)actions.Children.Add(IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo))));
         if(redo.Count>0)actions.Children.Add(IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo))));
         if(widgets.Count>0)

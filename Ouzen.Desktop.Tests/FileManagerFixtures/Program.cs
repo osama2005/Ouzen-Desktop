@@ -107,6 +107,58 @@ try{
         await Refused(()=>LocalFileManager.ListAsync(linked,"",default),"linked directory navigation refused");
         await Refused(()=>LocalFileManager.CopyAsync(link,made,default),"linked directory copy refused");
     }
+    var batch=Directory.CreateDirectory(Path.Combine(temp,"batch-rename")).FullName;
+    string b1=Path.Combine(batch,"old-a.txt"),b2=Path.Combine(batch,"old-ب.jpg");
+    await File.WriteAllTextAsync(b1,"first batch data");await File.WriteAllTextAsync(b2,"ثاني ملف");
+    var picked=(await LocalFileManager.ListAsync(batch,"old-",default)).Entries;
+    var rule=new LocalFileManager.BatchRule("old-","","new-","-test",true,7);
+    var planned=await LocalFileManager.PreviewBatchRenameAsync(batch,picked.Reverse().ToArray(),rule,default);
+    Check(planned.Items.Count==2&&Path.GetFileName(planned.Items[0].To)=="new-a-test-007.txt"&&
+        Path.GetFileName(planned.Items[1].To)=="new-ب-test-008.jpg","batch preview uses deterministic numbering and preserves extensions");
+    Check(File.Exists(b1)&&File.Exists(b2)&&planned.Items.All(i=>!File.Exists(i.To)),"batch preview changes no files");
+    await Cancelled(()=>LocalFileManager.PreviewBatchRenameAsync(batch,picked,rule,cancelled.Token),"pre-cancelled batch preview is read-only");
+    await Refused(()=>LocalFileManager.PreviewBatchRenameAsync(batch,picked,new(Prefix:"../"),default),"batch rule rejects traversal");
+    await Refused(()=>LocalFileManager.PreviewBatchRenameAsync(batch,picked,new(Find:"old-a",Replace:"CON"),default),"batch reserved names are rejected");
+    string untouched=Path.Combine(batch,"other.txt");await File.WriteAllTextAsync(untouched,"untouched");
+    await File.WriteAllTextAsync(planned.Items[1].To,"collision");
+    await Refused(()=>LocalFileManager.ApplyBatchRenameAsync(planned,default),"batch apply rejects destination created since preview");
+    Check(File.Exists(b1)&&File.Exists(b2)&&File.ReadAllText(planned.Items[1].To)=="collision"&&
+        File.ReadAllText(untouched)=="untouched","failed preflight preserves all original and collision contents");
+    File.Delete(planned.Items[1].To);
+    if(OperatingSystem.IsWindows()){
+        // Allow readers to stamp the second file but prevent Windows from
+        // renaming it. The first committed rename must be safely rolled back.
+        using(var hold=new FileStream(b2,FileMode.Open,FileAccess.Read,FileShare.Read))
+            await Refused(()=>LocalFileManager.ApplyBatchRenameAsync(planned,default),"mid-batch native lock triggers rollback");
+        Check(File.ReadAllText(b1)=="first batch data"&&File.ReadAllText(b2)=="ثاني ملف"&&
+            planned.Items.All(i=>!File.Exists(i.To)),"rollback restored all original paths and byte contents");
+    }
+    await LocalFileManager.ApplyBatchRenameAsync(planned,default);
+    Check(!File.Exists(b1)&&!File.Exists(b2)&&File.ReadAllText(planned.Items[0].To)=="first batch data"&&
+        File.ReadAllText(planned.Items[1].To)=="ثاني ملف"&&File.ReadAllText(untouched)=="untouched","batch rename preserved bytes and excluded unselected file");
+    await File.WriteAllTextAsync(b1,"new original occupant");
+    await Refused(()=>LocalFileManager.UndoBatchRenameAsync(planned,default),"group undo refuses occupied original path");
+    Check(File.ReadAllText(b1)=="new original occupant"&&planned.Items.All(i=>File.Exists(i.To)),"group undo preflight never overwrites or partially returns files");
+    File.Delete(b1);
+    await LocalFileManager.UndoBatchRenameAsync(planned,default);
+    Check(File.ReadAllText(b1)=="first batch data"&&File.ReadAllText(b2)=="ثاني ملف"&&planned.Items.All(i=>!File.Exists(i.To)),"group undo restored both exact original names");
+    var replan=await LocalFileManager.PreviewBatchRenameAsync(batch,(await LocalFileManager.ListAsync(batch,"old-",default)).Entries,rule,default);
+    await LocalFileManager.ApplyBatchRenameAsync(replan,default);
+    await File.WriteAllTextAsync(replan.Items[1].To,"changed after apply");
+    await Refused(()=>LocalFileManager.UndoBatchRenameAsync(replan,default),"group undo refuses modified destination");
+    Check(!File.Exists(b1)&&!File.Exists(b2)&&File.ReadAllText(replan.Items[0].To)=="first batch data"&&
+        File.ReadAllText(replan.Items[1].To)=="changed after apply","modified file stays at new name and no partial undo");
+    string d1=Path.Combine(batch,"old-x.txt"),d2=Path.Combine(batch,"x-old.txt");
+    await File.WriteAllTextAsync(d1,"d1");await File.WriteAllTextAsync(d2,"d2");
+    var duplicate=(await LocalFileManager.ListAsync(batch,".txt",default)).Entries.Where(e=>e.Path==d1||e.Path==d2).ToArray();
+    await Refused(()=>LocalFileManager.PreviewBatchRenameAsync(batch,duplicate,new(Find:"old",Replace:"",Prefix:"../"),default),"invalid duplicate rule cannot escape folder");
+    // A genuine duplicate result: both paths contain different stems, but
+    // removing one ASCII marker produces identical destination names.
+    string d3=Path.Combine(batch,"xx.txt"),d4=Path.Combine(batch,"x.txt");
+    await File.WriteAllTextAsync(d3,"d3");await File.WriteAllTextAsync(d4,"d4");
+    var sameResult=(await LocalFileManager.ListAsync(batch,".txt",default)).Entries.Where(e=>e.Path==d3||e.Path==d4).ToArray();
+    await Refused(()=>LocalFileManager.PreviewBatchRenameAsync(batch,sameResult,new(Find:"x",Replace:"",Prefix:"common"),default),"duplicate batch destinations rejected");
+    Check(File.Exists(d3)&&File.Exists(d4),"duplicate preview keeps all original files");
     var bulk=Directory.CreateDirectory(Path.Combine(temp,"bulk")).FullName;
     for(int i=0;i<LocalFileManager.ResultLimit+2;i++)File.WriteAllText(Path.Combine(bulk,$"name{i:D5}.txt"),"");
     var bounded=await LocalFileManager.ListAsync(bulk,"",default);

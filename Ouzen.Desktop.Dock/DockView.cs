@@ -224,6 +224,7 @@ internal sealed partial class MainWindow
             var floating=Stack(8);
             FloatingOption(floating); b.Children.Add(floating);
             Bool(floating,L("Auto-hide","إخفاء تلقائي"),draft,"autohide");
+            if(tab=="behavior")AdaptiveDockOptions(floating,draft);
             Bool(b,L("Magnify on hover","تكبير عند المرور"),draft,"zoom",true);
             Bool(b,L("Running indicators","مؤشرات التطبيقات المفتوحة"),draft,"indicator",true);
             Bool(b,L("Show application names","إظهار أسماء التطبيقات"),draft,"labels");

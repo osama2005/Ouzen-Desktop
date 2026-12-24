@@ -71,6 +71,9 @@ internal sealed partial class MainWindow
         if (tab == "appearance")
         {
             AppearanceActions(p);
+            PersonalizationCenterPreview(p);
+            var themeAnchor=Txt(L("Theme and accent","الثيم ولون التمييز"),19,true);
+            p.Children.Add(themeAnchor);
             string[] modes=["dark","light","system"];
             string[] labels=Ar?["داكن","فاتح","حسب النظام"]:["Dark","Light","System"];
             string[] symbols=["\uE708","\uE706","\uE7F4"];
@@ -88,31 +91,32 @@ internal sealed partial class MainWindow
                 choices.Add(b);pick.Children.Add(b);
             }
             p.Children.Add(Strip(pick));
-            Line(p);
-            WorkspaceStyleOptions(p,draft);
-            Line(p);
+            WorkspacePaletteOptions(p,draft);
             var colors=Row(13);
             var swatches=new List<Button>();
             foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19","#E9FF53"})
             {
                 var swatch=Act("",()=>{});
-                swatch.Width=46;swatch.Height=44;swatch.Padding=new(0);swatch.Background=Brush(hex);
-                if(draft.S("accent","#287EFF")==hex)swatch.Content=Symbol("\uE73E",16,OnFill(hex));
+                string fill=hex=="#287EFF"?(PaletteId=="graphite"?"#E9FF53":Palette.Accent):hex;
+                swatch.Width=46;swatch.Height=44;swatch.Padding=new(0);swatch.Background=Brush(fill);
+                if(draft.S("accent","#287EFF")==hex)swatch.Content=Symbol("\uE73E",16,OnFill(fill));
                 swatch.Click+=(_,_)=>{
                     draft["accent"]=hex;
                     appearanceHexInput=hex;
                     foreach(var button in swatches)button.Content="";
-                    swatch.Content=Symbol("\uE73E",16,OnFill(hex));
+                    swatch.Content=Symbol("\uE73E",16,OnFill(fill));
                     if(p.Tag is TextBox manual)manual.Text=hex;
                     QueueAppearancePreview();
                 };
-                Tip(swatch,hex);
+                Tip(swatch,hex=="#287EFF"?L("Use palette accent","استخدام لون تمييز الثيم"):hex);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(swatch,"Ouzen.Appearance.Accent."+hex);
                 swatches.Add(swatch);colors.Children.Add(swatch);
             }
             p.Children.Add(Txt(L("Accent color","لون التمييز"),15,true));
             p.Children.Add(Strip(colors));
-            var custom=new TextBox {Text=appearanceHexInput??draft.S("accent","#287EFF"),MaxLength=7,Width=134,FlowDirection=FlowDirection.LeftToRight};
+            p.Children.Add(Hint(L("The first swatch follows the selected palette. Choose another color to override it.","تتبع العينة الأولى لون الثيم المختار. اختر لونًا آخر لتخصيصه.")));
+            var custom=new TextBox {Text=appearanceHexInput??draft.S("accent","#287EFF"),MaxLength=7,Width=134,FlowDirection=FlowDirection.LeftToRight,
+                FontFamily=InterfaceFont,FontSize=17*zoom};
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(custom,L("Custom color","لون مخصّص"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(custom,"Ouzen.Appearance.Hex");
             var hexStatus=Hint(ValidColor(custom.Text)?"":L("Enter a complete hex color (#RRGGBB).","أدخل لونًا سداسيًا كاملاً (#RRGGBB)."));
@@ -123,6 +127,7 @@ internal sealed partial class MainWindow
                 {
                     draft["accent"]=custom.Text;
                     hexStatus.Text="";
+                    QueueAppearancePreview();
                 }
                 else hexStatus.Text=L("Enter a complete hex color (#RRGGBB).","أدخل لونًا سداسيًا كاملاً (#RRGGBB).");
             };
@@ -137,6 +142,9 @@ internal sealed partial class MainWindow
             p.Children.Add(Pair(Txt(L("Custom color","لون مخصّص")),custom));
             p.Children.Add(hexStatus);
             Line(p);
+            var typographyAnchor=Txt(L("Typography","الخطوط وحجم النص"),19,true);
+            p.Children.Add(typographyAnchor);
+            WorkspaceTypographyOptions(p,draft);
             var scaleSlider=RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(scaleSlider,"Ouzen.Appearance.Scale");
             // Do not destroy the moving thumb/captured pointer while a user
@@ -145,6 +153,10 @@ internal sealed partial class MainWindow
             scaleSlider.PointerCaptureLost+=(_,_)=>QueueAppearancePreview();
             scaleSlider.AddHandler(UIElement.KeyUpEvent,new Microsoft.UI.Xaml.Input.KeyEventHandler((_,_)=>QueueAppearancePreview()),true);
             scaleSlider.LostFocus+=(_,_)=>QueueAppearancePreview();
+            Line(p);
+            var layoutAnchor=Txt(L("Layout and interaction","التخطيط والتفاعل"),19,true);
+            p.Children.Add(layoutAnchor);
+            WorkspaceDetailOptions(p,draft);
             var compactToggle=Toggle(p,L("Compact sidebar","قائمة جانبية مطوية"),draft.B("compact"),
                 compact=>{if(rendering)return;SetSidebarPreference(draft,compact);QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(compactToggle,"Ouzen.Appearance.Compact");
@@ -154,6 +166,27 @@ internal sealed partial class MainWindow
             var dockMotion=Toggle(p,L("Reduce dock motion (applies after saving)","تقليل حركة الشريط (بعد الاعتماد)"),draft.B("reduce"),
                 value=>{if(rendering)return;draft["reduce"]=value;QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dockMotion,"Ouzen.Appearance.ReduceDockMotion");
+            Line(p);
+            var savedAnchor=new Border{Height=1,IsHitTestVisible=false};
+            p.Children.Add(savedAnchor);
+            AppearancePresetsPanel(p);
+            // Stable top-level jumps keep the expanded center easy to use even
+            // on a small window or at 135% text scale. They scroll the actual
+            // page and do not change, apply, or discard the current draft.
+            Button Jump(string id,string label,Action move)
+            {
+                var button=Act(label,move);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button,"Ouzen.Appearance.Jump."+id);
+                return button;
+            }
+            void Reveal(FrameworkElement target)=>target.StartBringIntoView(
+                new BringIntoViewOptions{AnimationDesired=IsMotionAllowed,VerticalAlignmentRatio=0});
+            heading.Children.Add(Strip(
+                Jump("Preview",L("Preview","المعاينة"),()=>scroll.ChangeView(null,0,null,!IsMotionAllowed)),
+                Jump("Theme",L("Theme","الثيم"),()=>Reveal(themeAnchor)),
+                Jump("Typography",L("Typography","الخطوط"),()=>Reveal(typographyAnchor)),
+                Jump("Layout",L("Layout","التخطيط"),()=>Reveal(layoutAnchor)),
+                Jump("Saved",L("Saved","المحفوظات"),()=>Reveal(savedAnchor))));
         }
         if (tab == "performance")
         {
@@ -168,6 +201,38 @@ internal sealed partial class MainWindow
             Bool(p, L("Pause video in full screen", "إيقاف الفيديو عند ملء الشاشة"), draft, "pauseFull", true);
             Bool(p, L("Pause on battery", "إيقاف على البطارية"), draft, "pauseBattery", true);
             Bool(p, L("Pause when locked", "إيقاف عند القفل"), draft, "pauseLock", true);
+            Line(p);
+            var smartToggle=Toggle(p,L("Smart widget performance","أداء ذكي للويدجت"),draft.B("smartPerformance"),
+                enabled=>draft["smartPerformance"]=enabled);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(smartToggle,"Ouzen.Performance.Smart.Enable");
+            p.Children.Add(Hint(L(
+                "Optional: skip periodic work for hidden or wholly off-screen widgets. Direct3D full-screen game detection limits periodic widget drawing and background metric sampling to at most once every five seconds. Visible widgets stay interactive; regular app overlays are not treated as hidden.",
+                "اختياري: يتوقف التحديث الدوري للويدجت المخفية أو خارج جميع الشاشات بالكامل. عند رصد لعبة Direct3D بملء الشاشة يتباطأ الرسم الدوري وقراءة مقاييس الخلفية إلى مرة كل خمس ثوانٍ كحد أقصى. تبقى الويدجت الظاهرة تفاعلية؛ لا يعتبر المحرك تداخل نوافذ التطبيقات العادية إخفاءً.")));
+            var smartReceipt=Stack(4);
+            var smartRead=Btn(L("Read current engine counters","قراءة عدادات المحرك الحالية"),async()=>{
+                var current=await Pipe.Ask(new Obj{{"cmd","smartPerformanceStatus"}});
+                smartReceipt.Children.Clear();
+                void Counter(string id,string label,string value){
+                    var row=Hint(label+" : "+value);
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row,"Ouzen.Performance.Smart."+id);
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row,label+" : "+value);
+                    smartReceipt.Children.Add(row);
+                }
+                Counter("State",L("Enabled","مفعّل"),current.B("enabled")?L("Yes","نعم"):L("No","لا"));
+                Counter("Widgets",L("Visible / omitted widgets","الويدجت الظاهرة / المستبعدة"),
+                    $"{current.I("visible")} / {current.I("skipped")}");
+                Counter("Skipped",L("Skipped periodic widget ticks","نبضات تحديث الويدجت المتجاوزة"),
+                    current.S("skippedWidgetTicks","0"));
+                Counter("GameWidget",L("Game throttled widget ticks","نبضات الويدجت المؤجلة أثناء اللعب"),
+                    current.S("gameDeferredWidgetTicks","0"));
+                Counter("GameMetrics",L("Game throttled metric requests","طلبات القياس المؤجلة أثناء اللعب"),
+                    current.S("gameDeferredMetricSamples","0"));
+                Counter("GameDetected",L("Windows reports a Direct3D game","ويندوز يرصد لعبة Direct3D"),
+                    current.B("gameDetected")?L("Yes","نعم"):L("No","لا"));
+                smartReceipt.Children.Add(Hint(L("Engine-session counts; not estimated CPU/RAM savings.","عدادات فعلية منذ بدء المحرك؛ ليست تقديرًا لتوفير المعالج أو الذاكرة.")));
+            });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(smartRead,"Ouzen.Performance.Smart.Counters");
+            p.Children.Add(smartRead);p.Children.Add(smartReceipt);
         }
         if (tab == "displays")
         {
@@ -230,7 +295,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.8.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
+            p.Children.Add(Hint("1.9.0  ·  " + L("20 live widgets for audio, performance, clocks and focus, with the earlier designs retained.", "20 ويدجت حيّة للصوت والأداء والساعات والتركيز، مع الحفاظ على التصاميم السابقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -280,6 +345,9 @@ internal sealed partial class MainWindow
     }
     void Personalize()
     {
+        var center=Act(L("Live personalization center","مركز التخصيص المباشر"),()=>OpenAppearanceCenter(),true,"\uE790");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(center,"Ouzen.Personal.OpenAppearance");
+        heading.Children.Add(center);
         string[] ids=["desktop","cursor","windows"];
         string[] names=Ar?["الأيقونات","المؤشر","مظهر ويندوز"]:["Icons","Cursor","Windows"];
         if(!ids.Contains(tab))tab=ids[0];
@@ -329,7 +397,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.8.0");
+        var p = Section("Ouzen Desktop   1.9.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

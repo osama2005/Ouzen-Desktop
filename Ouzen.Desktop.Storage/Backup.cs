@@ -12,6 +12,26 @@ internal static class Backup
     }
     static bool ValidPath(string p) => p.Length is > 3 and < 32000 && char.IsAsciiLetter(p[0]) && p[1] == ':' && p[2] == '\\' && p.IndexOf(':', 2) < 0 && !p.Any(char.IsControl);
     static void Media(string s) => Require(ValidPath(s) && Wall.Kind(s) != "");
+    static void AdaptiveRules(JsonNode? node)
+    {
+        var rules=node as JsonArray ?? throw new InvalidDataException("Invalid adaptive-dock rules");
+        Require(rules.Count<=12);
+        var apps=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var entry in rules)
+        {
+            var rule=entry as JsonObject ?? throw new InvalidDataException("Invalid adaptive-dock rule");
+            var app=S(rule,"app");
+            Require(ValidPath(app)&&Path.GetExtension(app).Equals(".exe",StringComparison.OrdinalIgnoreCase)&&apps.Add(app));
+            foreach(var (key,value) in rule)
+            {
+                Require(value is JsonValue && (key is "app" or "enabled" or "side" or "icon" or "opacity"));
+                if(key=="enabled")Require(value is JsonValue enabled&&enabled.TryGetValue<bool>(out _));
+                if(key=="side")Require(S(rule,key) is "bottom" or "top" or "left" or "right");
+                if(key=="icon")Require(value is JsonValue icon&&icon.TryGetValue<int>(out int dimension)&&dimension is >=16 and <=128);
+                if(key=="opacity")Require(value is JsonValue opacity&&opacity.TryGetValue<int>(out int alpha)&&alpha is >=12 and <=100);
+            }
+        }
+    }
     public static JsonObject Parse(byte[] bytes)
     {
         Require(bytes.Length <= 4 * 1024 * 1024);
@@ -52,7 +72,8 @@ internal static class Backup
                     if (S(panel, "type") == "clipboard")
                         panel["enabled"] = false;
                     foreach (var (name, value) in panel)
-                        if (name != "items")
+                        if(key=="docks"&&name=="adaptiveRules")AdaptiveRules(value);
+                        else if (name != "items")
                             Require(value is JsonValue);
                 }
             }

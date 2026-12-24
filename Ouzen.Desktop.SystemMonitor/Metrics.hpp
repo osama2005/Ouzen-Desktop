@@ -22,6 +22,15 @@ inline bool want(const string &type) {
             return true;
     return false;
 }
+// A cache filled from actual desktop windows on the engine thread. It
+// affects periodic telemetry only; editing, workspace policy and explicit
+// dashboard requests retain their original behavior.
+inline bool metricDemandReady=false;
+inline std::set<string> metricDemand;
+inline bool metricWant(const string& type){
+    if(policy.hideWidgets||policy.base=="minimal")return false;
+    return flag(state,"smartPerformance")&&metricDemandReady?metricDemand.count(type)!=0:want(type);
+}
 inline void environment() {
     SYSTEM_POWER_STATUS ps{};
     const bool powerAvailable = GetSystemPowerStatus(&ps) != 0;
@@ -131,7 +140,7 @@ struct Metrics {
         auto now = ticks();
         if (last && now - last < 500 && (!detail || sampledDetails))
             return;
-        if ((detail || want("storage")) &&
+        if ((detail || metricWant("storage")) &&
             (!lastInfo || now - lastInfo > 30000 || (detail && !stats.contains("threads")))) {
             if (detail && !stats.contains("threads"))
                 hardware();
@@ -171,7 +180,7 @@ struct Metrics {
         if (GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof(pm)))
             stats["engineMB"] = pm.WorkingSetSize / 1048576;
         stats["uptime"] = now / 1000;
-        if (detail || want("network") || want("stream")) {
+        if (detail || metricWant("network") || metricWant("stream")) {
             MIB_IF_TABLE2 *table = nullptr;
             bool networkAvailable=false;
             if (!GetIfTable2(&table) && table) {
@@ -214,7 +223,7 @@ struct Metrics {
                 networkInterfaces.clear();networkTime=0;in=out=0;
             }
         }
-        if (detail || want("rings") || want("instrument") || want("gpu") || want("disk")) {
+        if (detail || metricWant("rings") || metricWant("instrument") || metricWant("gpu") || metricWant("disk")) {
             if (!query && PdhOpenQueryW(nullptr, 0, &query) == ERROR_SUCCESS) {
                 PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &gpu);
                 PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", 0, &read);
@@ -258,8 +267,8 @@ struct Metrics {
         } else
             close();
         if(now-last>15000)traces.clear();
-        if(detail||want("trace")||want("terminaltrace")){remember("cpu");remember("ram");}
-        if(detail||want("stream")){remember("up");remember("down");}
+        if(detail||metricWant("trace")||metricWant("terminaltrace")){remember("cpu");remember("ram");}
+        if(detail||metricWant("stream")){remember("up");remember("down");}
         last = now;
         sampledDetails = detail;
     }

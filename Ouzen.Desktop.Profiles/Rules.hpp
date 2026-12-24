@@ -7,6 +7,7 @@
 #include <vector>
 #include "ReferenceFaces.hpp"
 #include "ArabicFaces.hpp"
+#include "../Ouzen.Desktop.Widgets/StudioLayout.hpp"
 
 namespace ouzen {
 using J = nlohmann::json;
@@ -176,6 +177,7 @@ inline bool periodicPanel(const J &item) {
     const auto type = str(item, "type");
     if (type == "dock")
         return flag(item, "replaceBar") || flag(item, "indicator", true) || flag(item, "running");
+    if(type=="composition")return studio_layout::dynamic(item);
     static const std::set<string> fixed = {"zenplayer","water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
                                            "launcher", "actions", "media", "fps",  "temperature"};
     return !fixed.count(type);

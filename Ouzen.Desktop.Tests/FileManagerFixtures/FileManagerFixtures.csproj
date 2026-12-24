@@ -7,6 +7,7 @@
  </PropertyGroup>
  <ItemGroup>
   <Compile Include="../../Ouzen.Desktop.Files/FileManagerService.cs" Link="FileManagerService.cs"/>
+  <Compile Include="../../Ouzen.Desktop.Files/FileBatchRenameService.cs" Link="FileBatchRenameService.cs"/>
   <Compile Include="../../Ouzen.Desktop.Files/RecycleFile.cs" Link="RecycleFile.cs"/>
  </ItemGroup>
 </Project>

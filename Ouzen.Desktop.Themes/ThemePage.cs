@@ -91,6 +91,12 @@ internal sealed partial class MainWindow
         }
         var preview = new Border { Background = Brush(t.S("bg")), Padding = new Thickness(10), Child = Txt("Ouzen   "+DateTime.Now.ToString("HH:mm"), 16, true, t.S("fg")), CornerRadius = new(10), BorderThickness = new(2), BorderBrush = Brush(t.S("accent")) };
         p.Children.Add(preview);
+        var stage=Act(L("Preview interface in personalization center","معاينة الواجهة في مركز التخصيص"),
+            ()=>OpenAppearanceCenter(t),true,"\uE790");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(stage,"Ouzen.Theme.OpenAppearance");
+        stage.HorizontalAlignment=HorizontalAlignment.Stretch;
+        p.Children.Add(stage);
+        p.Children.Add(Hint(L("Preview only the interface. Native widgets keep their customized appearance.","عاين الواجهة فقط؛ تبقى الويدجت بمظهرها المخصّص.")));
         var ui = Toggle(p, L("Interface", "الواجهة"), true);
         var widgets = Toggle(p, L("Also recolor existing widgets", "تلوين الويدجت الحالية أيضًا"), false);
         var dock = Toggle(p, L("Dock", "الشريط"), true);

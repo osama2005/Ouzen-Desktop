@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.8.0";
+            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.9.0";
             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));

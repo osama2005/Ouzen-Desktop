@@ -27,14 +27,14 @@ internal sealed partial class MainWindow
             var compositor=frame.Compositor;
             var ease=compositor.CreateCubicBezierEasingFunction(new(.18f,.78f),new(.26f,1f));
             var enter=compositor.CreateVector3KeyFrameAnimation();
-            enter.Duration=TimeSpan.FromMilliseconds(235);
-            enter.InsertKeyFrame(0,new(collapsed ? .88f : .74f,1,1));
+            enter.Duration=TimeSpan.FromMilliseconds(190);
+            enter.InsertKeyFrame(0,new(collapsed ? .97f : .94f,1,1));
             enter.InsertKeyFrame(1,System.Numerics.Vector3.One,ease);
             frame.CenterPoint=new(Ar ? (float)Math.Max(0,RailWidth-rail.Margin.Left-rail.Margin.Right) : 0,0,0);
             frame.StartAnimation("Scale",enter);
             var fade=compositor.CreateScalarKeyFrameAnimation();
-            fade.Duration=TimeSpan.FromMilliseconds(175);
-            fade.InsertKeyFrame(0,.82f);
+            fade.Duration=TimeSpan.FromMilliseconds(145);
+            fade.InsertKeyFrame(0,.93f);
             fade.InsertKeyFrame(1,1f,ease);
             frame.StartAnimation("Opacity",fade);
         }
@@ -87,13 +87,13 @@ internal sealed partial class MainWindow
             var ease=visual.Compositor.CreateCubicBezierEasingFunction(new(.17f,.84f),new(.27f,1f));
             visual.CenterPoint=new(Ar?(float)content.ActualWidth:0,0,0);
             var slide=visual.Compositor.CreateVector3KeyFrameAnimation();
-            slide.InsertKeyFrame(0,new System.Numerics.Vector3(Ar?10f:-10f,6f,0));
+            slide.InsertKeyFrame(0,new System.Numerics.Vector3(Ar?7f:-7f,4f,0));
             slide.InsertKeyFrame(1,System.Numerics.Vector3.Zero,ease);
-            slide.Duration=TimeSpan.FromMilliseconds(210);
+            slide.Duration=TimeSpan.FromMilliseconds(180);
             visual.Properties.StartAnimation("Translation",slide);
-            fade.InsertKeyFrame(0,.87f);
+            fade.InsertKeyFrame(0,.93f);
             fade.InsertKeyFrame(1,1f,ease);
-            fade.Duration=TimeSpan.FromMilliseconds(165);
+            fade.Duration=TimeSpan.FromMilliseconds(145);
             visual.StartAnimation("Opacity",fade);
         }
         catch (Exception e) { Program.Log("Transition unavailable " + e.Message); }
@@ -129,8 +129,8 @@ internal sealed partial class MainWindow
             if(sameMode&&previousRail!=null&&previousRail!=railColor)
                 AnimateRailColors(previousRail,railColor,previousGradient);
             var fade=v.Compositor.CreateScalarKeyFrameAnimation();
-            fade.Duration=TimeSpan.FromMilliseconds(205);
-            fade.InsertKeyFrame(0,.81f);
+            fade.Duration=TimeSpan.FromMilliseconds(175);
+            fade.InsertKeyFrame(0,.94f);
             fade.InsertKeyFrame(1,1f,v.Compositor.CreateCubicBezierEasingFunction(new(.18f,.78f),new(.24f,1f)));
             v.StartAnimation("Opacity",fade);
         }catch(Exception e){Program.Log("Theme motion unavailable "+e.Message);}
@@ -156,7 +156,7 @@ internal sealed partial class MainWindow
             {
                 // Base paint is already final. FillBehavior.Stop leaves it
                 // at the final value after the animation ends or is cancelled.
-                var animation=new ColorAnimation {From=Colour(from),To=Colour(to),Duration=new Duration(TimeSpan.FromMilliseconds(200)),
+                var animation=new ColorAnimation {From=Colour(from),To=Colour(to),Duration=new Duration(TimeSpan.FromMilliseconds(175)),
                     FillBehavior=FillBehavior.Stop,EnableDependentAnimation=true};
                 Storyboard.SetTarget(animation,target);
                 Storyboard.SetTargetProperty(animation,"Color");
@@ -184,7 +184,7 @@ internal sealed partial class MainWindow
                 v.CenterPoint=new((float)b.ActualWidth/2,(float)b.ActualHeight/2,0);
                 if(!IsMotionAllowed){v.Scale=System.Numerics.Vector3.One;return;}
                 var a=v.Compositor.CreateVector3KeyFrameAnimation();
-                a.Duration=TimeSpan.FromMilliseconds(value<1?150:180);
+                a.Duration=TimeSpan.FromMilliseconds(value<1?95:145);
                 a.InsertKeyFrame(1,new System.Numerics.Vector3(value,value,1),
                     v.Compositor.CreateCubicBezierEasingFunction(new(.2f,.7f),new(.24f,1)));
                 v.StartAnimation("Scale",a);
@@ -192,7 +192,7 @@ internal sealed partial class MainWindow
         }
         bool pressed=false;
         void Reset(){if(!pressed)return;pressed=false;Scale(1);}
-        b.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>{pressed=true;Scale(.975f);}),true);
+        b.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>{pressed=true;Scale(.98f);}),true);
         b.AddHandler(UIElement.PointerReleasedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>Reset()),true);
         b.PointerCaptureLost+=(_,_)=>Reset();
         b.PointerCanceled+=(_,_)=>Reset();
@@ -208,8 +208,8 @@ internal sealed partial class MainWindow
             v.Properties.StopAnimation("Translation");
             v.Properties.InsertVector3("Translation",System.Numerics.Vector3.Zero);
             var slide=v.Compositor.CreateVector3KeyFrameAnimation();
-            slide.Duration=TimeSpan.FromMilliseconds(200);
-            slide.InsertKeyFrame(0,new System.Numerics.Vector3(0,10,0));
+            slide.Duration=TimeSpan.FromMilliseconds(170);
+            slide.InsertKeyFrame(0,new System.Numerics.Vector3(0,6,0));
             slide.InsertKeyFrame(1,System.Numerics.Vector3.Zero,v.Compositor.CreateCubicBezierEasingFunction(new(.18f,.78f),new(.24f,1f)));
             v.Properties.StartAnimation("Translation",slide);
         }catch(Exception e){Program.Log("Dialog motion unavailable "+e.Message);}

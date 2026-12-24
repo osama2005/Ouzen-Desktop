@@ -5,6 +5,7 @@
 #include "../Ouzen.Desktop.Organizer/Shortcut.hpp"
 #include "../Ouzen.Desktop.Profiles/WorkspaceRuntime.hpp"
 #include "../Ouzen.Desktop.Widgets/Surface.hpp"
+#include "../Ouzen.Desktop.Organizer/DesktopMap.hpp"
 #include "TrayStyle.hpp"
 #include "../Ouzen.Desktop.Updater/GitHub.hpp"
 
@@ -24,7 +25,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.8.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.9.0");
     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
     if (trayInstalled)
         KillTimer(host, TrayRetryTimer);
@@ -32,8 +33,8 @@ void installTray() {
         SetTimer(host, TrayRetryTimer, 5000, nullptr);
 }
 inline bool measuring() {
-    return want("cpu") || want("ram") || want("battery") || want("gpu") || want("network") || want("disk") ||
-           want("storage") || want("rings") || want("dial") || want("trace") || want("stream") || want("instrument") || want("terminaltrace");
+    return metricWant("cpu") || metricWant("ram") || metricWant("battery") || metricWant("gpu") || metricWant("network") || metricWant("disk") ||
+           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace");
 }
 inline void updateTimers() {
     bool live = !walls::movies.empty();
@@ -44,7 +45,9 @@ inline void updateTimers() {
         if (str(entry, "name") == policy.profile && video(str(entry, "wall")))
             live = true;
     bool periodic =
-        std::any_of(panels::all.begin(), panels::all.end(), [](const auto &p) { return periodicPanel(p->item); });
+        std::any_of(panels::all.begin(), panels::all.end(), [](const auto &p) {
+            return periodicPanel(p->item)||(panels::smartEnabled()&&!p->dock&&!p->group&&liveFace(p->type));
+        });
     bool needsVideo =
         live && !safe && !flag(state, "pause") && policy.base != "gaming" && policy.base != "battery";
     int period = cadence(state, policy, ctx.locked, needsVideo, periodic, wakeUntil != 0);
@@ -55,7 +58,7 @@ inline void updateTimers() {
         heartbeat = period;
     }
     panels::pace();
-    if ((!lastUI || ctx.locked) && (!want("gpu") && !want("rings") && !want("instrument") && !want("disk")))
+    if ((!lastUI || ctx.locked) && (!metricWant("gpu") && !metricWant("rings") && !metricWant("instrument") && !metricWant("disk")))
         metrics.close();
 }
 inline void refresh(bool force) {
@@ -90,7 +93,8 @@ void heartbeatTick() {
         was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons ||
         lastTimeAppearancePhase!=timeAppearancePhase(state,ctx.minute,safe))
         refresh();
-    if (measuring())
+    panels::updateSmartDemand();
+    if (measuring()&&panels::smartMetricsAllowed())
         metrics.collect(false);
     panels::tick();
     updateTimers();
@@ -126,6 +130,8 @@ void commit(J changed) {
 }
 J response(const J &msg) {
     string cmd = str(msg, "cmd");
+    if(cmd=="desktopMap")return desktop_map::snapshot();
+    if(cmd=="desktopMapApply"){commit(desktop_map::patch(msg));return desktop_map::snapshot();}
     if(cmd=="workspaceStatus") return workspace::status();
     if(cmd=="workspaceRetryKeys"){
         workspace::syncKeys(true);
@@ -171,6 +177,7 @@ J response(const J &msg) {
             throw std::runtime_error(ar?"تعذّر فتح قياس الويدجت.":"Could not open the widget sample.");
         return J{{"ok",true}};
     }
+    if(cmd=="smartPerformanceStatus")return panels::smartPerformanceStatus();
     if (cmd == "status")
         return J{{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
     if (cmd == "idle") {

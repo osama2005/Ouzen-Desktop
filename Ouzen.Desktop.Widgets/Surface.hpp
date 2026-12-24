@@ -5,6 +5,7 @@
 #include "WidgetAppearance.hpp"
 #include "NativeMotion.hpp"
 #include "GridMotion.hpp"
+#include "StudioLayout.hpp"
 #include "QuickEdit.hpp"
 #include "AlignmentGuides.hpp"
 #include "WidgetDiagnostics.hpp"
@@ -14,6 +15,8 @@
 #include "../Ouzen.Desktop.Dock/Taskbar.hpp"
 #include "../Ouzen.Desktop.Dock/StartMenu.hpp"
 #include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
+#include "../Ouzen.Desktop.Dock/AdaptiveDock.hpp"
+#include "SmartPerformance.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
 inline ComPtr<IDWriteFactory> fonts;
@@ -254,6 +257,58 @@ inline bool restoreReplacement() {
     requestRefresh();
     return true;
 }
+// One foreground read per engine poll, rather than per dock. Executable
+// identity is read without launching a file or inspecting window contents.
+inline adaptive_dock::Foreground adaptiveForeground;
+inline HWND observedForeground=nullptr;
+inline DWORD observedPid=0;
+inline uint64_t lastForegroundRead=0,lastIdentityRead=0;
+inline string observedImage;
+inline void clearAdaptiveForeground(){
+    adaptiveForeground={};observedForeground=nullptr;observedPid=0;
+    lastForegroundRead=lastIdentityRead=0;observedImage.clear();
+}
+inline void observeAdaptiveForeground(){
+    const auto now=ticks();
+    if(lastForegroundRead&&now-lastForegroundRead<200)return;
+    lastForegroundRead=now;
+    const auto fg=GetForegroundWindow();
+    DWORD pid=0;
+    wchar_t cls[128]{};
+    if(fg)GetClassNameW(fg,cls,128);
+    const bool candidate=fg&&fg!=GetShellWindow()&&fg!=host&&IsWindowVisible(fg)&&!IsIconic(fg)&&
+        wcscmp(cls,L"WorkerW")&&wcscmp(cls,L"Progman")&&wcscmp(cls,L"Shell_TrayWnd")&&
+        wcscmp(cls,L"Shell_SecondaryTrayWnd")&&!(GetWindowLongW(fg,GWL_EXSTYLE)&WS_EX_TOOLWINDOW)&&
+        GetWindowThreadProcessId(fg,&pid)&&pid&&pid!=GetCurrentProcessId();
+    if(!candidate)pid=0;
+    if(fg!=observedForeground||pid!=observedPid||!lastIdentityRead||now-lastIdentityRead>=2000){
+        observedForeground=fg;observedPid=pid;lastIdentityRead=now;observedImage.clear();
+        if(pid){
+            DWORD cloaked=0;
+            if(FAILED(DwmGetWindowAttribute(fg,DWMWA_CLOAKED,&cloaked,sizeof(cloaked)))||!cloaked){
+                HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+                if(process){
+                    wchar_t path[32768]{};DWORD length=32768,after=0;
+                    if(QueryFullProcessImageNameW(process,0,path,&length)&&length&&
+                       GetWindowThreadProcessId(fg,&after)&&after==pid&&GetForegroundWindow()==fg){
+                        auto found=utf(wstring(path,length));
+                        if(adaptive_dock::executable(found))observedImage=std::move(found);
+                    }
+                    CloseHandle(process);
+                }
+            }
+        }
+    }
+    adaptiveForeground.observe(observedImage,now);
+}
+inline bool sameExecutable(const string& a,const string& b){
+    auto left=ws(a),right=ws(b);
+    return !left.empty()&&!right.empty()&&CompareStringOrdinal(left.c_str(),int(left.size()),
+        right.c_str(),int(right.size()),TRUE)==CSTR_EQUAL;
+}
+inline bool smartEnabled(){return flag(state,"smartPerformance");}
+inline uint64_t smartSkippedTicks=0,smartThrottledTicks=0,smartMetricDeferrals=0;
+inline uint64_t smartLastMetrics=0;
 struct Panel;
 inline vector<widget_snap::Rect> neighborsFor(const Panel& moving,const Display& mon);
 inline vector<widget_render_stats::Target> diagnosticTargets();
@@ -261,6 +316,9 @@ struct Panel {
     string kind, id, type;
     int index;
     J item;
+    adaptive_dock::Look effectiveDock;
+    bool smartVisible=true,smartWasGaming=false;
+    uint64_t normalDue=0;
     bool dock, group, vertical = false, drag = false, moved = false, resize = false, folded = false,
                       hidden = false;
     HWND window = nullptr;
@@ -339,6 +397,23 @@ struct Panel {
         if(resizeDirty){resizeDirty=false;lastResizePaint=now;}
         if(repaint)paint();
     }
+    bool adaptiveAppearanceActive()const {
+        return dock&&!replaces&&effectiveDock!=adaptive_dock::baseLook(item);
+    }
+    bool smartEligible()const {
+        if(!smartEnabled()||dock||group||drag)return true;
+        return smartVisible&&window&&!hidden&&IsWindowVisible(window);
+    }
+    void checkSmartVisibility(){
+        if(dock||group||!smartEnabled()){smartVisible=true;return;}
+        RECT rect{};DWORD cloak=0;
+        const bool visible=window&&!hidden&&IsWindowVisible(window);
+        const bool cloaked=window&&SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloak,sizeof(cloak)))&&cloak;
+        const bool known=window&&!displays.empty()&&GetWindowRect(window,&rect)&&rect.left<rect.right&&rect.top<rect.bottom;
+        const bool onDisplay=known&&MonitorFromRect(&rect,MONITOR_DEFAULTTONULL)!=nullptr;
+        const auto next=smart_performance::eligible(true,visible,cloaked,known,onDisplay,drag);
+        if(smartVisible!=next){smartVisible=next;due=normalDue=0;if(!next){easeUntil=0;}}
+    }
     bool autoArrange() const { return !dock && !group && index >= 0 && flag(item, "autoGrid"); }
     bool widgetDark(bool fallback) const {
         if (dock || group) return flag(item,"night",fallback);
@@ -349,11 +424,12 @@ struct Panel {
         if (gridFadeAt && !policy.low && !reduced() && !ctx.full && !ctx.game && !ctx.locked &&
             policy.base != "minimal" && num(stats, "cpu", 0) < 85)
             alpha = widget_appearance::arrivalAlpha(unsigned(std::min<uint64_t>(ticks() - gridFadeAt, 180)));
-        return BYTE(255 * num(item, "opacity", 98, 12, 100) / 100 * alpha);
+        return BYTE(255 * (dock&&!replaces?effectiveDock.opacity:num(item,"opacity",98,12,100)) / 100 * alpha);
     }
     wstring previousText;
     Panel(string name, int i, const J &v)
-        : kind(name), id(str(v, "id")), type(str(v, "type")), index(i), item(v), dock(name == "docks"),
+        : kind(name), id(str(v, "id")), type(str(v, "type")), index(i), item(v),
+          effectiveDock(adaptive_dock::baseLook(v)), dock(name == "docks"),
           group(name == "groups") {}
     ~Panel() {
         if (window) {
@@ -380,6 +456,7 @@ struct Panel {
         }
     }
     #include "Cards.inl"
+    #include "StudioDraw.inl"
     #include "LiveFaces.inl"
     int titleH() const {
         return px(group ? 36 : flag(item, "title", true) ? 28 : 0);
@@ -390,10 +467,10 @@ struct Panel {
         int aw = a.right - a.left, ah = a.bottom - a.top;
         scale = display.dpi / 96.f;
         if (dock) {
-            auto pos = str(item, "side", "bottom");
+            auto pos = effectiveDock.side;
             vertical = pos == "left" || pos == "right";
             int gap = px(num(item, "edge", 10, 0, 300));
-            icon = px(num(item, "icon", 38, 16, 128));
+            icon = px(effectiveDock.icon);
             unit = icon + px(num(item, "spacing", 14, 4, 48));
             slots = std::max(1, ((vertical ? ah : aw) - px(24)) / unit);
             int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16);
@@ -549,6 +626,8 @@ struct Panel {
                             L"Segoe UI", true);
                 }
             }
+        } else if(type=="composition"){
+            drawStudio(c,fg,accent);
         } else if((card()||contains({"vertical","meeting","planner","week","forecast","compass","agenda","steps","dayprogress","yearprogress"},type))
                 && drawCard(c,top,pad,fg,accent,bg)){
         } else if (type == "analog") {
@@ -639,8 +718,35 @@ struct Panel {
         place();
         hideAt = ticks() + 1500;
     }
+    // An override is entirely transient. Do not mutate item or source()
+    // (drag/drop, pinning and menu actions persist the actual base settings).
+    void applyAdaptiveDock(){
+        if(!dock||replaces||!window)return;
+        auto next=adaptive_dock::lookFor(item,adaptiveForeground.current,sameExecutable);
+        if(next==effectiveDock)return;
+        POINT cursor{};RECT oldBounds{};
+        // Never move an interactive dock out from beneath the pointer or a
+        // captured gesture. The latest stable application will be picked up
+        // once the pointer leaves. Hidden autohide docks may relocate.
+        if(drag||GetCapture()==window||(!hidden&&GetCursorPos(&cursor)&&
+            GetWindowRect(window,&oldBounds)&&PtInRect(&oldBounds,cursor)))return;
+        auto before=effectiveDock;effectiveDock=next;
+        try{
+            if(next.side==before.side&&next.icon==before.icon&&canvas&&!hidden){
+                if(!canvas->presentCached(window,widgetOpacity()))paint();
+            }else{
+                hover=-1;dockHover.clear();reorderAt=0;dockReorder.clear();
+                place();if(!hidden)paint();
+            }
+            // Keep the normal mouse-reveal interval after repositioning.
+            hideAt=ticks()+1500;
+        }catch(...){
+            effectiveDock=before;place();if(!hidden)paint();throw;
+        }
+    }
     void tick() {
         auto now = ticks();
+        if(dock)applyAdaptiveDock();
         if(replaces && taskbar::original){
             if(!replacementPaintOk || !taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT ||
                (now>=hideAt && IsWindowVisible(taskbar::original))){
@@ -664,9 +770,19 @@ struct Panel {
                 ShowWindow(window, SW_HIDE);
             }
         }
-        if (hidden || drag || now < due)
+        const bool adaptiveGaming=smartEnabled()&&!dock&&!group&&ctx.game;
+        if(adaptiveGaming!=smartWasGaming){smartWasGaming=adaptiveGaming;due=normalDue=0;}
+        if(!dock&&!group&&smartEnabled()&&!smartEligible()){
+            if(periodicPanel(item))smart_performance::count(smartSkippedTicks);
+            due=normalDue=0;return;
+        }
+        if (hidden || drag || now < due){
+            if(adaptiveGaming&&!hidden&&!drag&&periodicPanel(item)&&normalDue&&now>=normalDue)smart_performance::count(smartThrottledTicks);
             return;
-        due = now + 1000 * std::max(policy.low ? 5 : 1, num(item, "refresh", dock ? 4 : 1, 1, 3600));
+        }
+        const int normal=std::max(policy.low ? 5 : 1, num(item,"refresh",dock?4:1,1,3600));
+        normalDue=now+1000ull*normal;
+        due=now+1000ull*smart_performance::intervalSeconds(smartEnabled()&&!dock&&!group,ctx.game,normal);
         if (dock) {
             if (replaces || flag(item, "running") || flag(item, "indicator", true)) {
                 SYSTEMTIME tm{};GetLocalTime(&tm);
@@ -837,6 +953,10 @@ struct Panel {
                 float angle=std::atan2(float(a-w/2),float(h/2-b));
                 if(std::abs(angle-pointerAngle)>.04f){pointerAngle=angle;paint();}
             }
+            if(!drag&&type=="composition"){
+                hoverTo(studioMediaHit(a,b).value_or(-1));
+                TRACKMOUSEEVENT ev{sizeof(ev),TME_LEAVE,window};TrackMouseEvent(&ev);
+            }
             if(!drag&&(type=="media"||type=="actions")){
                 int k=std::clamp(a*3/w,0,2);
                 if(k!=hover){hover=k;paint();}
@@ -978,7 +1098,9 @@ struct Panel {
                 if (type == "volume")
                     column = a < w / 2 ? 0 : 2;
                 int line = int((b - titleH()) / (num(item, "size", 20, 9, 136) * 1.4f * scale));
-                if(liveFace(type))liveClick(a,b);
+                if(type=="composition"){
+                    if(auto hit=studioMediaHit(a,b)){J command={{"type","media"}};press(command,*hit,0);}
+                }else if(liveFace(type))liveClick(a,b);
                 else if(type=="dayprogress"||type=="yearprogress"||type=="date"||type=="vertical"||type=="analog"||type=="compass"||type=="weather"||type=="forecast")alternate=!alternate;
                 else if(type=="calendar"||type=="week"||type=="planner"){
                     int off=type=="planner"?int(w*.35):0;
@@ -1041,6 +1163,35 @@ inline vector<widget_render_stats::Target> diagnosticTargets(){
         if(result.size()>widget_render_stats::Sample::maxWidgets)break;
     }
     return result;
+}
+inline bool hasAdaptiveDock(){
+    return std::any_of(all.begin(),all.end(),[](const auto& p){
+        return p->dock&&!p->replaces&&adaptive_dock::configured(p->item);
+    });
+}
+inline void updateSmartDemand(){
+    metricDemand.clear();
+    for(auto& p:all){
+        p->checkSmartVisibility();
+        if(!p->dock&&!p->group&&p->smartEligible())metricDemand.insert(p->type);
+    }
+    metricDemandReady=true;
+}
+inline bool smartMetricsAllowed(){
+    if(!smart_performance::metricsDue(smartEnabled(),ctx.game,ticks(),smartLastMetrics)){
+        smart_performance::count(smartMetricDeferrals);return false;
+    }
+    smartLastMetrics=ticks();return true;
+}
+inline J smartPerformanceStatus(){
+    int visible=0,skipped=0;
+    for(auto& p:all)if(!p->dock&&!p->group){
+        if(p->smartEligible()&&p->window&&!p->hidden&&IsWindowVisible(p->window))++visible;
+        else if(smartEnabled()&&!p->smartEligible())++skipped;
+    }
+    return J{{"enabled",smartEnabled()},{"gameDetected",ctx.game},
+        {"visible",visible},{"skipped",skipped},{"skippedWidgetTicks",smartSkippedTicks},
+        {"gameDeferredWidgetTicks",smartThrottledTicks},{"gameDeferredMetricSamples",smartMetricDeferrals}};
 }
 inline int menuDepth = 0;
 inline int gridParked = 0;
@@ -1185,6 +1336,7 @@ inline void rebuild(bool force) {
             if(!replaced && panel->dock && flag(entry,"replaceBar")){
                 panel->item["side"]="bottom";panel->item["screen"]="";
                 panel->item["through"]=false;panel->item["autohide"]=false;
+                panel->effectiveDock=adaptive_dock::baseLook(panel->item);
                 panel->replaces=true;
             }
             auto prior=oldOrders.find(panel->id);
@@ -1249,8 +1401,10 @@ inline void rebuild(bool force) {
                  {"height", 230}});
     }
     arrangeWidgets(previousGrid,previousVisible);
+    if(!hasAdaptiveDock())clearAdaptiveForeground();
+    updateSmartDemand();
     for (auto &p : all)
-        if (p->dock && (p->replaces || flag(p->item, "autohide"))) {
+        if (p->dock && (p->replaces || flag(p->item, "autohide") || adaptive_dock::configured(p->item))) {
             SetTimer(host, 5, 240, nullptr);
             break;
         }
@@ -1258,8 +1412,9 @@ inline void rebuild(bool force) {
 inline void tick(bool dockOnly = false) {
     if (menuDepth)
         return;
+    if(hasAdaptiveDock())observeAdaptiveForeground();
     for (auto &p : all)
-        if (!dockOnly || (p->dock && (p->replaces || flag(p->item, "autohide"))))
+        if (!dockOnly || (p->dock && (p->replaces || flag(p->item, "autohide") || adaptive_dock::configured(p->item))))
             try {
                 p->tick();
             } catch (std::exception &e) {

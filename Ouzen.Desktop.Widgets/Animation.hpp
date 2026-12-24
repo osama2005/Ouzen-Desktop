@@ -1,6 +1,6 @@
 inline int frameMs = 0;
 inline bool visibleLive(const Panel &p) {
-    return p.window && !p.hidden && !p.drag && IsWindowVisible(p.window);
+    return p.window && !p.hidden && !p.drag && IsWindowVisible(p.window) && p.smartEligible();
 }
 inline void pace() {
     bool audio=false,moving=false,nativeMoving=false;
@@ -16,14 +16,14 @@ inline void pace() {
                              !ctx.full && !policy.hideWidgets && policy.base != "minimal" && num(stats,"cpu",0) < 85;
     for (auto& p : all)
         if (p->gridFadeAt) {
-            if (!animateGrid || now - p->gridFadeAt >= 180) {
+            if (!animateGrid || !p->smartEligible() || now - p->gridFadeAt >= 180) {
                 p->gridFadeAt = 0;
                 if (p->canvas && p->window && !p->hidden) p->canvas->presentCached(p->window,p->widgetOpacity());
             } else
                 moving = true;
         }
     for(auto& p:all)if(p->nativeMotionPending()){
-        if(!motionAllowed(p->dock)||p->hidden||!p->window){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
+        if(!motionAllowed(p->dock)||p->hidden||!p->window||!p->smartEligible()){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
         else nativeMoving=true;
     }
     moving|=nativeMoving;
@@ -50,7 +50,7 @@ inline void animate() {
     auto now = ticks();
     for (auto &p : all) {
         if (p->gridFadeAt && p->canvas && visibleLive(*p)) p->canvas->presentCached(p->window,p->widgetOpacity());
-        if(p->nativeMotionPending()&&p->window&&!p->hidden){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
+        if(p->nativeMotionPending()&&p->window&&!p->hidden&&p->smartEligible()){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
         if (!policy.hideWidgets && liveFace(p->type) && visibleLive(*p)) {
             bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
             if (audio && !sampled) {

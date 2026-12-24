@@ -39,11 +39,11 @@ internal sealed partial class MainWindow
         Text = s,
         FlowDirection = Ar && s.Any(c => c >= 0x0600 && c <= 0x06FF) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
         FontSize = size * zoom * (size<22?1.22:1.12),
-        LineStackingStrategy=LineStackingStrategy.BlockLineHeight,LineHeight=size * zoom * 1.46,
+        LineStackingStrategy=LineStackingStrategy.BlockLineHeight,LineHeight=size * zoom * (Ar?1.52:1.42),
         Foreground = Brush(colour ?? fg),
         FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-        TextTrimming = TextTrimming.CharacterEllipsis,
+        TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center,
         FontFamily = ReadingFont(bold, size >= 22)
     };
@@ -58,7 +58,7 @@ internal sealed partial class MainWindow
     {
         string tone = primary ? WorkspacePrimaryFill : elevated;
         string ink = primary ? OnFill(tone) : fg;
-        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = WorkspaceDensity=="compact"?32:36, Padding = WorkspaceDensity=="compact"?new Thickness(10,3,10,3):new Thickness(14,3,14,4), CornerRadius = new CornerRadius(WorkspaceButtonRadius), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
+        var b = new Button { Content = title, FontFamily=StrongFont,FontSize = 16 * zoom, MinHeight = WorkspaceDensity=="compact"?34:38, Padding = WorkspaceDensity=="compact"?new Thickness(10,3,10,3):new Thickness(14,3,14,4), CornerRadius = new CornerRadius(WorkspaceButtonRadius), Background = Brush(tone), BorderBrush = Brush(primary ? tone : border), Foreground = Brush(ink) };
         if (glyph != null)
         {
             var r = Row(7);
@@ -150,8 +150,8 @@ internal sealed partial class MainWindow
     Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceSurfaceBrush(), CornerRadius = new CornerRadius(WorkspaceTileRadius), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(WorkspaceDensity=="compact"?Math.Max(6,padding-4):WorkspaceDensity=="wide"?padding+3:padding) };
     StackPanel Section(string title, string? note = null)
     {
-        var p = Stack(12);
-        p.Children.Add(Txt(title, 16, true));
+        var p = Stack(WorkspaceDensity=="compact"?9:WorkspaceDensity=="wide"?15:12);
+        p.Children.Add(Txt(title, 17, true, fg, true));
         if (!string.IsNullOrWhiteSpace(note))
             p.Children.Add(Hint(note));
         items.Children.Add(Box(p));
@@ -160,7 +160,7 @@ internal sealed partial class MainWindow
     StackPanel Inspect(string title)
     {
         inspector.Visibility = Visibility.Visible;
-        details.Children.Add(Txt(title, 16, true));
+        details.Children.Add(Txt(title, 17, true,fg,true));
         return details;
     }
     void Line(StackPanel p) => p.Children.Add(new Border { Height = 1, Background = Brush(border), Margin = new Thickness(0, 3, 0, 3) });
@@ -184,7 +184,7 @@ internal sealed partial class MainWindow
     static Border Round(UIElement content, double radius = 8) => new() { Child = content, CornerRadius = new CornerRadius(radius) };
     TextBox Field(StackPanel parent, string label, string text = "", bool multiline = false)
     {
-        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17,Header = label, Text = text, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 32, MaxLength = multiline ? 16000 : 2048 };
+        var t = new TextBox { FontFamily=InterfaceFont,FontSize=17*zoom,Header = label, Text = text, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13), AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multiline ? 86 : 36, MaxLength = multiline ? 16000 : 2048 };
         parent.Children.Add(t);
         return t;
     }
@@ -198,7 +198,7 @@ internal sealed partial class MainWindow
     }
     ComboBox Select(StackPanel parent, string label, IList<string> labels, int index, Action<int>? change = null)
     {
-        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13) };
+        var c = new ComboBox { FontFamily=InterfaceFont,FontSize=17*zoom,MinHeight=36,ItemsSource = labels, SelectedIndex = labels.Count > 0 ? Math.Clamp(index, 0, labels.Count - 1) : -1, HorizontalAlignment = HorizontalAlignment.Stretch, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), CornerRadius = new CornerRadius(13) };
         if (label.Length != 0)
             c.Header = label;
         c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0 && !rendering) change?.Invoke(c.SelectedIndex); };
@@ -212,7 +212,7 @@ internal sealed partial class MainWindow
     }
     NumberBox Num(StackPanel p, string label, Obj o, string key, int fallback, int min, int max)
     {
-        var box = new NumberBox { Header = label, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+        var box = new NumberBox { FontFamily=InterfaceFont,FontSize=17*zoom, MinHeight=36,Header = label, Background=Brush(elevated), Foreground=Brush(fg), BorderBrush=Brush(border), Minimum = min, Maximum = max, Value = Math.Clamp(o.I(key, fallback), min, max), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
         box.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) o[key] = (int)Math.Round(e.NewValue); };
         p.Children.Add(box);
         return box;

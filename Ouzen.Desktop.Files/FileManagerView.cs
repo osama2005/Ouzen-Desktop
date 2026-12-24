@@ -88,6 +88,7 @@ internal sealed partial class MainWindow
         if(fileOperationStatus!=null)fileOperationStatus.Text=status;
         if(fileCancel!=null)fileCancel.IsEnabled=fileOperation!=null;
         if(fileUndoButton!=null)fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;
+        if(fileBatchUndoButton!=null)fileBatchUndoButton.IsEnabled=fileBatchUndo!=null&&!fileBusy;
     }
     async Task FileOperationAsync(Func<CancellationToken,Task<string>> action,bool cancellable=true)
     {
@@ -422,6 +423,9 @@ internal sealed partial class MainWindow
             fileCancel=FileButton(L("Cancel operation","إلغاء العملية"),()=>fileOperation?.Cancel())));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileUndoButton,"Ouzen.Files.Undo");
         fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;fileCancel.IsEnabled=fileOperation!=null;
+        fileBatchUndoButton=FileButton(L("Undo batch rename","تراجع عن إعادة التسمية الجماعية"),()=>_=UndoFileBatchAsync(),false,"\uE7A7");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileBatchUndoButton,"Ouzen.Files.BatchUndo");
+        fileBatchUndoButton.IsEnabled=fileBatchUndo!=null&&!fileBusy;top.Children.Add(Strip(fileBatchUndoButton));
         fileOperationStatus=Hint(fileStatus);Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileOperationStatus,"Ouzen.Files.Status");top.Children.Add(fileOperationStatus);
         var pins=Section(L("Pinned locations","الأماكن المثبتة"));
         var quickPaths=new[]{(L("Home folder","مجلد المستخدم"),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
@@ -550,6 +554,7 @@ internal sealed partial class MainWindow
             FilePaneAction(index,"Copy",L("Copy","نسخ"),()=>_=TransferFileSelection(index,false)),
             FilePaneAction(index,"Move",L("Move","نقل"),()=>_=TransferFileSelection(index,true)),
             FilePaneAction(index,"Rename",L("Rename","إعادة تسمية"),()=>_=RenameFileSelection(index)),
+            FilePaneAction(index,"BatchRename",L("Batch rename","إعادة تسمية جماعية"),()=>_=OpenFileBatchRename(index)),
             FilePaneAction(index,"Recycle",L("Recycle file","إرسال الملف للسلة"),()=>_=RecycleFileSelection(index)),
             FileButton(L("New folder","مجلد جديد"),()=>_=CreateFileFolder(index))));
         pane.Status=Hint("");Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pane.Status,"Ouzen.Files.ListStatus"+(index+1));content.Children.Add(pane.Status);

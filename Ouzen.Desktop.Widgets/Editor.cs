@@ -154,6 +154,7 @@ internal sealed partial class MainWindow
     {
         bool widgets=Kind=="widgets", dock=Kind=="docks";
         if(!widgets&&!dock){
+            DesktopMapSection();
             OrganizerControls();
             if(vm.Organizer.B("active"))return;
         }
@@ -181,6 +182,7 @@ internal sealed partial class MainWindow
             int i=array.IndexOf(active);
             var names=array.OfType<Obj>().Select((a,k)=>$"{k+1}  ·  "+a.S("name")).ToArray();
             var pick=new ComboBox{Width=157,ItemsSource=names,SelectedIndex=i};
+            if(widgets)Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pick,"Ouzen.Widgets.ActivePanel");
             pick.SelectionChanged+=(_,_)=>{if(!rendering && pick.SelectedIndex>=0 && pick.SelectedIndex<array.Count)
                 {selectedId=array[pick.SelectedIndex]!.AsObject().S("id"); Draw();}};
             if(dock||widgets)bar.Add(pick);
@@ -234,6 +236,12 @@ internal sealed partial class MainWindow
         int i = S.A(Kind).IndexOf(v);
         string type = o.S("type");
         ButtonFull(p, L("Apply changes", "تطبيق التغييرات"), () => Mutate(arr => arr[i] = o.Copy()), true, "\uE73E");
+        if(type=="composition"){
+            var studio=Btn(L("Edit composition","تعديل التركيب"),()=>OpenWidgetStudio(v),true,"\uE70F");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studio,"Ouzen.Widgets.EditStudio");
+            p.Children.Add(studio);
+            p.Children.Add(Hint(L("Apply other changes here first. Studio edits this same widget without replacing its appearance or position.", "طبّق التغييرات الأخرى هنا أولًا. يعدّل الاستوديو الويدجت نفسه دون استبدال مظهره أو موقعه.")));
+        }
         StackPanel appearance=p, placement=p, content=p, advanced=p;
         if(widget){
             p.Children.Add(Hint(L("On the desktop, right-click this widget and choose Customize this widget. Changes below affect only the selected widget.", "على سطح المكتب، اضغط بزر الماوس الأيمن على الويدجت واختر تخصيص هذا الويدجت. التعديلات هنا تخصّ الويدجت المحدّد فقط.")));
@@ -255,7 +263,7 @@ internal sealed partial class MainWindow
             Num(placement,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
             Bool(placement,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
             Bool(appearance,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
-            if(type is "media" or "actions" or "agenda" or "pomodoro" or "stopwatch" or "focus" or "glassfocus" or "zenplayer")
+            if(type is "media" or "actions" or "agenda" or "pomodoro" or "stopwatch" or "focus" or "glassfocus" or "zenplayer" or "composition")
                 Choice(appearance,L("Widget button shape","شكل أزرار الويدجت"),o,"controlStyle",["original","round","soft","outline"],Ar?["أصلي","دائري","ناعم","إطار"]:["Original","Rounded","Soft","Outline"],"original");
             Choice(advanced,L("Desktop menu layout","ترتيب قائمة الزر الأيمن"),o,"menuStyle",["full","compact","grouped"],Ar?["كاملة","مختصرة","مقسمة"]:["Full","Compact","Grouped"],"full");
             placement.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
@@ -272,7 +280,7 @@ internal sealed partial class MainWindow
                     Num(content,L("Water in ml","كمية الماء بالملليلتر"),o,"amount",0,0,20000);
                     Num(content,L("Goal in ml","الهدف بالملليلتر"),o,"goal",2000,250,20000);
                 }
-            }else Choice(p,L("Design","التصميم"),o,"face",["studio","dots"],Ar?["ناعم","منقّط"]:["Studio","Dots"],"studio");
+            }else if(type!="composition")Choice(p,L("Design","التصميم"),o,"face",["studio","dots"],Ar?["ناعم","منقّط"]:["Studio","Dots"],"studio");
             if(type=="steps"){
                 Num(content,L("Steps entered manually","الخطوات المدخلة يدويًا"),o,"count",0,0,999999);
                 Num(content,L("Goal","الهدف"),o,"goal",10000,1,999999);

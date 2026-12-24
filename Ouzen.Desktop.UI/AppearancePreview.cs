@@ -98,7 +98,7 @@ internal sealed partial class MainWindow
             appearanceDraft.ToJsonString()==renderedAppearanceSignature)return;
         if(appearanceTimer==null)
         {
-            appearanceTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(115)};
+            appearanceTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(165)};
             appearanceTimer.Tick+=(_,_)=>
             {
                 appearanceTimer.Stop();
@@ -122,6 +122,8 @@ internal sealed partial class MainWindow
         var vertical=scroll.VerticalOffset;
         var focus=FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
         var id=focus==null?"":AutomationProperties.GetAutomationId(focus);
+        int caret=focus is TextBox edit?edit.SelectionStart:-1;
+        int selection=focus is TextBox selected?selected.SelectionLength:0;
         Draw();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>
         {
@@ -131,6 +133,11 @@ internal sealed partial class MainWindow
                 var target=AppearanceDescendants<Control>(root)
                     .FirstOrDefault(c=>AutomationProperties.GetAutomationId(c)==id);
                 target?.Focus(FocusState.Programmatic);
+                if(target is TextBox field && caret>=0)
+                {
+                    int start=Math.Clamp(caret,0,field.Text.Length);
+                    field.Select(start,Math.Clamp(selection,0,field.Text.Length-start));
+                }
             }
             scroll.ChangeView(null,Math.Min(vertical,scroll.ScrollableHeight),null,true);
         });
@@ -228,6 +235,5 @@ internal sealed partial class MainWindow
         panel.Children.Add(Across(new UIElement[]{apply,cancel},2,8));
         panel.Children.Add(restore);
         Line(panel);
-        AppearancePresetsPanel(panel);
     }
 }

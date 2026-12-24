@@ -143,7 +143,17 @@ internal sealed partial class MainWindow
             selectedFonts[family]=font=new FontFamily(family+", "+BundledArabicRegular+", Segoe UI");
         return font;
     }
-    void WorkspaceStyleOptions(StackPanel panel, Obj draft)
+    FontFamily PreviewArabicHeadingFont(string id)
+    {
+        var family=InstalledArabicFamily(id);
+        if(family is null or "Harmattan")return ArabicBold;
+        if(family=="Segoe UI")return LatinUiFont;
+        string key=family+"|heading";
+        if(!selectedFonts.TryGetValue(key,out var selected))
+            selectedFonts[key]=selected=new FontFamily(family+", "+BundledArabicBold+", Segoe UI");
+        return selected;
+    }
+    void WorkspacePaletteOptions(StackPanel panel, Obj draft)
     {
         var names=Ar?new[]{"جرافيت وليموني","عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Graphite & Lime","Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
         var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette",DefaultWorkspacePalette)),i=>
@@ -157,6 +167,45 @@ internal sealed partial class MainWindow
         panel.Children.Add(samples);
         AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
         AutomationProperties.SetAutomationId(part,"Ouzen.Appearance.Palette");
+    }
+    void WorkspaceTypographyOptions(StackPanel panel,Obj draft)
+    {
+        var fonts=Ar?new[]{"حرمتان (مضمّن)","Segoe UI (النظام)","نسخ نوتو","رقعة (للعناوين)","ثلث (للعناوين)"}
+            :new[]{"Harmattan (bundled)","Segoe UI (system)","Noto Naskh","Ruq’ah (headings)","Thuluth (headings)"};
+        for(int i=2;i<fonts.Length;i++)
+            if(InstalledArabicFamily(ArabicFontIds[i])==null)fonts[i]+=L(" · not installed"," · غير مثبّت");
+        var selected=draft.S("arabicTypeface","harmattan");
+        var preview=Txt("أوزن لسطح المكتب",22,true,fg,true);
+        void Preview(string id)
+        {
+            preview.FlowDirection=FlowDirection.RightToLeft;
+            preview.FontFamily=PreviewArabicHeadingFont(id);
+        }
+        var combo=Select(panel,L("Arabic typeface","الخط العربي"),fonts,Array.IndexOf(ArabicFontIds,selected));
+        AutomationProperties.SetAutomationId(combo,"Ouzen.Appearance.ArabicFont");
+        var status=Hint("");
+        combo.SelectionChanged+=(_,_)=>
+        {
+            if(combo.SelectedIndex<0)return;
+            var id=ArabicFontIds[combo.SelectedIndex];
+            if(InstalledArabicFamily(id)==null)
+            {
+                status.Text=L("This font is not installed. The saved typeface is unchanged.","هذا الخط غير مثبّت. لم يتغيّر اختيار الخط المحفوظ.");
+                return;
+            }
+            draft["arabicTypeface"]=id;
+            Preview(id);
+            status.Text=id is "ruqah" or "thuluth"
+                ?L("Applies to Arabic headings; menus and controls stay readable.","ينطبق على العناوين العربية؛ تبقى القوائم والأزرار بخط مقروء.")
+                :"";
+            QueueAppearancePreview();
+        };
+        Preview(selected);
+        panel.Children.Add(Box(preview,10));
+        panel.Children.Add(status);
+    }
+    void WorkspaceDetailOptions(StackPanel panel,Obj draft)
+    {
         panel.Children.Add(Hint(L("Glass is simulated translucency between local cards and the workspace, not transparency through to Windows.", "الزجاجية طبقة شفافة داخل الواجهة وليست تمويهًا أو شفافية لسطح ويندوز خلفها.")));
         var glass=Select(panel,L("Glass opacity","عتامة البطاقات الزجاجية"),new[]{"80%","88%","96%","100%"},
             Array.IndexOf(new[]{80,88,96,100},draft.I("workspaceGlass",96)),i=>{
@@ -188,41 +237,6 @@ internal sealed partial class MainWindow
         var gradients=Toggle(panel,L("Quiet gradients","تدرجات هادئة"),draft.B("workspaceGradients",true),value=>{if(!rendering){draft["workspaceGradients"]=value;QueueAppearancePreview();}});
         AutomationProperties.SetAutomationId(gradients,"Ouzen.Appearance.Gradients");
 
-        var fonts=Ar?new[]{"حرمتان (مضمّن)","Segoe UI (النظام)","نسخ نوتو","رقعة (للعناوين)","ثلث (للعناوين)"}
-            :new[]{"Harmattan (bundled)","Segoe UI (system)","Noto Naskh","Ruq’ah (headings)","Thuluth (headings)"};
-        for(int i=2;i<fonts.Length;i++)
-            if(InstalledArabicFamily(ArabicFontIds[i])==null)fonts[i]+=L(" · not installed"," · غير مثبّت");
-        var selected=draft.S("arabicTypeface","harmattan");
-        var preview=Txt("أوزن لسطح المكتب",22,true,fg,true);
-        void Preview(string id)
-        {
-            var family=InstalledArabicFamily(id);
-            preview.FlowDirection=FlowDirection.RightToLeft;
-            preview.FontFamily=family is null or "Harmattan" ? ArabicBold
-                : new FontFamily(family+", "+BundledArabicBold+", Segoe UI");
-        }
-        var combo=Select(panel,L("Arabic typeface","الخط العربي"),fonts,Array.IndexOf(ArabicFontIds,selected));
-        AutomationProperties.SetAutomationId(combo,"Ouzen.Appearance.ArabicFont");
-        var status=Hint("");
-        combo.SelectionChanged+=(_,_)=>
-        {
-            if(combo.SelectedIndex<0)return;
-            var id=ArabicFontIds[combo.SelectedIndex];
-            if(InstalledArabicFamily(id)==null)
-            {
-                status.Text=L("This font is not installed. The saved typeface is unchanged.","هذا الخط غير مثبّت. لم يتغيّر اختيار الخط المحفوظ.");
-                return;
-            }
-            draft["arabicTypeface"]=id;
-            Preview(id);
-            status.Text=id is "ruqah" or "thuluth"
-                ?L("Applies to Arabic headings; menus and controls stay readable.","ينطبق على العناوين العربية؛ تبقى القوائم والأزرار بخط مقروء.")
-                :"";
-            QueueAppearancePreview();
-        };
-        Preview(selected);
-        panel.Children.Add(Box(preview,10));
-        panel.Children.Add(status);
         var sounds=Toggle(panel,L("Interface sounds (off by default)","أصوات الواجهة (مطفأة افتراضيًا)"),draft.B("uiSounds"),value=>
         {
             if(rendering)return;

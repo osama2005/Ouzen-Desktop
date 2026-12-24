@@ -9,7 +9,7 @@ using System.Text.Json;
 namespace Ouzen.Files;
 
 /// <summary>Only local paths. No automatic indexing, network shares, external services or shell takeover.</summary>
-internal static class LocalFileManager
+internal static partial class LocalFileManager
 {
     internal const int ScanLimit = 30_000, ResultLimit = 4_000, CopyTreeLimit = 30_000;
     internal const long TextPreviewLimit = 256 * 1024, ImagePreviewLimit = 16 * 1024 * 1024;
