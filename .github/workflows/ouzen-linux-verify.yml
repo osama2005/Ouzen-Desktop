@@ -1,0 +1,117 @@
+name: Ouzen Linux native verification
+on:
+  push:
+    branches: [ouzen-linux-verify-r1]
+permissions:
+  contents: read
+jobs:
+  plasma-linux:
+    if: github.ref == 'refs/heads/ouzen-linux-verify-r1'
+    runs-on: ubuntu-latest
+    container:
+      image: debian:13
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Debian 13 Plasma 6 test dependencies
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates dbus-x11 xvfb x11-utils xdotool             plasma-desktop plasma-workspace kwin-x11 kpackagetool6 fonts-noto-core fonts-dejavu-core             python3 python3-pyside6.qtwidgets python3-pyside6.qtdbus python3-pyside6.qtgui python3-pyside6.qttest             qml6-module-qtquick-window qml6-module-qtquick-layouts qml6-module-qtquick-controls
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Verify inert stage and extract exact Linux candidate
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path, PurePosixPath
+          import hashlib, json, os, stat, subprocess, zipfile
+          base=Path(os.environ["GITHUB_WORKSPACE"])
+          stage="c0f392f9416aadfe8ec7dc46b3e4bbacfb6f189a"; stable="e060bfec2e44043b9eb31044cc8f66a7210e3779"; head=os.environ["GITHUB_SHA"]
+          zip_name="OuzenDesktop-Linux-source-r1.zip"; workflow=".github/workflows/ouzen-linux-verify.yml"; expected_sha="26eeca18261b41c1370fcf9200f31b01a9f346786c4963967e267a1ea0fab61d"; expected_bytes=39140
+          expected=json.loads(r"""{"linux/README.md":{"sha256":"2340b99928e8f60f259a64f6b6f6acea6248f56e94197b7dcf194fce812c6ee9","bytes":4173},"linux/assets/ouzen-desktop-linux.svg":{"sha256":"3ad57dcc8b817dcd7d952392a27c900246d39451f1a0a3a5d6b1b389661beb37","bytes":1064},"linux/packaging/build-deb.sh":{"sha256":"9a7a45145f5ae2a0d765ab9eaa03e9eefdf451baf95618bbe8c66994a6c64b75","bytes":2249},"linux/packaging/ouzen-desktop-linux":{"sha256":"7cd8a0ce0cbc2d279ad4bbd92fdcd4f339270deb8a74ee4b7a39a365014e4956","bytes":138},"linux/packaging/ouzen-desktop-linux.desktop":{"sha256":"0b1ba7ae97ab53d5bb3e4e730f693d6a891147f49e50e71bc9f41dd29a846041","bytes":330},"linux/requirements.txt":{"sha256":"855570f6a80ee6b32bf82fe8a72123339322e8be0ee2c57937e989f72b01d7ab","bytes":45},"linux/src/ouzen_linux/__init__.py":{"sha256":"1f4495f1c25d90101b828b84282c4947fe9d27a5e4d48286979c699d6daec9ce","bytes":55},"linux/src/ouzen_linux/app.py":{"sha256":"3062d4dc6d5dc90bc31337eaad59bb728eeb3381b0905b8e7c3056068f320cc6","bytes":30064},"linux/src/ouzen_linux/core.py":{"sha256":"916f3877092ddb7a92b8153a3d360cda5a0083feb1562f4eb2068e1906d4d3e3","bytes":6151},"linux/src/ouzen_linux/plasma.py":{"sha256":"8b2035939b37c256617461665507f7f512f14350972c21bff03b47324b1d2295","bytes":14897},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/contents/config/main.xml":{"sha256":"7af892ab57729f3a01b3ba342199339ab97e9936c7632c8180cd883670a134d5","bytes":299},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/contents/ui/main.qml":{"sha256":"2f8f579637fa2081c07ba3f984589bce816700a6a09074d75ac864aa233cd9c4","bytes":3343},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/metadata.json":{"sha256":"5d6b17c081e1cd925ed2c8e1f3b7eedd14274b24df8c34330ccb19983f2368ee","bytes":523},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/contents/config/main.xml":{"sha256":"98e6b8f715fda15e10c85be2c6b422c861368df8ef47ddedb1bf2aa8dc4d2a75","bytes":365},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/contents/ui/main.qml":{"sha256":"b404b100f7a5b8dd475f7dd105182fa64557db98aa3892d8da9ac066a59120a9","bytes":2031},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/metadata.json":{"sha256":"fc72c0c4d380918e6fff0daa1c825d829d78c37367d3ae5b035927594be35d21","bytes":507},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/contents/config/main.xml":{"sha256":"e2a0fdfce8bf22707f9e08429dbce828f27ce7b6d676e25ef101a1aea6397cd6","bytes":361},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/contents/ui/main.qml":{"sha256":"109d65040585043fe7dc2bd4a88a6d66a57dc8aac0f415f8e322c31f9e52e79c","bytes":3559},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/metadata.json":{"sha256":"9cc1dddad48900a4a4d088bfb6b44eac50eeaf4745e545b2243db81016254d9c","bytes":515},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.marker/contents/ui/main.qml":{"sha256":"9e101890fa4e050ca1c44dc026f8a43f63f70911244b0bf96e1e1226b627f64a","bytes":688},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.marker/metadata.json":{"sha256":"2b3e8c355500654678b4c920df97fa257ed0241ed7492986ef7c9c987881c18b","bytes":528},"linux/tests/ci/plasma-session.sh":{"sha256":"b9e7cbfbb979555db0c22684cbd4a4bd7cb97ba073854fc3fa1976889a953e95","bytes":2205},"linux/tests/ci/plasma_runtime.py":{"sha256":"2b2734e70c9bcd618b6cd2b854d3d9744003325554890745d86fbe2286a88fa6","bytes":12001},"linux/tests/ci/verify-linux.yml":{"sha256":"89ea7bec5f93b8c6fdf86c15a1ed72aaa84d6efa449d494a18f784d3979e2b02","bytes":3154},"linux/tests/test_core.py":{"sha256":"e4e3a21bf93b48e5ccda97914865e027c6f7bcb1ee31821c4a9c7a6773b883dc","bytes":1604},"linux/tests/test_plasma_model.py":{"sha256":"08d81297c3def7185b54a405d5c5ef456e678655069c44a1ea620c4d56545a74","bytes":4473}}""")
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          def git(*args):return subprocess.check_output(["git",*args],cwd=base)
+          def parents(commit):return git("rev-list","--parents","-n1",commit).decode().split()
+          def change(before,after):
+              return git("diff-tree","--no-commit-id","--name-status","-z","-r",before,after).decode().rstrip("\0").split("\0")
+          assert git("rev-parse","HEAD").decode().strip()==head
+          assert parents(stage)==[stage,stable], "Stage is not exact single child of stable base"
+          assert parents(head)==[head,stage], "Workflow is not exact single child of inert stage"
+          assert change(stable,stage)==["A",zip_name], "Stage is not an inert ZIP-only commit"
+          assert change(stage,head)==["A",workflow], "Workflow commit changes unexpected paths"
+          for name in (zip_name,workflow):
+              assert git("ls-tree",head,"--",name).decode().startswith("100644 blob "), "Expected regular non-executable committed file"
+          archive_path=base/zip_name
+          assert archive_path.is_file() and not archive_path.is_symlink()
+          data=archive_path.read_bytes()
+          assert len(data)==expected_bytes and sha(data)==expected_sha, "Archive identity mismatch"
+          assert not (base/"linux").exists() and not (base/"linux").is_symlink()
+          assert not (base/"linux-evidence").exists() and not (base/"linux-evidence").is_symlink()
+          verified={}
+          with zipfile.ZipFile(archive_path) as z:
+              infos=z.infolist()
+              assert len(infos)==len(expected)==26 and len({i.filename for i in infos})==26
+              assert {i.filename for i in infos}==set(expected)
+              assert sum(i.file_size for i in infos)<=4*1024*1024
+              for i in infos:
+                  p=PurePosixPath(i.filename)
+                  mode=i.external_attr>>16
+                  assert p.parts[0]=="linux" and not p.is_absolute() and ".." not in p.parts and "\\" not in i.filename
+                  assert not i.is_dir() and (stat.S_IFMT(mode) in (0,stat.S_IFREG)) and 0<i.file_size<=1024*1024
+                  pin=expected[i.filename]
+                  assert i.file_size==pin["bytes"]
+                  raw=z.read(i)
+                  assert len(raw)==pin["bytes"] and sha(raw)==pin["sha256"], "Archive member mismatch"
+                  verified[i.filename]=raw
+          # No extraction until every member is independently validated. No overwrite.
+          (base/"linux").mkdir()
+          for name,raw in verified.items():
+              dest=base/name
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              assert all(not (base.joinpath(*PurePosixPath(name).parts[:n])).is_symlink() for n in range(1,len(PurePosixPath(name).parts)+1))
+              with dest.open("xb") as f:f.write(raw)
+              assert sha(dest.read_bytes())==expected[name]["sha256"]
+          out=base/"linux-evidence";out.mkdir()
+          (out/"source-receipt.json").write_text(json.dumps({"schema":1,"source_archive_sha256":expected_sha,"source_archive_bytes":expected_bytes,"stable":stable,"staging_commit":stage,"checkout":head,"files":expected},indent=2)+"\n")
+          print("PASS inert stage, exact verification child, exact extracted source",len(verified),"members")
+          PYTHON
+      - name: Build and install exact candidate package
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/linux"
+          # Linux source lives in a platform-specific directory; Windows is never modified.
+          PYTHONPATH="$ROOT/src" python3 -m unittest discover -s "$ROOT/tests" -v
+          mkdir -p "$GITHUB_WORKSPACE/linux-evidence/package" "$GITHUB_WORKSPACE/linux-evidence/runtime"
+          bash "$ROOT/packaging/build-deb.sh" "$GITHUB_WORKSPACE/linux-evidence/package"
+          DEB="$GITHUB_WORKSPACE/linux-evidence/package/ouzen-desktop-linux_1.0.0_all.deb"
+          sha256sum "$DEB" > "$GITHUB_WORKSPACE/linux-evidence/package/SHA256SUMS"
+          dpkg-deb --contents "$DEB" > "$GITHUB_WORKSPACE/linux-evidence/package/contents.txt"
+          apt-get install -y --no-install-recommends "$DEB"
+          dpkg-query -W ouzen-desktop-linux plasma-desktop plasma-workspace > "$GITHUB_WORKSPACE/linux-evidence/package/installed-versions.txt"
+          test "$(dpkg-query -W -f='${Version}' ouzen-desktop-linux)" = 1.0.0
+          PYTHONPATH=/usr/lib/ouzen-desktop-linux python3 -c 'from pathlib import Path;import ouzen_linux;assert Path(ouzen_linux.__file__).resolve().is_relative_to(Path("/usr/lib/ouzen-desktop-linux"))'
+          PYTHONPATH=/usr/lib/ouzen-desktop-linux python3 -m unittest discover -s "$ROOT/tests" -v
+          SHA="$(sha256sum "$DEB" | cut -d' ' -f1)"
+          echo "OUZEN_DEB_SHA=$SHA" >> "$GITHUB_ENV"
+      - name: Exercise actual Plasma 6 X11 with a disposable account
+        run: |
+          set -euo pipefail
+          HOME_DIR="$(mktemp -d /tmp/ouzen-linux-ci-XXXXXXXX)"
+          useradd -M -d "$HOME_DIR" -s /bin/bash ouzenqa
+          chown -R ouzenqa:ouzenqa "$HOME_DIR" "$GITHUB_WORKSPACE/linux-evidence/runtime"
+          runuser -u ouzenqa -- env HOME="$HOME_DIR" GITHUB_ACTIONS=true OUZEN_LINUX_QA=1 OUZEN_DEB_SHA="$OUZEN_DEB_SHA"             bash "$GITHUB_WORKSPACE/linux/tests/ci/plasma-session.sh" "$GITHUB_WORKSPACE/linux-evidence/runtime"
+          test -s "$GITHUB_WORKSPACE/linux-evidence/runtime/runtime-receipt.json"
+          sha256sum -c "$GITHUB_WORKSPACE/linux-evidence/package/SHA256SUMS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Ouzen-Linux-native-evidence
+          path: linux-evidence/
+          retention-days: 5
+          if-no-files-found: error
