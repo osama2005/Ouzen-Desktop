@@ -1,0 +1,2061 @@
+# LOCAL REVIEW TEMPLATE. Do not stage or execute until root verifies docs commit.
+# 50 exact same-byte reviewed runtime successes and complete immutable inputs.
+name: Ouzen Desktop 1.10.0 exact verified release
+'on':
+  push:
+    branches: [ouzen-110-final-release-staging]
+    paths: ['.github/workflows/ouzen-desktop-v110-release.yml']
+permissions: {}
+concurrency:
+  group: ouzen-desktop-exact-v110-delivery
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-110-final-release-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: 'osama2005/Ouzen-Desktop'
+      BASE: '203dc014defc99b63418b50b97816e2e23fa6864'
+      BASE_TREE: 'c5dd949b40fe88969523b6580e1eb075c912c709'
+      PRODUCT_TREE: '72e2d88d467add30aec1b6430b65e2d943ccb976'
+      FINAL_TREE: '5906040769a77091a9d5174cc17c02b12c51b310'
+      PRODUCT_COMMIT: '3ae5da19e3ea8fa5f723a6a7982e888721423161'
+      DOCS_COMMIT: '988b43fbc15da466285b51cc203a06e5c1ec5f20'
+      PRODUCT_PATCH_SHA: 'f71ac5a6dcd090d2d52f74a611aeed2f70586f6a34e34b827a4671ecf0acf963'
+      PRODUCT_PATCH_BYTES: '701558'
+      DOCS_SHA: '5ec873e5da6c75284885e33b59700ae11fe82ad0612e041624840b75ea721c9b'
+      DOCS_BYTES: '7320701'
+      PREVIOUS: 'v1.9.0'
+      PREVIOUS_TAG_SHA: '203dc014defc99b63418b50b97816e2e23fa6864'
+      VERSION: 'v1.10.0'
+      SOURCE_REF: 'ouzen-v110-verified-release-source'
+      EXE_SHA: '9e71747f5520949ed1cda1718c7df5924f15244b81f6584cfeff90698b02f168'
+      PORTABLE_SHA: '3099c7c0f1e391f6857a40798f079f2e47b5c9cdee10d92fba5be73ca17fa3d6'
+      GATE_SHA: '9a3a31c61b1ac7ca35ed4f9f6cc8f17dab3fd98882325062cfd197f274041b08'
+      PINS_SHA: '9dc268cad3bd91659323cc1507dae40f8b71dd8d2e598c63cfcee9afe513aed7'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact staged ancestry and all reviewed immutable inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          for n in BASE BASE_TREE PRODUCT_TREE FINAL_TREE PRODUCT_COMMIT DOCS_COMMIT PREVIOUS_TAG_SHA; do [[ "${!n}" =~ ^[0-9a-f]{40}$ ]]; done
+          for n in PRODUCT_PATCH_SHA DOCS_SHA EXE_SHA PORTABLE_SHA GATE_SHA PINS_SHA; do [[ "${!n}" =~ ^[0-9a-f]{64}$ ]]; done
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $DOCS_COMMIT" ]]
+          [[ "$(git rev-list --parents -n1 "$DOCS_COMMIT")" == "$DOCS_COMMIT $PRODUCT_COMMIT" ]]
+          [[ "$(git rev-list --parents -n1 "$PRODUCT_COMMIT")" == "$PRODUCT_COMMIT $BASE" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'A\t.github/workflows/ouzen-desktop-v110-release.yml' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$DOCS_COMMIT")" == $'A\touzen-110-reviewed-docs.zip' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$PRODUCT_COMMIT")" == $'A\touzen-110-product.patch' ]]
+          [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$PREVIOUS_TAG_SHA" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          input="$RUNNER_TEMP/ouzen-110-final-input"
+          mkdir -m 700 "$input"
+          git show "$PRODUCT_COMMIT:ouzen-110-product.patch" > "$input/product.patch"
+          git show "$DOCS_COMMIT:ouzen-110-reviewed-docs.zip" > "$input/docs.zip"
+          [[ "$(stat -c %s "$input/product.patch")" == "$PRODUCT_PATCH_BYTES" && "$(stat -c %s "$input/docs.zip")" == "$DOCS_BYTES" ]]
+          (cd "$input"; printf '%s  %s\n' "$PRODUCT_PATCH_SHA" product.patch "$DOCS_SHA" docs.zip | sha256sum --strict --check -)
+          cat > "$input/verify.py" <<'OUZEN_VERIFY_PY'
+          #!/usr/bin/env python3
+          """Hosted read-only exact release gate; only writes disposable local output."""
+          import argparse,base64,hashlib,json,os,pathlib,re,shutil,struct,subprocess,zipfile
+          from contextlib import ExitStack
+          from collections import Counter
+          if not __debug__: raise SystemExit('Do not run with -O')
+          def need(x,msg): 
+              if not x: raise RuntimeError(msg)
+          def sha(x):return hashlib.sha256(x).hexdigest()
+          def fsha(p):
+              with pathlib.Path(p).open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          def hex40(x):return isinstance(x,str) and re.fullmatch(r'[0-9a-f]{40}',x)
+          def hex64(x):return isinstance(x,str) and re.fullmatch(r'[0-9a-f]{64}',x)
+          def ident(x):return type(x) is int and x>0
+          def blob(x):return hashlib.sha1(b'blob '+str(len(x)).encode()+b'\0'+x).hexdigest()
+          def unique(rows,key):
+              d={r[key]:r for r in rows};need(len(d)==len(rows),'duplicate '+key);return d
+          def J(data):
+              def pairs(rows):
+                  d=dict(rows);need(len(d)==len(rows),'duplicate JSON key');return d
+              return json.loads(data,object_pairs_hook=pairs)
+          def cli(*args,cwd=None):return subprocess.check_output(args,cwd=cwd)
+          def exact(data,p):
+              need(ident(p['size']) and hex64(p['sha256']) and len(data)==p['size'] and sha(data)==p['sha256'],'bytes mismatch')
+          def exact_file(path,p):
+              need(path.is_file() and not path.is_symlink() and ident(p['size']) and hex64(p['sha256']) and path.stat().st_size==p['size'] and fsha(path)==p['sha256'],'file pin mismatch '+str(path))
+          def members(z):
+              d={};case=set()
+              for i in z.infolist():
+                  p=pathlib.PurePosixPath(i.filename)
+                  need(p.parts and not p.is_absolute() and all(x not in ('.','..') for x in p.parts) and chr(92) not in i.filename and ':' not in i.filename,'unsafe zip path')
+                  need(i.filename.casefold() not in case and (i.external_attr>>16)&0o170000 in (0,0o040000,0o100000),'unsafe/duplicate member')
+                  case.add(i.filename.casefold())
+                  if not i.is_dir():d[i.filename]=i
+              return d
+          def steps(job,required):
+              for name in required:need(sum(x['name']==name and x['conclusion']=='success' for x in job['steps'])==1,'mandatory job step missing '+job['name']+' / '+name)
+          A=argparse.ArgumentParser()
+          for name in ('pins','patch','docs','output','checkout'):A.add_argument('--'+name,type=pathlib.Path,required=True)
+          a=A.parse_args();P=J(a.pins.read_bytes())
+          R='osama2005/Ouzen-Desktop';VERSION='v1.10.0';PREFIX='OuzenDesktop-1.10.0'
+          BASE='203dc014defc99b63418b50b97816e2e23fa6864';TREE='72e2d88d467add30aec1b6430b65e2d943ccb976'
+          R3_RUN=51584702331;R3_HEAD='27cd522962e41d7bd1dfeac10eed391f49e383b0';R3_STAGE='df555acd2adde354aeb4365e47fb281be3be3756'
+          need(P['reviewed'] is True and P['repo']==R and P['version']=='1.10.0' and P['base']==BASE and P['product_tree']==TREE,'wrong candidate')
+          need(os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_ACTIONS')=='true','official hosted gate only')
+          out=a.output.resolve();runner=pathlib.Path(os.environ['RUNNER_TEMP']).resolve()
+          need(out.is_relative_to(runner) and out!=runner and not out.exists(),'unsafe output')
+          out.mkdir(mode=0o700);(out/'artifacts').mkdir();(out/'package').mkdir()
+          def get(path):return J(cli('gh','api',f'repos/{R}/{path}'))
+          def prev():
+              v=get('releases/tags/v1.9.0');rec={k:v[k] for k in ('id','tag_name','target_commitish','draft','prerelease')}
+              rec['assets']=sorted([{k:a[k] for k in ('id','name','size','digest')} for a in v['assets']],key=lambda x:x['id'])
+              need(rec==P['previous']['release'] and get('git/ref/tags/v1.9.0')['object']['sha']==BASE,'previous stable changed')
+              need(get('git/ref/heads/main')['object']['sha']==BASE and get('releases/latest')['tag_name']=='v1.9.0','stable base/latest changed')
+              need(not any(x['tag_name']==VERSION for page in J(cli('gh','api','--paginate','--slurp',f'repos/{R}/releases?per_page=100')) for x in page),'target already exists')
+          prev()
+          def artifact(a,run):
+              need(ident(a['id']) and ident(a['size']) and hex64(a['sha256']) and a['expired'] is False,'bad artifact pin')
+              x=get('actions/artifacts/'+str(a['id']))
+              need(x['id']==a['id'] and x['name']==a['name'] and not x['expired'] and x['size_in_bytes']==a['size'] and x['digest']=='sha256:'+a['sha256'],'artifact metadata differs')
+              need(x['workflow_run']['id']==run['run_id'] and x['workflow_run']['head_sha']==run['head'],'artifact wrong run')
+              dest=out/'artifacts'/(str(a['id'])+'.zip')
+              with dest.open('xb') as f:subprocess.check_call(['gh','api','--allow-escape-sequences',f"repos/{R}/actions/artifacts/{a['id']}/zip"],stdout=f)
+              exact_file(dest,a);return dest
+          expected=set(P['lanes']);need(len(P['lanes'])==len(expected)==50,'50 lanes required')
+          r3=P['runs'][0]
+          need((r3['run_id'],r3['head'],r3['stage'],r3['branch'],r3['path'])==(R3_RUN,R3_HEAD,R3_STAGE,'ouzen-110-verify-r3','.github/workflows/ouzen-110-verify.yml'),'wrong original R3 run')
+          def jobs(desc,original):
+              need(ident(desc['run_id']) and hex40(desc['head']) and hex40(desc['stage']) and re.fullmatch(r'ouzen-110-[a-z0-9-]+',desc['branch']) and re.fullmatch(r'\.github/workflows/ouzen-110-[a-z0-9-]+\.yml',desc['path']),'bad run pin')
+              run=get('actions/runs/'+str(desc['run_id']))
+              need(run['head_sha']==desc['head'] and run['head_branch']==desc['branch'] and run['path']==desc['path'] and run['run_attempt']==1 and run['status']=='completed' and run['conclusion'] in ('success','failure'),'wrong/incomplete run')
+              head=get('commits/'+desc['head']);stage=get('commits/'+desc['stage'])
+              need([x['sha'] for x in head['parents']]==[desc['stage']] and [x['sha'] for x in stage['parents']]==[BASE],'wrong run ancestry')
+              pins=unique(desc['files'],'path');actual=unique(head['files']+stage['files'],'filename')
+              need(set(pins)==set(actual) and len(head['files'])==1 and head['files'][0]['filename']==desc['path'],'wrong staged file scope')
+              if original:need(set(pins)=={desc['path'],'.github/qa/ouzen-110-product.patch','.github/qa/ouzen-110-external-qa.zip'},'original R3 scope differs')
+              for name,p in pins.items():
+                  x=actual[name];need(p['status']==x['status']=='added' and x['sha']==p['blob'] and hex40(p['blob']),'unreviewed fixture')
+                  need(name==desc['path'] or re.fullmatch(r'\.github/qa/[A-Za-z0-9._-]+\.(ps1|cpp|json|zip|patch|yml)',name),'unsafe run staged path')
+                  j=get('git/blobs/'+p['blob']);need(j['encoding']=='base64' and j['sha']==p['blob'] and j['size']==p['size'],'staged blob metadata differs')
+                  raw=base64.b64decode(j['content']);exact(raw,p);need(blob(raw)==p['blob'],'staged Git blob differs')
+                  if original and name.endswith('product.patch'):need(sha(raw)==P['patch']['sha256'],'R3 patch differs')
+              api=get('actions/runs/'+str(desc['run_id'])+'/jobs?per_page=100')
+              want=unique(desc['jobs'],'id');actual=unique(api['jobs'],'id')
+              need(api['total_count']==len(actual)==len(want)<=100 and set(want)==set(actual),'job scope differs')
+              for i,p in want.items():
+                  j=actual[i];need(j['run_id']==desc['run_id'] and j['head_sha']==desc['head'] and j['name']==p['name'] and j['conclusion']==p['conclusion'] and j['status']=='completed' and j['conclusion'] in ('success','failure'),'job metadata differs')
+              return unique(api['jobs'],'name')
+          alljobs=[];winners={};last_failed={};seen=set()
+          mandatory=['Require fresh disposable runtime account','Verify exact official artifact identity and package/test hashes before any product execution','Exercise actual same-byte uninstrumented production lane','Reject actual motion errors in candidate-owned log','Stage bounded synthetic runtime evidence within workspace','Retain scoped actual runtime logs and actual fixture screenshots']
+          for ix,d in enumerate(P['runs']):
+              need(d['run_id'] not in seen,'duplicate run');seen.add(d['run_id'])
+              js=jobs(d,ix==0);alljobs.append(js)
+              if ix==0:
+                  build=js.pop('build');need(build['conclusion']=='success','original build failed')
+                  steps(build,['Confirm exact two-commit stage and materialize isolated LF product source','Validate toolchain and run all pure C++ and managed fixtures','Build exact uninstrumented product, pinned Rust organizer, and installer','Independently verify actual PE metadata and package exact immutable bytes','Retain verified uninstrumented candidate assets (not a release)','Retain separate exact regression scripts, never publish'])
+              lanes={}
+              for n,j in js.items():
+                  m=re.fullmatch(r'production-runtime \(([a-z0-9-]+)\)',n);need(m,'unexpected job '+n);lanes[m.group(1)]=j
+              need(set(lanes)==(expected if ix==0 else set(d['rerun_lanes'])),'wrong lane scope')
+              if ix:need(set(lanes) and set(lanes)<=set(last_failed) and not set(lanes)&set(winners),'supplement is not only unresolved failures')
+              for lane,j in lanes.items():
+                  before=last_failed.get(lane);prior=d.get('previous_failures',{}).get(lane)
+                  if ix:need(prior==before,'supplement not pinned to immediately prior failed job')
+                  if j['conclusion']=='success':
+                      steps(j,mandatory+( ['Confirm exact supplemental two-commit scope and reviewed fixture syntax'] if ix else []))
+                      winners[lane]=(ix,j,prior);last_failed.pop(lane,None)
+                  else:last_failed[lane]={'run_id':d['run_id'],'job_id':j['id']}
+          need(set(winners)==expected and not last_failed,'not all 50 exact runtime lanes passed')
+          package=P['package_files'];arts=unique(r3['artifacts'],'name')
+          prod=arts[PREFIX+'-verified-build-not-release'];qa=arts[PREFIX+'-regression-scripts-not-release']
+          pzip=artifact(prod,r3);qzip=artifact(qa,r3);exact_file(a.patch,P['patch'])
+          need(set(package)=={PREFIX+'-x64-Setup.exe',PREFIX+'-x64-Portable.zip',PREFIX+'-Source.zip'},'wrong package set')
+          with zipfile.ZipFile(pzip) as z:
+              need(set(members(z))==set(package)|{'SHA256SUMS.txt','run-provenance.txt'},'package artifact scope differs')
+              sums={}
+              for line in z.read('SHA256SUMS.txt').decode('ascii').splitlines():
+                  h,n=line.split('  ',1);need(n not in sums,'duplicate package checksum');sums[n]=h
+              need(sums=={n:p['sha256'] for n,p in package.items()},'package SHA manifest differs')
+              prov=z.read('run-provenance.txt').decode('ascii').splitlines()
+              for line in ('base='+BASE,'baseTree='+P['base_tree'],'productTree='+TREE,'productPatch='+P['patch']['sha256'],'verificationCommit='+R3_HEAD):need(line in prov,'package provenance missing '+line)
+              for n,p in package.items():
+                  need(z.getinfo(n).file_size==p['size'],'package member size')
+                  dest=out/'package'/n
+                  with z.open(n) as src,dest.open('xb') as dst:shutil.copyfileobj(src,dst)
+                  exact_file(dest,p)
+          with zipfile.ZipFile(qzip) as z:
+              need(set(members(z))==set(P['test_specs']),'regression archive scope')
+              for n,p in P['test_specs'].items():exact(z.read(n),{'size':p['size'],'sha256':p['sha']})
+          portable=out/'package'/(PREFIX+'-x64-Portable.zip');source=out/'package'/(PREFIX+'-Source.zip');portable_sha=package[portable.name]['sha256']
+          with zipfile.ZipFile(portable) as z:
+              files=members(z)
+              for n,k in [('Ouzen.Desktop.UI.exe','ui_sha'),('Ouzen.Desktop.Core.exe','core_sha'),('OuzenDesktop.exe','launcher_sha')]:
+                  need(n in files and sha(z.read(n))==P[k],'portable executable identity '+n)
+          def permissible(lane,path):
+              if re.fullmatch(r'runtime/(ui|engine|startup)\.log|runtime/Files-[A-Za-z0-9_-]+\.png',path):return True
+              group=path.split('/')[0];n=path.split('/')[-1]
+              patterns={'screens':('screens-',r'[A-Za-z0-9_-]+\.png|capture-manifest-(EN|AR)\.json'),
+                'extra-screens':('extra-screens-',r'[A-Za-z0-9_-]+\.png|capture-manifest-(EN|AR)\.json'),
+                'quicktools':('quicktools-',r'[A-Za-z0-9_-]+\.png'),'batch':('batch-',r'batch-rename-(EN|AR)\.(png|json)'),
+                'studio':('studio-',r'Studio-[A-Za-z0-9_-]+\.png'),'desktop-map':('desktop-map-',r'desktop-map-[A-Za-z0-9_-]+\.png'),
+                'personalization':('personalize-',r'Personalization-Center[A-Za-z0-9_-]*\.png'),
+                'collection-faces':('collection-faces-',r'Collection-[A-Za-z0-9_-]+\.png'),
+                'dashboard':('dashboard-',r'Dashboard-(Wide|Narrow)-(en|ar)\.png'),'lime-appearance':('lime-appearance-',r'Lime-Dark-Applied-(EN|AR)\.png'),
+                'organizer':('organizer-roll',r'pecofence-settings-EN\.png'),'desktop-dock':('desktop-dock',r'DesktopDock-(DirectSettings|Live)\.png'),
+                'full-wallpaper':('full-wallpaper',r'full-wallpaper-results\.json'),'auto-update':('auto-update-check',r'auto-update-evidence\.json')}
+              if group not in patterns or path!=group+'/'+n:return False
+              l,pat=patterns[group];return (lane in (l+'en',l+'ar') if l.endswith('-') else lane==l) and bool(re.fullmatch(pat,n))
+          DOC=P['docs'];exact_file(a.docs,{'size':DOC['zip_size'],'sha256':DOC['zip_sha256']})
+          with ExitStack() as stack:
+              z=stack.enter_context(zipfile.ZipFile(a.docs));allfiles=members(z)
+              raw=z.read(DOC['receipt']);exact(raw,{'size':DOC['receipt_size'],'sha256':DOC['receipt_sha256']});rec=J(raw)
+              need(rec['schema']==3 and rec['repository']==R and rec['version']=='1.10.0' and rec['base']==BASE and rec['product_tree_sha']==TREE and rec['product_patch_sha256']==P['patch']['sha256'],'docs receipt wrong build')
+              need(rec['product_artifact_id']==prod['id'] and rec['test_artifact_id']==qa['id'] and rec['portable_sha256']==portable_sha and rec['ui_sha256']==P['ui_sha'] and rec['core_sha256']==P['core_sha'] and rec['launcher_sha256']==P['launcher_sha'],'docs package differs')
+              rr=unique(rec['runtime_lanes'],'lane');need(set(rr)==expected,'docs must cover all 50 exact lanes')
+              evidence={};ids=set()
+              for lane,record in rr.items():
+                  ix,job,prior=winners[lane];d=P['runs'][ix]
+                  expected_name=PREFIX+'-production-'+lane+'-evidence' if ix==0 else d['evidence_names'][lane]
+                  item=unique(d['artifacts'],'name')[expected_name]
+                  need(record['run_id']==d['run_id'] and record['head_sha']==d['head'] and record['job_id']==job['id'] and record['artifact_id']==item['id'] and record['artifact_name']==item['name'] and record['artifact_size']==item['size'] and record['artifact_sha256']==item['sha256'],'wrong docs lane receipt')
+                  need(item['id'] not in ids,'duplicate evidence artifact');ids.add(item['id'])
+                  evz=stack.enter_context(zipfile.ZipFile(artifact(item,d)));evmembers=members(evz)
+                  evraw=evz.read('evidence-receipt.json');need(0<len(evraw)<=1_000_000,'receipt size');ev=J(evraw)
+                  need(ev['schema']==1 and str(ev['runId'])==str(d['run_id']) and str(ev['attempt'])=='1' and ev['verificationCommit']==d['head'] and ev['productTree']==TREE and ev['portableSha']==portable_sha and ev['uiSha']==P['ui_sha'] and ev['coreSha']==P['core_sha'] and ev['launcherSha']==P['launcher_sha'] and ev['lane']==lane and ev['exerciseOutcome']=='success','wrong exact runtime receipt')
+                  if ix:
+                      need(ev['originalVerificationCommit']==R3_HEAD and str(ev['originalRunId'])==str(R3_RUN) and str(ev['originalFailedJobId'])==str(next(x['id'] for x in r3['jobs'] if x['name']=='production-runtime ('+lane+')')),'supplement wrong original')
+                      need(str(ev['productArtifactId'])==str(prod['id']) and ev['productArtifactDigest']==prod['sha256'] and str(ev['qaArtifactId'])==str(qa['id']) and ev['qaArtifactDigest']==qa['sha256'] and ev['sourceSha']==package[source.name]['sha256'] and str(ev['sourceBytes'])==str(package[source.name]['size']),'supplement changed build')
+                      if prior['run_id']!=R3_RUN:need(str(ev['previousSupplementRunId'])==str(prior['run_id']) and str(ev['previousSupplementFailedJobId'])==str(prior['job_id']),'supplement wrong latest failed job')
+                  rows=unique(ev['files'],'file');need(len(rows)<=64 and set(evmembers)==set(rows)|{'evidence-receipt.json'},'unreceipted evidence')
+                  for n,p in rows.items():
+                      need(permissible(lane,n) and type(p['bytes']) is int and 0<=p['bytes']<=32*1024*1024 and hex64(p['sha256']),'unapproved evidence '+n)
+                      need(evmembers[n].file_size==p['bytes'],'evidence length')
+                      b=evz.read(n);need(sha(b)==p['sha256'],'evidence bytes differ')
+                      if n=='runtime/ui.log':need(b'Transition unavailable' not in b and b'Dialog motion unavailable' not in b,'actual motion error')
+                  evidence[item['id']]=(lane,evz,rows)
+              # Recapture never replaces the already successful functional lane.
+              capture_runs=P.get('capture_runs',[])+([P['capture_run']] if P.get('capture_run') is not None else [])
+              all_cap_rows=unique(rec.get('capture_lanes',[]),'lane')
+              cap_seen=set();cap_origins=set()
+              need(len(capture_runs)<=2 and len({c['run_id'] for c in capture_runs})==len(capture_runs),'only distinct reviewed capture chain allowed')
+              for cap in capture_runs:
+                  all_allowed={'quicktools-en':(159447643044,'quicktools/quick-focus-en.png'),
+                    'dashboard-en':(159447651142,'dashboard/Dashboard-Narrow-en.png'),
+                    'dashboard-ar':(159447651067,'dashboard/Dashboard-Narrow-ar.png')}
+                  second=cap['branch']=='ouzen-110-recapture-r3b'
+                  allowed_captures=({'quicktools-en':all_allowed['quicktools-en']} if second else all_allowed)
+                  need(cap['run_id'] not in seen and cap['branch'] in ('ouzen-110-recapture-r3','ouzen-110-recapture-r3b') and cap['branch'] not in cap_origins and cap['path']=='.github/workflows/'+cap['branch']+'.yml','wrong capture-only run identity')
+                  cap_origins.add(cap['branch'])
+                  fixture_hashes=({'.github/qa/QuickToolsWindowsCheck.ps1':'afcb0f5590d82ca29210777814ca714bf5b2357736ac84071a2e50ddc8526da3'} if second else {
+                    '.github/qa/QuickToolsWindowsCheck.ps1':'59a5c120b401c46222536ad71dac2c58957ca0d2159af2cf5744254948597ae9',
+                    '.github/qa/DashboardWindowsCheck.ps1':'afd0cee6b514cb199e133eddc2c01164a6bf30395f3e4bc44ae39ee364a81a66'})
+                  if not second:need((cap['run_id'],cap['head'],cap['stage'])==(51591078996,'dd8374e7c4d18eeb0ea7b4c98293497d0ed00576','6d490f3f443fa131d863f445454d5087a7ae3e6d'),'wrong first capture identity')
+                  else:need((cap['run_id'],cap['head'],cap['stage'])==(51592199184,'0c0e4a411a3d8b1b400c92cb387d7e9acb6897fb','3b1e16504195ffa6825770f6af580fb7aeef5b77'),'wrong second capture identity')
+                  need(set(x['path'] for x in cap['files'])=={cap['path']}|set(fixture_hashes),'capture unexpected staged paths')
+                  need({x['path']:x['sha256'] for x in cap['files'] if x['path']!=cap['path']}==fixture_hashes,'unreviewed capture fixture')
+                  cj=jobs(cap,False);need(set(cj)=={'production-runtime ('+l+')' for l in allowed_captures},'capture matrix differs')
+                  caps={l:x for l,x in all_cap_rows.items() if x['run_id']==cap['run_id']}
+                  need(set(caps)<=set(allowed_captures) and caps and not set(caps)&cap_seen,'explicit unique selected capture success')
+                  if not second and any(x['branch']=='ouzen-110-recapture-r3b' for x in capture_runs):need('quicktools-en' not in caps,'rejected first Focus must not be selected if recaptured')
+                  cap_seen.update(caps)
+                  for l,cr in caps.items():
+                      orig,m=allowed_captures[l];ix,j,_=winners[l]
+                      need(ix==0 and j['id']==orig and j['conclusion']=='success','capture cannot replace original winner')
+                      cjob=cj['production-runtime ('+l+')'];need(cjob['conclusion']=='success','capture job failed')
+                      steps(cjob,mandatory+['Confirm exact supplemental two-commit scope and reviewed fixture syntax'])
+                      item=unique(cap['artifacts'],'name')[PREFIX+('-recapture-r3b-' if second else '-recapture-r3-')+l+'-evidence']
+                      need(cr['run_id']==cap['run_id'] and cr['head_sha']==cap['head'] and cr['job_id']==cjob['id'] and cr['artifact_id']==item['id'] and cr['artifact_name']==item['name'] and cr['artifact_size']==item['size'] and cr['artifact_sha256']==item['sha256'] and cr['source_member']==m,'wrong capture receipt mapping')
+                      need(item['id'] not in ids,'duplicate capture artifact');ids.add(item['id'])
+                      cz=stack.enter_context(zipfile.ZipFile(artifact(item,cap)));cm=members(cz)
+                      raw=cz.read('evidence-receipt.json');need(0<len(raw)<=1000000,'capture receipt size');ev=J(raw)
+                      need(ev['schema']==1 and ev['captureOnly'] is True and str(ev['runId'])==str(cap['run_id']) and str(ev['attempt'])=='1' and ev['verificationCommit']==cap['head'] and ev['productTree']==TREE and ev['portableSha']==portable_sha and ev['uiSha']==P['ui_sha'] and ev['coreSha']==P['core_sha'] and ev['launcherSha']==P['launcher_sha'] and ev['lane']==l and ev['exerciseOutcome']=='success','capture receipt wrong exact runtime')
+                      need(ev['originalVerificationCommit']==R3_HEAD and str(ev['originalRunId'])==str(R3_RUN) and str(ev['originalSuccessfulJobId'])==str(orig),'capture wrong original successful job')
+                      need(str(ev['productArtifactId'])==str(prod['id']) and ev['productArtifactDigest']==prod['sha256'] and str(ev['qaArtifactId'])==str(qa['id']) and ev['qaArtifactDigest']==qa['sha256'] and ev['sourceSha']==package[source.name]['sha256'] and str(ev['sourceBytes'])==str(package[source.name]['size']),'capture changed build')
+                      if second:need(str(ev['previousCaptureRunId'])=='51591078996' and str(ev['previousCaptureJobId'])=='159456309611' and ev['previousCaptureHead']=='dd8374e7c4d18eeb0ea7b4c98293497d0ed00576','second capture previous exact provenance missing')
+                      rows=unique(ev['files'],'file');need(m in rows and set(rows)<={m,'runtime/ui.log','runtime/engine.log','runtime/startup.log'} and set(cm)==set(rows)|{'evidence-receipt.json'},'unapproved capture evidence')
+                      for n,p in rows.items():
+                          need(type(p['bytes']) is int and 0<=p['bytes']<=32*1024*1024 and hex64(p['sha256']) and cm[n].file_size==p['bytes'],'capture member bounds')
+                          b=cz.read(n);need(sha(b)==p['sha256'],'capture byte mismatch')
+                          if n=='runtime/ui.log':need(b'Transition unavailable' not in b and b'Dialog motion unavailable' not in b,'actual motion error on recapture')
+                      evidence[item['id']]=(l,cz,rows)
+              need(cap_seen==set(all_cap_rows),'capture receipt unmatched to reviewed exact capture chain')
+              # Exact native placement limitation retained from prior gate.
+              guard=winners['windows-layout-guard'][1]
+              logs=cli('gh','api','--allow-escape-sequences',f"repos/{R}/actions/jobs/{guard['id']}/logs").decode('utf8')
+              def result(s):return any(re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z '+re.escape(s),l) for l in logs.splitlines())
+              neg=result('PASS native elevated-window exclusion and mutation refusal; POSITIVE non-elevated native layout unavailable on this hosted runner')
+              pos=all(result(v) for v in ('PASS actual native HWND geometry changed','PASS unselected native fixture unchanged','PASS actual same-window geometry undo restored','PASS stale native undo refused'))
+              need(neg!=pos and rec['window_layout_native_outcome']==('elevated-negative-only' if neg else 'ordinary-positive'),'native HWND placement outcome')
+              if neg:
+                  for msg in ('PASS actual elevated synthetic HWNDs excluded from Discover','PASS actual elevated synthetic window excluded from Preview','PASS actual Restore refuses elevated stale synthetic confirmation','PASS actual Undo refuses exact elevated synthetic HWND','PASS both actual elevated fixture geometries unchanged'):need(result(msg),'missing native guard proof')
+              texts={'README.md','README.ar.md','README.en.md','docs/FILE-MANAGER.md','docs/screens/v1.10.0/README.md'}
+              overlays=unique(rec['overlay'],'repo_path');images=set(overlays)-texts
+              need(len(overlays)==DOC['path_count'] and texts<=set(overlays) and 2<=len(images)<=150 and all(re.fullmatch(r'docs/screens/v1\.10\.0/[A-Za-z0-9_-]{1,90}\.png',n) for n in images),'docs overlay scope')
+              need(set(allfiles)=={DOC['receipt']}|{'overlay/'+n for n in overlays},'unreviewed docs members')
+              refs=set();home=set();sources=set()
+              for n,item in overlays.items():
+                  need(allfiles['overlay/'+n].file_size<=10_000_000,'oversize docs file')
+                  raw=z.read('overlay/'+n);exact(raw,item)
+                  if n in texts:
+                      t=raw.decode('utf8');need('\0' not in t and 'REVIEW_' not in t and not re.search(r'\{\{IMAGE|docs/videos/|\.(mp4|webm|mov|avi)\b|(?:docs/)?screens/v1\.(?:[0-9])\.[0-9]+/[^)\s"\']+\.png',t,re.I),'stale/placeholder/video docs')
+                      refs.update(re.findall(r'(?:docs/)?screens/v1\.10\.0/[A-Za-z0-9_-]{1,90}\.png',t))
+                      if n.endswith('v1.10.0/README.md'):
+                          refs.update('docs/screens/v1.10.0/'+x for x in re.findall(r'\]\(\.?/?([A-Za-z0-9_-]{1,90}\.png)\)|(?:src|href)="([A-Za-z0-9_-]{1,90}\.png)"',t) for x in x if x)
+                      if neg and n in ('README.md','README.ar.md','README.en.md'):
+                          limitation='Positive native placement of non-elevated windows was not verified on this hosted runner.' if n=='README.en.md' else 'لم يُتحقّق من تحريك نوافذ الحساب العادي على هذا الخادم المستضاف.'
+                          need(limitation in t,'native placement limitation omitted')
+                  else:
+                      need(item['visual_review']=='approved-actual-capture','not reviewed screenshot')
+                      lane,evz,rows=evidence[item['source_artifact_id']];member=item['source_member']
+                      need(member in rows and member.endswith('.png') and raw==evz.read(member),'screenshot differs from winning actual capture')
+                      pair=(item['source_artifact_id'],member);need(pair not in sources,'duplicate screenshot source');sources.add(pair)
+                      need(raw[:8]==b'\x89PNG\r\n\x1a\n' and raw[12:16]==b'IHDR','invalid PNG')
+                      w,h=struct.unpack('>II',raw[16:24]);need(0<w<=8192 and 0<h<=8192 and (w,h)==(item['width'],item['height']),'screenshot dimensions')
+                      locale=item['locale'];need(locale in ('ar','en') and (lane in ('files-capture','organizer-roll','desktop-dock') or lane.endswith('-'+locale)),'screenshot language differs')
+                      if lane in ('organizer-roll','desktop-dock'):need(locale=='en','native fixture language')
+                      group='extra-screens' if lane.startswith('extra-screens-') else 'screens' if lane.startswith('screens-') else None
+                      if group:
+                          manifest=J(evz.read(group+'/capture-manifest-'+locale.upper()+'.json'))
+                          need(manifest['productPortableSha']==portable_sha and manifest['locale']==locale and isinstance(manifest['skipped'],list),'capture manifest scope')
+                          capture=unique(manifest['captures'],'file')[pathlib.PurePosixPath(member).name]
+                          need(capture['sha256']==item['sha256'] and capture['width']==w and capture['height']==h and capture['locale']==locale and capture['productPortableSha']==portable_sha and capture['capture']=='physical pixels, candidate-owned window only' and capture['exeSha']==P['ui_sha'],'capture manifest mismatch')
+                          if pathlib.PurePosixPath(member).name.lower()==f'home-{locale}.png':home.add(locale)
+                  dest=out/'docs'/n;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
+              normalized={x if x.startswith('docs/') else 'docs/'+x for x in refs}
+              need(normalized==images and home=={'ar','en'},'every fresh screenshot must be linked; actual home AR/EN required')
+              # Root visual review must explicitly account for every available genuine PNG
+              # that is not included (optional failure/blank/occlusion/duplicate etc).
+              available={(aid,n) for aid,(lane,evz,rows) in evidence.items() for n in rows if n.endswith('.png')}
+              omissions={(x['source_artifact_id'],x['source_member']) for x in rec['omitted_screenshots'] if x.get('reason','').strip()}
+              need(not sources&omissions and sources|omissions==available,'all actual available screenshots must be reviewed or explicitly omitted')
+          wt=out/'source-worktree';checkout=a.checkout.resolve()
+          need(cli('git','rev-parse',BASE+'^{tree}',cwd=checkout).decode().strip()==P['base_tree'],'base tree differs')
+          subprocess.check_call(['git','-c','core.autocrlf=false','worktree','add','--detach',str(wt),BASE],cwd=checkout)
+          def git(*a):return cli('git','-c','core.autocrlf=false',*a,cwd=wt)
+          need(not git('status','--porcelain'),'dirty baseline')
+          git('apply','--check','--index','--',str(a.patch.resolve()));git('apply','--index','--',str(a.patch.resolve()))
+          need(git('write-tree').decode().strip()==TREE,'product tree differs')
+          paths=set(git('diff','--cached','--name-only','-z').decode().split('\0'))-{''}
+          need(len(paths)==P['patch']['paths'] and all(not x.startswith(('.github/','docs/screens/')) and x not in ('README.md','README.ar.md','README.en.md') for x in paths),'product scope differs')
+          wanted={}
+          for row in git('ls-tree','-r','-z',TREE).decode().split('\0'):
+              if not row:continue
+              meta,n=row.split('\t',1);mode,typ,b=meta.split();need(mode in ('100644','100755') and typ=='blob' and n not in wanted,'unsafe Git tree');wanted[n]=b
+          with zipfile.ZipFile(source) as z:
+              need(set(members(z))==set(wanted),'source archive differs')
+              for n,b in wanted.items():
+                  raw=z.read(n);need(blob(raw)==b and raw==git('cat-file','blob',b),'source byte mismatch '+n)
+          need(paths.intersection(overlays)<={'docs/FILE-MANAGER.md'},'non-document product overlap')
+          for n in overlays:
+              dest=wt/n;dest.parent.mkdir(parents=True,exist_ok=True)
+              if n in images:need(not dest.exists(),'refuse overwrite current screenshot')
+              dest.write_bytes((out/'docs'/n).read_bytes())
+          git('add','--',*sorted(overlays))
+          need(set(git('diff','--cached','--name-only','-z').decode().split('\0'))-{''}==paths|set(overlays),'final changed scope')
+          need(git('write-tree').decode().strip()==DOC['final_tree'] and not git('diff','--name-only').strip(),'final tree mismatch')
+          prev()
+          (out/'gate-success.json').write_text(json.dumps({'schema':1,'version':'1.10.0','productTree':TREE,'finalTree':DOC['final_tree'],'verifiedLanes':50,'groupCounts':dict(Counter(str(P['runs'][ix]['run_id']) for ix,_,_ in winners.values())),'nativeLayoutOutcome':rec['window_layout_native_outcome']},indent=2)+'\n')
+          print('PASS 50 exact same-byte runtime lanes, complete source/evidence and reviewed fresh docs; no remote writes')
+          OUZEN_VERIFY_PY
+          cat > "$input/pins.json" <<'OUZEN_PINS_JSON'
+          {
+            "base": "203dc014defc99b63418b50b97816e2e23fa6864",
+            "base_tree": "c5dd949b40fe88969523b6580e1eb075c912c709",
+            "capture_runs": [
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17770495574,
+                    "name": "OuzenDesktop-1.10.0-recapture-r3-dashboard-ar-evidence",
+                    "sha256": "7f073e6cf4a28c367b21f319f21e9974abfafe4624ca10a6daeb78616d56e604",
+                    "size": 65962
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770416714,
+                    "name": "OuzenDesktop-1.10.0-recapture-r3-quicktools-en-evidence",
+                    "sha256": "070bc9308b2fd23d365be80f98eca5e96b60caa1ba907a4f6a53e7093ed88124",
+                    "size": 26814
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769179375,
+                    "name": "OuzenDesktop-1.10.0-recapture-r3-dashboard-en-evidence",
+                    "sha256": "e234300249f96738b3bd6728437069a4904dd801e6ffc15a33b0b3c2c98eb578",
+                    "size": 66463
+                  }
+                ],
+                "branch": "ouzen-110-recapture-r3",
+                "files": [
+                  {
+                    "blob": "39c7939e8e348fdd39012b1085d1402817e7e4ef",
+                    "path": ".github/workflows/ouzen-110-recapture-r3.yml",
+                    "sha256": "b315c9ae94fc150177b31ab7db01ce64bead229c3895a56f14224e3509bf244f",
+                    "size": 70206,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "4cd3008e39f15702d9d94e0177e74f9169d642c2",
+                    "path": ".github/qa/DashboardWindowsCheck.ps1",
+                    "sha256": "afd0cee6b514cb199e133eddc2c01164a6bf30395f3e4bc44ae39ee364a81a66",
+                    "size": 19014,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "417bb01604602c5e0b23e3046b95a717cd1fd96a",
+                    "path": ".github/qa/QuickToolsWindowsCheck.ps1",
+                    "sha256": "59a5c120b401c46222536ad71dac2c58957ca0d2159af2cf5744254948597ae9",
+                    "size": 36839,
+                    "status": "added"
+                  }
+                ],
+                "head": "dd8374e7c4d18eeb0ea7b4c98293497d0ed00576",
+                "jobs": [
+                  {
+                    "conclusion": "success",
+                    "id": 159456309611,
+                    "name": "production-runtime (quicktools-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159456309951,
+                    "name": "production-runtime (dashboard-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159456310023,
+                    "name": "production-runtime (dashboard-ar)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-recapture-r3.yml",
+                "run_id": 51591078996,
+                "stage": "6d490f3f443fa131d863f445454d5087a7ae3e6d"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17771246727,
+                    "name": "OuzenDesktop-1.10.0-recapture-r3b-quicktools-en-evidence",
+                    "sha256": "aff8e7e8c21a6398a6c7eeb7d16542007181d87161ac7eccc17c7bebf5a0d514",
+                    "size": 25750
+                  }
+                ],
+                "branch": "ouzen-110-recapture-r3b",
+                "files": [
+                  {
+                    "blob": "5f1ff76ea024d6204920ec2bcfe7257c23d34385",
+                    "path": ".github/workflows/ouzen-110-recapture-r3b.yml",
+                    "sha256": "386f72ff75fee8f2e77dbd0075b19bbe6cfceb7b8c01604cd6c8c1e8ef9d3349",
+                    "size": 73095,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "c62f21c9a851868d60cb473b174f6e67a309f49f",
+                    "path": ".github/qa/QuickToolsWindowsCheck.ps1",
+                    "sha256": "afcb0f5590d82ca29210777814ca714bf5b2357736ac84071a2e50ddc8526da3",
+                    "size": 37103,
+                    "status": "added"
+                  }
+                ],
+                "head": "0c0e4a411a3d8b1b400c92cb387d7e9acb6897fb",
+                "jobs": [
+                  {
+                    "conclusion": "success",
+                    "id": 159460052911,
+                    "name": "production-runtime (quicktools-en)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-recapture-r3b.yml",
+                "run_id": 51592199184,
+                "stage": "3b1e16504195ffa6825770f6af580fb7aeef5b77"
+              }
+            ],
+            "core_sha": "47dd6cd83621259c3a33ee3c92f90379e02dba3c7d75f7c655ca07c9612e85de",
+            "docs": {
+              "final_tree": "5906040769a77091a9d5174cc17c02b12c51b310",
+              "path_count": 113,
+              "receipt": "ouzen-v110-delivery-receipt.json",
+              "receipt_sha256": "deb190d782e3a3b972ed4cb4b96e7b6f825da34622ddd061ed7371cab6c52213",
+              "receipt_size": 69347,
+              "zip_sha256": "5ec873e5da6c75284885e33b59700ae11fe82ad0612e041624840b75ea721c9b",
+              "zip_size": 7320701
+            },
+            "lanes": [
+              "files-en",
+              "files-ar",
+              "files-capture",
+              "lifecycle",
+              "chrome-en",
+              "chrome-ar",
+              "organizer-roll",
+              "workspace",
+              "installer-upgrade",
+              "dock-widgets",
+              "grid-motion",
+              "quicktools-en",
+              "quicktools-ar",
+              "named-appearance-en",
+              "named-appearance-ar",
+              "windows-layout-guard",
+              "packb-theme-en",
+              "packb-theme-ar",
+              "packb-schedule-en",
+              "packb-schedule-ar",
+              "packb-shortcuts-en",
+              "packb-shortcuts-ar",
+              "packb-overview-en",
+              "packb-overview-ar",
+              "screens-en",
+              "screens-ar",
+              "batch-en",
+              "batch-ar",
+              "studio-en",
+              "studio-ar",
+              "desktop-map-en",
+              "desktop-map-ar",
+              "adaptive-performance",
+              "personalize-en",
+              "personalize-ar",
+              "extra-screens-en",
+              "extra-screens-ar",
+              "static-wallpaper",
+              "dock-motion",
+              "lime-appearance-en",
+              "lime-appearance-ar",
+              "dashboard-en",
+              "dashboard-ar",
+              "collection-faces-en",
+              "collection-faces-ar",
+              "full-wallpaper",
+              "wallpaper-accent-en",
+              "wallpaper-accent-ar",
+              "auto-update-check",
+              "desktop-dock"
+            ],
+            "launcher_sha": "4ba1321a8a459bba35f05e1b23bb162f5365435e152ebaabea76ead20fdfa37e",
+            "package_files": {
+              "OuzenDesktop-1.10.0-Source.zip": {
+                "sha256": "2f0babc2f8eaaedabc0c1e52f869e796d93b5f3f990209806e30e0d8feb1c04f",
+                "size": 14249298
+              },
+              "OuzenDesktop-1.10.0-x64-Portable.zip": {
+                "sha256": "3099c7c0f1e391f6857a40798f079f2e47b5c9cdee10d92fba5be73ca17fa3d6",
+                "size": 109595746
+              },
+              "OuzenDesktop-1.10.0-x64-Setup.exe": {
+                "sha256": "9e71747f5520949ed1cda1718c7df5924f15244b81f6584cfeff90698b02f168",
+                "size": 74762018
+              }
+            },
+            "patch": {
+              "paths": 94,
+              "sha256": "f71ac5a6dcd090d2d52f74a611aeed2f70586f6a34e34b827a4671ecf0acf963",
+              "size": 701558
+            },
+            "previous": {
+              "release": {
+                "assets": [
+                  {
+                    "digest": "sha256:f796906180970af899410b1440800b3166122542dc669782e284a0dcc14fc9b6",
+                    "id": 933553984,
+                    "name": "SHA256SUMS.txt",
+                    "size": 297
+                  },
+                  {
+                    "digest": "sha256:d1d95d594452ee54f609ab1cf11889a6f1da7c5eefaf7964fd324e4b7d79ac2f",
+                    "id": 933553986,
+                    "name": "OuzenDesktop-1.9.0-Source.zip",
+                    "size": 14125405
+                  },
+                  {
+                    "digest": "sha256:97ec90b8a055d32a9993b9b5a48a9a85f39f005de793ce2d9213b5bdf0819ead",
+                    "id": 933553989,
+                    "name": "OuzenDesktop-1.9.0-x64-Setup.exe",
+                    "size": 74663743
+                  },
+                  {
+                    "digest": "sha256:53b22a01ee265a1006bf7b28fdcb335e414a998486517abc67cd96e0e04498c6",
+                    "id": 933553993,
+                    "name": "OuzenDesktop-1.9.0-x64-Portable.zip",
+                    "size": 109487365
+                  }
+                ],
+                "draft": false,
+                "id": 495888537,
+                "prerelease": false,
+                "tag_name": "v1.9.0",
+                "target_commitish": "203dc014defc99b63418b50b97816e2e23fa6864"
+              },
+              "tag_sha": "203dc014defc99b63418b50b97816e2e23fa6864"
+            },
+            "product_tree": "72e2d88d467add30aec1b6430b65e2d943ccb976",
+            "repo": "osama2005/Ouzen-Desktop",
+            "reviewed": true,
+            "runs": [
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17770285556,
+                    "name": "OuzenDesktop-1.10.0-production-desktop-dock-evidence",
+                    "sha256": "bf2512fbb58e30ee9df98cbb3a18c20638cf27c23e1f256bec222701cae5864d",
+                    "size": 815
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770260174,
+                    "name": "OuzenDesktop-1.10.0-production-collection-faces-en-evidence",
+                    "sha256": "3f7b5a54ee2a143128974ea4ef0d9f61f79a5d6cf9b3c38f7b4825da38d82793",
+                    "size": 158377
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770230722,
+                    "name": "OuzenDesktop-1.10.0-production-lime-appearance-ar-evidence",
+                    "sha256": "8ec42ec0acce76f6428655bf7ab81f430e4e67e30cbdfe0970d215d456fb29a3",
+                    "size": 70533
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770230643,
+                    "name": "OuzenDesktop-1.10.0-production-lime-appearance-en-evidence",
+                    "sha256": "50e8624f36101adc68235a709d609ec6cc4a4214f16669c3bb9007c0714f8ac4",
+                    "size": 73377
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770160832,
+                    "name": "OuzenDesktop-1.10.0-production-static-wallpaper-evidence",
+                    "sha256": "117347218b6fa414d72c451fd05716c4cde4e98cf4ceecf95f03fdc67a11746e",
+                    "size": 903
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770130091,
+                    "name": "OuzenDesktop-1.10.0-production-personalize-ar-evidence",
+                    "sha256": "d430c48d963a9fc55b015783628ec217a57fc45e1ae0f6b3f989020857cbca27",
+                    "size": 152710
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770125066,
+                    "name": "OuzenDesktop-1.10.0-production-extra-screens-en-evidence",
+                    "sha256": "757d6dd95b34daea5c703753f1afaf5f7165aa58b0bd6fc5fc6001bd6117dd8f",
+                    "size": 259473
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770080175,
+                    "name": "OuzenDesktop-1.10.0-production-personalize-en-evidence",
+                    "sha256": "0208e4690a498179b22e5da9c4cbf43c31a500b0af66a6998f24db609dc806a8",
+                    "size": 161774
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770000984,
+                    "name": "OuzenDesktop-1.10.0-production-auto-update-check-evidence",
+                    "sha256": "cf25934a45be3e3cd1fa00f065d13e235e78b19eebdabf5d86b634b20a3f85e7",
+                    "size": 979
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769985158,
+                    "name": "OuzenDesktop-1.10.0-production-packb-schedule-en-evidence",
+                    "sha256": "438ff21d426ac931c354816c5ec0f254cbd4a3853f89913d463973ce445eb6ce",
+                    "size": 1267
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769965410,
+                    "name": "OuzenDesktop-1.10.0-production-packb-overview-en-evidence",
+                    "sha256": "cad3e2fcf7675e0c5c3d27f9a64e7b8b0de9af8cbf9b3cbd756c70d0495041e6",
+                    "size": 1276
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769915239,
+                    "name": "OuzenDesktop-1.10.0-production-packb-theme-en-evidence",
+                    "sha256": "14abb134adb72f107ecbdce6150acd3b92b81a69827f9604de50e32d7d3cd11b",
+                    "size": 1264
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769885494,
+                    "name": "OuzenDesktop-1.10.0-production-quicktools-ar-evidence",
+                    "sha256": "cf38d1bbc155e6cf7ffcfe9150eaff674edd596059eb46d0427c4809742709b5",
+                    "size": 25234
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769881747,
+                    "name": "OuzenDesktop-1.10.0-production-studio-ar-evidence",
+                    "sha256": "178b2db7241afe9b4281a616d592cf57815602d3f70f2a5537d813c4b160d395",
+                    "size": 306371
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769821043,
+                    "name": "OuzenDesktop-1.10.0-production-extra-screens-ar-evidence",
+                    "sha256": "78f4204e8c1a7dd2bfd9cfcbeb2743fc094bfcc7843dcd9ea915f6ac9dcb5022",
+                    "size": 266059
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769820744,
+                    "name": "OuzenDesktop-1.10.0-production-batch-en-evidence",
+                    "sha256": "50cdb9f6ae54e602d4d5383aa7d26625e93523851a51a5676bbb2d7ddf6d93ff",
+                    "size": 66269
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769790917,
+                    "name": "OuzenDesktop-1.10.0-production-wallpaper-accent-en-evidence",
+                    "sha256": "153624efb2b583489e246dd38a757077f46c1b8ee008c7439bdfa293a97bf355",
+                    "size": 1319
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769755637,
+                    "name": "OuzenDesktop-1.10.0-production-studio-en-evidence",
+                    "sha256": "1bb9e50403f31f3f9de0aa020c5c22ef36758871050fc3d2bd3e20613081a10f",
+                    "size": 315693
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769722250,
+                    "name": "OuzenDesktop-1.10.0-production-dock-motion-evidence",
+                    "sha256": "26442185bce459586afbaf2c43422309f6a5f8bec07bbe75d999a821b4d4b5f1",
+                    "size": 531
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769710664,
+                    "name": "OuzenDesktop-1.10.0-production-packb-overview-ar-evidence",
+                    "sha256": "fd3174dce32f076f23ee942fab6accfb71bc63cc083260793210eb48ab6feb07",
+                    "size": 1276
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769685227,
+                    "name": "OuzenDesktop-1.10.0-production-workspace-evidence",
+                    "sha256": "be0a91e3d2a6b2973e4408a6f6c1ce35fede85c89e214aee88819fb15e7289cf",
+                    "size": 1359
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769651402,
+                    "name": "OuzenDesktop-1.10.0-production-chrome-ar-evidence",
+                    "sha256": "e5d2c3c3c8ea20649dbece392953e21072c017590c6a8dd5add1445274f37475",
+                    "size": 1274
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769641596,
+                    "name": "OuzenDesktop-1.10.0-production-full-wallpaper-evidence",
+                    "sha256": "7684a98a4eef277753391da8f131383b9f2a6dc55f22cff66cfbafb79aa59113",
+                    "size": 2114
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769580483,
+                    "name": "OuzenDesktop-1.10.0-production-installer-upgrade-evidence",
+                    "sha256": "a69d7737dca871269b1396d8210bc87301dc0d276882e588ba48983e35c668b7",
+                    "size": 1267
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769578285,
+                    "name": "OuzenDesktop-1.10.0-production-desktop-map-en-evidence",
+                    "sha256": "bc04af7558e62b3d69d355f0eb8742d2f80d064fcbfa5366c5193b3a4d4df0d7",
+                    "size": 115507
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769572158,
+                    "name": "OuzenDesktop-1.10.0-production-packb-shortcuts-ar-evidence",
+                    "sha256": "037a9d144a5dd31197e876c16ddaa65f0f05919e8afca49747f47672dab15163",
+                    "size": 1275
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769543576,
+                    "name": "OuzenDesktop-1.10.0-production-dashboard-ar-evidence",
+                    "sha256": "eea7c12d6f0ae8a2cb7b8ec41a52cd1d452c1d0b4b4fbc3d5dfeb79ae352d092",
+                    "size": 188531
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769466203,
+                    "name": "OuzenDesktop-1.10.0-production-screens-ar-evidence",
+                    "sha256": "53a4580f86de3825c559fc13fc0e78aac1e2dad81e0ef2b9ed9ba60c22c07560",
+                    "size": 938701
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769332376,
+                    "name": "OuzenDesktop-1.10.0-production-desktop-map-ar-evidence",
+                    "sha256": "b697715a365c1fbe37dea023567dac8aac39abb62b390f9c8f60f4effd7a8a81",
+                    "size": 113727
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769297651,
+                    "name": "OuzenDesktop-1.10.0-regression-scripts-not-release",
+                    "sha256": "38eab9c8bad74315916dc1d62f18afeaabff9b889b4b9cb430a0855ead5725f3",
+                    "size": 710814
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769288531,
+                    "name": "OuzenDesktop-1.10.0-production-adaptive-performance-evidence",
+                    "sha256": "7f5d0a40f241173922574b29dffe79b437edcb381ba52711fc66c3d9834b664c",
+                    "size": 1356
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769241782,
+                    "name": "OuzenDesktop-1.10.0-production-screens-en-evidence",
+                    "sha256": "cc9d2db3981ccc0d8ecbe54d1f7b28fa099dd3ed27436adfe2bc5238241521b8",
+                    "size": 929614
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769177377,
+                    "name": "OuzenDesktop-1.10.0-production-packb-schedule-ar-evidence",
+                    "sha256": "8b594231d0ba7785a49ee613d1e8f32f6c82e1bfd962c07a8c564fbbbab75b42",
+                    "size": 1266
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769121696,
+                    "name": "OuzenDesktop-1.10.0-production-quicktools-en-evidence",
+                    "sha256": "273a59b5f41a1220163e25606d12ff8aaf3c748839bc1d2ba9027f7f6c7fa764",
+                    "size": 26498
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768988336,
+                    "name": "OuzenDesktop-1.10.0-production-dashboard-en-evidence",
+                    "sha256": "2d384440b59a9efac7b2b3905cf225e47ea76cc9071fb16fdd332d2b65a180d2",
+                    "size": 184297
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768977518,
+                    "name": "OuzenDesktop-1.10.0-production-grid-motion-evidence",
+                    "sha256": "f5f2bb540a1634f59604001e3868fe2d47aa5e2582bd700dabf7c43cca28decc",
+                    "size": 532
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768958685,
+                    "name": "OuzenDesktop-1.10.0-production-lifecycle-evidence",
+                    "sha256": "a6e04b3f192ce2a65aea4f2a5cae624efeb4a56e6f61267951ba36a78b05a790",
+                    "size": 1429
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768794703,
+                    "name": "OuzenDesktop-1.10.0-verified-build-not-release",
+                    "sha256": "2362670d9fe9b18bc03406e9c1938918b235c3873b837727ad00578cd47185c6",
+                    "size": 198608493
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768772825,
+                    "name": "OuzenDesktop-1.10.0-production-dock-widgets-evidence",
+                    "sha256": "976f117df18759b36760d61a66aa40321f5a013765056474f9059a498f0e248d",
+                    "size": 533
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768702175,
+                    "name": "OuzenDesktop-1.10.0-production-files-capture-evidence",
+                    "sha256": "913b18fc1030b43484711a8c18d80bdc78c27ec79b9e834cf932922e811c8d98",
+                    "size": 364096
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768678333,
+                    "name": "OuzenDesktop-1.10.0-production-named-appearance-ar-evidence",
+                    "sha256": "f62c98ba747d9e0fc3746acb24642435afd3298d5816de9eb1e839f444f186d2",
+                    "size": 1352
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768668623,
+                    "name": "OuzenDesktop-1.10.0-production-batch-ar-evidence",
+                    "sha256": "45d7472d66df03c198df413372d219d06047479147c689305d378b74f5d4b451",
+                    "size": 64806
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768568436,
+                    "name": "OuzenDesktop-1.10.0-production-collection-faces-ar-evidence",
+                    "sha256": "804bb6562b1b8f51ac8fac6135d47b1c9fb468eb852e317834700b37111e9642",
+                    "size": 166992
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768532500,
+                    "name": "OuzenDesktop-1.10.0-production-files-en-evidence",
+                    "sha256": "4c0af534e897e5aaefdb8a3f6f7fe93f4040b7fc96ef971a2440df5aef09e4ea",
+                    "size": 1266
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768483632,
+                    "name": "OuzenDesktop-1.10.0-production-wallpaper-accent-ar-evidence",
+                    "sha256": "8daf8a77bdae98080d79d95f577b9ac265a0f4bf419b85e082dfcd4032e786ac",
+                    "size": 1319
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768462887,
+                    "name": "OuzenDesktop-1.10.0-production-named-appearance-en-evidence",
+                    "sha256": "29ffb98cc9e50903db051379185adbc9f7468430e57b9f1c45ea4976f6772c4c",
+                    "size": 1337
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768408716,
+                    "name": "OuzenDesktop-1.10.0-production-chrome-en-evidence",
+                    "sha256": "c2c1c493775ffad44b4c3a9d8437ba0a985b231ad3fe1c23d8eb1293229337d2",
+                    "size": 1268
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768309189,
+                    "name": "OuzenDesktop-1.10.0-production-packb-theme-ar-evidence",
+                    "sha256": "7a51e1cab407e814dd7703ba40eb6bab5de7e65fc734f9c8f056b3792caa8378",
+                    "size": 1270
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768133558,
+                    "name": "OuzenDesktop-1.10.0-production-windows-layout-guard-evidence",
+                    "sha256": "e944481ad1a7f19a4a43d75badec418fc63833d28df5c673ba2c843b514edf8b",
+                    "size": 541
+                  },
+                  {
+                    "expired": false,
+                    "id": 17768044997,
+                    "name": "OuzenDesktop-1.10.0-production-packb-shortcuts-en-evidence",
+                    "sha256": "3913823d8a73f2700bbd911a2464705d49f57623c086d3baee4eb46656c9e32d",
+                    "size": 1271
+                  },
+                  {
+                    "expired": false,
+                    "id": 17767879874,
+                    "name": "OuzenDesktop-1.10.0-production-files-ar-evidence",
+                    "sha256": "e1edae52a6914b464c7c1bf2a2ffef8410c041ecd30198e99c1766b9f3482596",
+                    "size": 1265
+                  },
+                  {
+                    "expired": false,
+                    "id": 17767479953,
+                    "name": "OuzenDesktop-1.10.0-production-organizer-roll-evidence",
+                    "sha256": "4e942a606efe46792abbe229fb52776ff915dcbaf0ab946f1a3cec903aa412c8",
+                    "size": 40302
+                  }
+                ],
+                "branch": "ouzen-110-verify-r3",
+                "files": [
+                  {
+                    "blob": "18bb8d00ea091d9e67f63510b69afbc24bbbdb36",
+                    "path": ".github/workflows/ouzen-110-verify.yml",
+                    "sha256": "6d082c9d6ea7f4c90219bc9e175647ea078f71383c7c4bbd8096e5f61f112788",
+                    "size": 99073,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "ac300afef95ce7ed2d8eb45721f439711a0b06b7",
+                    "path": ".github/qa/ouzen-110-external-qa.zip",
+                    "sha256": "c22d64435787cd01c6546860f7f02ee569cb069f5d5de8199bf0a972fc0452c8",
+                    "size": 181148,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "fea2018f9e3323199cf403d0f374380889065358",
+                    "path": ".github/qa/ouzen-110-product.patch",
+                    "sha256": "f71ac5a6dcd090d2d52f74a611aeed2f70586f6a34e34b827a4671ecf0acf963",
+                    "size": 701558,
+                    "status": "added"
+                  }
+                ],
+                "head": "27cd522962e41d7bd1dfeac10eed391f49e383b0",
+                "jobs": [
+                  {
+                    "conclusion": "success",
+                    "id": 159435107100,
+                    "name": "build"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642954,
+                    "name": "production-runtime (installer-upgrade)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642956,
+                    "name": "production-runtime (files-capture)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642960,
+                    "name": "production-runtime (chrome-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642964,
+                    "name": "production-runtime (dock-widgets)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642975,
+                    "name": "production-runtime (chrome-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642978,
+                    "name": "production-runtime (quicktools-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642996,
+                    "name": "production-runtime (named-appearance-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447642997,
+                    "name": "production-runtime (files-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643011,
+                    "name": "production-runtime (grid-motion)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643034,
+                    "name": "production-runtime (named-appearance-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643044,
+                    "name": "production-runtime (quicktools-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643048,
+                    "name": "production-runtime (organizer-roll)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643054,
+                    "name": "production-runtime (files-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643072,
+                    "name": "production-runtime (lifecycle)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643091,
+                    "name": "production-runtime (workspace)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447643202,
+                    "name": "production-runtime (windows-layout-guard)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447645750,
+                    "name": "production-runtime (packb-theme-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447645801,
+                    "name": "production-runtime (packb-schedule-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447645838,
+                    "name": "production-runtime (packb-theme-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447645853,
+                    "name": "production-runtime (packb-shortcuts-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447645872,
+                    "name": "production-runtime (packb-shortcuts-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447645880,
+                    "name": "production-runtime (packb-schedule-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447646088,
+                    "name": "production-runtime (packb-overview-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447646121,
+                    "name": "production-runtime (screens-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447646125,
+                    "name": "production-runtime (packb-overview-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447646127,
+                    "name": "production-runtime (screens-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447647848,
+                    "name": "production-runtime (batch-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648002,
+                    "name": "production-runtime (studio-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648043,
+                    "name": "production-runtime (studio-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648046,
+                    "name": "production-runtime (batch-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648330,
+                    "name": "production-runtime (adaptive-performance)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648339,
+                    "name": "production-runtime (desktop-map-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648354,
+                    "name": "production-runtime (desktop-map-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648515,
+                    "name": "production-runtime (personalize-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648677,
+                    "name": "production-runtime (personalize-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447648943,
+                    "name": "production-runtime (extra-screens-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447650520,
+                    "name": "production-runtime (extra-screens-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447650660,
+                    "name": "production-runtime (static-wallpaper)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159447650664,
+                    "name": "production-runtime (dock-motion)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447650755,
+                    "name": "production-runtime (lime-appearance-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447651067,
+                    "name": "production-runtime (dashboard-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447651142,
+                    "name": "production-runtime (dashboard-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447651163,
+                    "name": "production-runtime (lime-appearance-ar)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159447651359,
+                    "name": "production-runtime (collection-faces-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447651598,
+                    "name": "production-runtime (full-wallpaper)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159447651621,
+                    "name": "production-runtime (collection-faces-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447652956,
+                    "name": "production-runtime (wallpaper-accent-en)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447653148,
+                    "name": "production-runtime (wallpaper-accent-ar)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159447653484,
+                    "name": "production-runtime (desktop-dock)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159447653653,
+                    "name": "production-runtime (auto-update-check)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-verify.yml",
+                "run_id": 51584702331,
+                "stage": "df555acd2adde354aeb4365e47fb281be3be3756"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17770765174,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3-dock-motion-evidence",
+                    "sha256": "4dbb648fdd9c061c5a208f059d9bf3bc63944f0f13d0370065773717dd2163a6",
+                    "size": 1036
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770610259,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3-collection-faces-en-evidence",
+                    "sha256": "dec2bce840c6cad702b1f11e673f18d5cff1756f98d9ea378121197efc580c9d",
+                    "size": 679112
+                  },
+                  {
+                    "expired": false,
+                    "id": 17770023521,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3-desktop-dock-evidence",
+                    "sha256": "e0fbed966db79bda078d1d359e55c7c0847ba7033fd175b12a9954d399cbaafc",
+                    "size": 1052
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769133273,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3-collection-faces-ar-evidence",
+                    "sha256": "54236c8810159cc318628203e12313fbf360f71594bd5c876d14682feae2beb5",
+                    "size": 712061
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3",
+                "evidence_names": {
+                  "collection-faces-ar": "OuzenDesktop-1.10.0-supplemental-r3-collection-faces-ar-evidence",
+                  "collection-faces-en": "OuzenDesktop-1.10.0-supplemental-r3-collection-faces-en-evidence",
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3-desktop-dock-evidence",
+                  "dock-motion": "OuzenDesktop-1.10.0-supplemental-r3-dock-motion-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "87b43139340885e1b00eb7174e4ced9320c97162",
+                    "path": ".github/workflows/ouzen-110-supplement-r3.yml",
+                    "sha256": "69c6ae3fced70c10707dd9428480c091b0067af391edb925ed2f8c5967d9caef",
+                    "size": 72789,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "49ab2bbbfcb3a6fe112559113a71ae5ed8538ac5",
+                    "path": ".github/qa/CollectionFacesWindowsCheck.ps1",
+                    "sha256": "47b55ef2412ac351f048b7c3a644ce93285d11b9638acf3d22f4982d0b3df6a3",
+                    "size": 32457,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "ba391c6146ba4072871cff1abc42b2a6b46a12f6",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "dc09b95eeb68cef3c0aeff4ff9980854a9d356e23b86ab626b47ced696df9e2f",
+                    "size": 31587,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "9aa65e5452c647d1573b19e0bf9dbf68fef1b43d",
+                    "path": ".github/qa/DockMotionWindowsCheck.ps1",
+                    "sha256": "8c5125942272d08d76f4866b932d2b2cb82ad7023afef1a1361b701881906852",
+                    "size": 26128,
+                    "status": "added"
+                  }
+                ],
+                "head": "653871bbdf7dec800ea2721b9eed4713f76db22a",
+                "jobs": [
+                  {
+                    "conclusion": "failure",
+                    "id": 159454553373,
+                    "name": "production-runtime (desktop-dock)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159454553644,
+                    "name": "production-runtime (dock-motion)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159454553691,
+                    "name": "production-runtime (collection-faces-en)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159454553849,
+                    "name": "production-runtime (collection-faces-ar)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3.yml",
+                "previous_failures": {
+                  "collection-faces-ar": {
+                    "job_id": 159447651621,
+                    "run_id": 51584702331
+                  },
+                  "collection-faces-en": {
+                    "job_id": 159447651359,
+                    "run_id": 51584702331
+                  },
+                  "desktop-dock": {
+                    "job_id": 159447653484,
+                    "run_id": 51584702331
+                  },
+                  "dock-motion": {
+                    "job_id": 159447650664,
+                    "run_id": 51584702331
+                  }
+                },
+                "rerun_lanes": [
+                  "collection-faces-ar",
+                  "collection-faces-en",
+                  "desktop-dock",
+                  "dock-motion"
+                ],
+                "run_id": 51590553406,
+                "stage": "b309dc6255a2f867732b719739c4d450397482a3"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17770149401,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3b-collection-faces-ar-evidence",
+                    "sha256": "ac8ad6eae0605492aa3474014cc289dd606f83e653a584ebdeb842c66537ad72",
+                    "size": 709831
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769813500,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3b-collection-faces-en-evidence",
+                    "sha256": "dd11d351ba1427ce4d5b8f7b6ecedd0bb4cefd26967a87bf128a8e54a5d2c976",
+                    "size": 676775
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769349739,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3b-desktop-dock-evidence",
+                    "sha256": "039ca7bbf179ab4d6ce85633428b16d966e1a93e88bd3a3b697268474394464d",
+                    "size": 1082
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3b",
+                "evidence_names": {
+                  "collection-faces-ar": "OuzenDesktop-1.10.0-supplemental-r3b-collection-faces-ar-evidence",
+                  "collection-faces-en": "OuzenDesktop-1.10.0-supplemental-r3b-collection-faces-en-evidence",
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3b-desktop-dock-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "a33b2535876a08eff3c8fa31812e57f3749cc772",
+                    "path": ".github/workflows/ouzen-110-supplement-r3b.yml",
+                    "sha256": "b4ce8942dbe311f1c693ba586e2b7f1a362b348ec72f8bc5f0913a1e17c0fb0a",
+                    "size": 76669,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "063c34bf6ad2eb5b1850a47759c22829178da229",
+                    "path": ".github/qa/CollectionFacesWindowsCheck.ps1",
+                    "sha256": "043615a774bacf614fd29f531833145a0db5f20cd930ff2e1a67a8849356313e",
+                    "size": 34558,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "42a9785e30e29feb9512669509f90d72640c5770",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "72cac40adfeda41d1c0126c188edec5c8dd45d6868564cba7553d4c710974a37",
+                    "size": 35309,
+                    "status": "added"
+                  }
+                ],
+                "head": "1a6e900c314ebaf4f5bfaadafe8bf4e6f2094fc0",
+                "jobs": [
+                  {
+                    "conclusion": "failure",
+                    "id": 159458592567,
+                    "name": "production-runtime (collection-faces-en)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159458593039,
+                    "name": "production-runtime (desktop-dock)"
+                  },
+                  {
+                    "conclusion": "failure",
+                    "id": 159458593099,
+                    "name": "production-runtime (collection-faces-ar)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3b.yml",
+                "previous_failures": {
+                  "collection-faces-ar": {
+                    "job_id": 159454553849,
+                    "run_id": 51590553406
+                  },
+                  "collection-faces-en": {
+                    "job_id": 159454553691,
+                    "run_id": 51590553406
+                  },
+                  "desktop-dock": {
+                    "job_id": 159454553373,
+                    "run_id": 51590553406
+                  }
+                },
+                "rerun_lanes": [
+                  "collection-faces-ar",
+                  "collection-faces-en",
+                  "desktop-dock"
+                ],
+                "run_id": 51591755869,
+                "stage": "358f8e915aedcf18f2c48605c97e510c3174c06b"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17771325773,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3c-desktop-dock-evidence",
+                    "sha256": "66edb4d8e45fd76eee4671d90ac79b76430cdf40e8ebeecd21361bd969dba56c",
+                    "size": 1084
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769849615,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3c-collection-faces-ar-evidence",
+                    "sha256": "934a02954ba5cb0c8c158ebcd9e7730b041053aa66bf696c770e852b28d5e2c0",
+                    "size": 1414077
+                  },
+                  {
+                    "expired": false,
+                    "id": 17769808611,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3c-collection-faces-en-evidence",
+                    "sha256": "98a38091cee91ae50ad273596bd9984aa2956512745f05d91b3215faf34be180",
+                    "size": 1349149
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3c",
+                "evidence_names": {
+                  "collection-faces-ar": "OuzenDesktop-1.10.0-supplemental-r3c-collection-faces-ar-evidence",
+                  "collection-faces-en": "OuzenDesktop-1.10.0-supplemental-r3c-collection-faces-en-evidence",
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3c-desktop-dock-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "dd355cb6d34f528d338ac390f30645049ec88884",
+                    "path": ".github/workflows/ouzen-110-supplement-r3c.yml",
+                    "sha256": "d8b78e5d95a9e796c4a4361a58bec3ce67d381cc957e5e48d879e0fd570e89f1",
+                    "size": 80086,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "4421d47dffad50a16fa4e409b9016caeae9e7b8a",
+                    "path": ".github/qa/CollectionFacesWindowsCheck.ps1",
+                    "sha256": "84f99a0a2c1fed704927a46739f1504961325806938fab4c5dfe358aae9a4709",
+                    "size": 35098,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "0d0565d2a0c2a8253f18527362ad345d592537e8",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "957bbfa6fa08769337b979b4ff25374b79d84b0daaab4da57d78bd78c9b42f28",
+                    "size": 36843,
+                    "status": "added"
+                  }
+                ],
+                "head": "e1483b5c3ebacaf05b80aca39cc7fee7e9746744",
+                "jobs": [
+                  {
+                    "conclusion": "failure",
+                    "id": 159461892587,
+                    "name": "production-runtime (desktop-dock)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159461893114,
+                    "name": "production-runtime (collection-faces-ar)"
+                  },
+                  {
+                    "conclusion": "success",
+                    "id": 159461893442,
+                    "name": "production-runtime (collection-faces-en)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3c.yml",
+                "previous_failures": {
+                  "collection-faces-ar": {
+                    "job_id": 159458593099,
+                    "run_id": 51591755869
+                  },
+                  "collection-faces-en": {
+                    "job_id": 159458592567,
+                    "run_id": 51591755869
+                  },
+                  "desktop-dock": {
+                    "job_id": 159458593039,
+                    "run_id": 51591755869
+                  }
+                },
+                "rerun_lanes": [
+                  "collection-faces-ar",
+                  "collection-faces-en",
+                  "desktop-dock"
+                ],
+                "run_id": 51592754510,
+                "stage": "3bd4005908a12c5e67333b3d6c03a66d2bc92edd"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17771537713,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3d-desktop-dock-evidence",
+                    "sha256": "5a5ec202f91223f238cc4281b3e9628584ebbcd58bc1cbe801559e6c11837fc2",
+                    "size": 41095
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3d",
+                "evidence_names": {
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3d-desktop-dock-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "18f0002e52bb903005a82dd58dfc81a0e00e9364",
+                    "path": ".github/workflows/ouzen-110-supplement-r3d.yml",
+                    "sha256": "ad8dc6acebf323d720bae0d4bec2f7376b07b6dc315e535ffcccd35abfd8ac6e",
+                    "size": 83334,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "738486f662ce102438853242c8a07a9f714a98e7",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "ab58c3c682dc80f1511b5f26a4739cdb20db63559355b4d07d0536a5887409f4",
+                    "size": 40326,
+                    "status": "added"
+                  }
+                ],
+                "head": "6d99bd06528ed4b37707e46113f4c89598cf4b52",
+                "jobs": [
+                  {
+                    "conclusion": "failure",
+                    "id": 159465116581,
+                    "name": "production-runtime (desktop-dock)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3d.yml",
+                "previous_failures": {
+                  "desktop-dock": {
+                    "job_id": 159461892587,
+                    "run_id": 51592754510
+                  }
+                },
+                "rerun_lanes": [
+                  "desktop-dock"
+                ],
+                "run_id": 51593725218,
+                "stage": "bdf6e86a238b88562a513d10cddf9d2c186937ca"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17772045859,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3e-desktop-dock-evidence",
+                    "sha256": "5db6a6812d34e0209e88abd94ad6821975d3f28e013bb80e8d0dfb4881eccc38",
+                    "size": 41127
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3e",
+                "evidence_names": {
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3e-desktop-dock-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "0ef51c7fd89d03619d2dcd7ed2b4c1c3824d7117",
+                    "path": ".github/workflows/ouzen-110-supplement-r3e.yml",
+                    "sha256": "f406959fc7a942a44718ac3324bfe389ae0a0564472dc307cd18dbf204f9d3ad",
+                    "size": 86428,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "272269088293067e57a8c3ca1ad3b5d97f49cb44",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "f13b18a4139907cb5013bba36153ed09bee9022551b93bf67dec75b50daf3100",
+                    "size": 47439,
+                    "status": "added"
+                  }
+                ],
+                "head": "4c626c3615481a4458696341d1747d78a49a94c4",
+                "jobs": [
+                  {
+                    "conclusion": "failure",
+                    "id": 159468698017,
+                    "name": "production-runtime (desktop-dock)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3e.yml",
+                "previous_failures": {
+                  "desktop-dock": {
+                    "job_id": 159465116581,
+                    "run_id": 51593725218
+                  }
+                },
+                "rerun_lanes": [
+                  "desktop-dock"
+                ],
+                "run_id": 51594787340,
+                "stage": "d0b7d99ffe7854b36a4e777a02d686f3fcd887d7"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17773495786,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3f-desktop-dock-evidence",
+                    "sha256": "35bfca0bfdb5767b1c6c4750ca367c53759f37d3f549527b7be95b983eb28a97",
+                    "size": 41083
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3f",
+                "evidence_names": {
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3f-desktop-dock-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "1a9669e305928238f5f031391478924a31575682",
+                    "path": ".github/workflows/ouzen-110-supplement-r3f.yml",
+                    "sha256": "da92c7895495e4bcdb0ebf801c1edb20a3a493de7b231237c3a4873024ca1048",
+                    "size": 89493,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "107da06817e08003530ff7700d8b92bfa73b870a",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "fe4e3b91ca7b480bdacd8ca63b19280707b3e0057fa5b63a00c9b43caed63bc3",
+                    "size": 53593,
+                    "status": "added"
+                  }
+                ],
+                "head": "74b02a36a18eb713e0ed1547e6a7952eeae9aa85",
+                "jobs": [
+                  {
+                    "conclusion": "failure",
+                    "id": 159477080028,
+                    "name": "production-runtime (desktop-dock)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3f.yml",
+                "previous_failures": {
+                  "desktop-dock": {
+                    "job_id": 159468698017,
+                    "run_id": 51594787340
+                  }
+                },
+                "rerun_lanes": [
+                  "desktop-dock"
+                ],
+                "run_id": 51597294644,
+                "stage": "36f2249226bb89accac8db200383b2cf6052b005"
+              },
+              {
+                "artifacts": [
+                  {
+                    "expired": false,
+                    "id": 17772468179,
+                    "name": "OuzenDesktop-1.10.0-supplemental-r3g-desktop-dock-evidence",
+                    "sha256": "6e9037a52feb75c095adbacb018bed28fd4cc23c62358349c132dc6670bd3133",
+                    "size": 41035
+                  }
+                ],
+                "branch": "ouzen-110-supplement-r3g",
+                "evidence_names": {
+                  "desktop-dock": "OuzenDesktop-1.10.0-supplemental-r3g-desktop-dock-evidence"
+                },
+                "files": [
+                  {
+                    "blob": "8458f0314062c81c4846cff6f82b4473db3b61c1",
+                    "path": ".github/workflows/ouzen-110-supplement-r3g.yml",
+                    "sha256": "cf7a02cbcb7d4f0303e3d20626b34f2f4fbc6be68728b1dd46b2980818ffd802",
+                    "size": 92548,
+                    "status": "added"
+                  },
+                  {
+                    "blob": "f4029c0f656f022e7e84387b62d15ab9c466bf13",
+                    "path": ".github/qa/DesktopDockWindowsCheck.ps1",
+                    "sha256": "baaf010550dd497007a12de4e0803081aa10a2d544ee8c08e116f22c770853ed",
+                    "size": 56780,
+                    "status": "added"
+                  }
+                ],
+                "head": "84296a875057cf4cef5d12e69f97e40c4b50bd56",
+                "jobs": [
+                  {
+                    "conclusion": "success",
+                    "id": 159480824904,
+                    "name": "production-runtime (desktop-dock)"
+                  }
+                ],
+                "path": ".github/workflows/ouzen-110-supplement-r3g.yml",
+                "previous_failures": {
+                  "desktop-dock": {
+                    "job_id": 159477080028,
+                    "run_id": 51597294644
+                  }
+                },
+                "rerun_lanes": [
+                  "desktop-dock"
+                ],
+                "run_id": 51598414186,
+                "stage": "2d63459885a7f4a789d08641bc930a9a54f17666"
+              }
+            ],
+            "test_specs": {
+              "AdaptiveDockPerformanceWindowsCheck.ps1": {
+                "path": "external/AdaptiveDockPerformanceWindowsCheck.ps1",
+                "sha": "627d60923f226c6947560a5f949bcd2be35afed0ebaa85efab07a5d7adb346be",
+                "size": 22668
+              },
+              "AutoUpdateWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/AutoUpdateWindowsCheck.ps1",
+                "sha": "d2d69897305e169653ca4fa71923d7c0383f0799176ab99928d74e7a11f978e5",
+                "size": 7316
+              },
+              "Capture-Extras-2.ps1": {
+                "path": "external/Capture-Extras-2.ps1",
+                "sha": "5f47f01f83851c2cd19cca7799974282b043199f5279c57230054b50a82de2b6",
+                "size": 27055
+              },
+              "Capture-Ouzen180.ps1": {
+                "path": "external/Capture-Ouzen180.ps1",
+                "sha": "86c867754e5c629eb69cba0693266f350c98d60151ea99db808e0726a04e8a06",
+                "size": 26946
+              },
+              "CollectionFacesWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/CollectionFacesWindowsCheck.ps1",
+                "sha": "b2b1bfae5c1f7ee9de52fc1b68a5cab21ad1564374354d3345ff5e7dd89ff92f",
+                "size": 25290
+              },
+              "DashboardWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/DashboardWindowsCheck.ps1",
+                "sha": "dd1bc4065aa10165bb282c2ee493688dd6aeb80d665bbabc10663ae86d58bb8c",
+                "size": 17477
+              },
+              "DesktopDockWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/DesktopDockWindowsCheck.ps1",
+                "sha": "eb52354562db59d96f057e55a96e587a82ce84241f889db9661f610b6fd88e46",
+                "size": 27915
+              },
+              "DesktopMapWindowsCheck.ps1": {
+                "path": "external/DesktopMapWindowsCheck.ps1",
+                "sha": "79e3d3db3567a7420aa541b5c7cb9590178237d229e4054ffe844e5fc69e3b2c",
+                "size": 32198
+              },
+              "DockMotionWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/DockMotionWindowsCheck.ps1",
+                "sha": "0e7f8cee7873611fcb220e00e8228654482c8926a71e1f15d5935d6777c1dbc0",
+                "size": 23967
+              },
+              "FileBatchRenameExternalCheck.ps1": {
+                "path": "external/FileBatchRenameExternalCheck.ps1",
+                "sha": "0972d69536a61290e36ad11d74d3ee4c3f67a51f8466f3d5018ee40e584d104b",
+                "size": 20995
+              },
+              "FileManagerExternalCheck-R2.1.ps1": {
+                "path": "external/FileManagerExternalCheck-R2.1.ps1",
+                "sha": "c092e08c6c27a9ba296b20a5d61ffc0884ac6ee8e73b93898b4515eccf835503",
+                "size": 18376
+              },
+              "FileManagerWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1",
+                "sha": "6478eaf043b78b55207fbeb1c9bbb0ac13b208cc500115b532ccef19b73f75a0",
+                "size": 3295
+              },
+              "FullWallpaperWindowsCheck.ps1": {
+                "path": "external/FullWallpaperWindowsCheck.ps1",
+                "sha": "64c2d84c5ae7b481013ae2d7b3ce75dbdbd207ee6dde3b8bea6c56e27090643c",
+                "size": 24919
+              },
+              "GridMotionWindowsCheck.ps1": {
+                "path": "external/GridMotionWindowsCheck.ps1",
+                "sha": "f0b3dba6bae480fb3b7856ac569f4edb11ccc7fc17c00c911f30a653c653289e",
+                "size": 44399
+              },
+              "LifecycleWindowsCheck-v2.ps1": {
+                "path": "external/LifecycleWindowsCheck-v2.ps1",
+                "sha": "3a5a3ba13a7108291b12bbc39a1cd8d9bd135e7bcc858b60f9a3ea83185be337",
+                "size": 21505
+              },
+              "LimeAppearanceWindowsCheck.ps1": {
+                "path": "external/LimeAppearanceWindowsCheck.ps1",
+                "sha": "47c1d8ad236729ecf8cf08a2a6dcd6603c10aea3bbc3148cd3adbb488a6698dc",
+                "size": 22557
+              },
+              "NamedAppearanceWindowsCheck.ps1": {
+                "path": "external/NamedAppearanceWindowsCheck.ps1",
+                "sha": "4b176bf0b49cce5d6619723389cba888b0c5a0bf7e1969d3ba8509e6f6722892",
+                "size": 20841
+              },
+              "NativeDockWidget18WindowsCheck.ps1": {
+                "path": "external/NativeDockWidget18WindowsCheck.ps1",
+                "sha": "f7346e1a19e4aa91faa3df3cb0141fa71ad668d8b725c6f80710475b5064f926",
+                "size": 57325
+              },
+              "OrganizerRollWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/OrganizerRollWindowsCheck.ps1",
+                "sha": "c01f5f66b4b6236ee4ed2986bc6848c68b6cd37df07a93a364c382913f0a3a1a",
+                "size": 5642
+              },
+              "OrganizerWindowsCheck-R5.4-Roll.ps1": {
+                "path": "external/OrganizerWindowsCheck-R5.4-Roll.ps1",
+                "sha": "99e565c7d0ac878175307cae6f663a3d9989f8a83e59f48114fe824ef9625164",
+                "size": 34565
+              },
+              "PackBWindowsExternal.ps1": {
+                "path": "external/PackBWindowsExternal.ps1",
+                "sha": "c00a67c601b7a5e2cd86d9bb880dd7a36e064cdbb392b146710a36152eefb7ca",
+                "size": 37315
+              },
+              "QuickToolsWindowsCheck.ps1": {
+                "path": "external/QuickToolsWindowsCheck.ps1",
+                "sha": "924d71bc581953cd760e8d3dbe01cd2e57722041f08cc70ca951afb68f44b0fc",
+                "size": 35605
+              },
+              "StaticWallpaperWindowsCheck.ps1": {
+                "path": "external/StaticWallpaperWindowsCheck.ps1",
+                "sha": "048df05bbe2285fdd8e7c19a17e9b67376d43da6b43eef45861f4664ea0bb921",
+                "size": 17740
+              },
+              "StudioWindowsCheck.ps1": {
+                "path": "Ouzen.Desktop.Tests/StudioWindowsCheck.ps1",
+                "sha": "e4a587f7b65c57b309eaf57bb1dd22be5e9ee01408192d1869d972bcb2202e25",
+                "size": 29902
+              },
+              "Test-DesktopChrome180.ps1": {
+                "path": "external/Test-DesktopChrome180.ps1",
+                "sha": "c37091ececd9178beffb39afb24bb0289999be516ea0b551a0871da7b2dea5c0",
+                "size": 19552
+              },
+              "Test-PackBLogic.ps1": {
+                "path": "external/Test-PackBLogic.ps1",
+                "sha": "5f88796510628720c1b6e2b61b99ddcba145afde764f1e613cdead3628413c27",
+                "size": 5935
+              },
+              "Test-QuickSearchLogic.ps1": {
+                "path": "external/Test-QuickSearchLogic.ps1",
+                "sha": "f3e8a4d62208fe6e32252dc0ae7c8d4fe27bb65fd65a50e32212c8e6d13fbb31",
+                "size": 7332
+              },
+              "Test-WindowsAccentLogic.ps1": {
+                "path": "external/Test-WindowsAccentLogic.ps1",
+                "sha": "cbe797683151e69de411518248872970d26dd3c79909f4f072ad147b9e7ef132",
+                "size": 3306
+              },
+              "TimeAppearanceTests.cpp": {
+                "path": "external/TimeAppearanceTests.cpp",
+                "sha": "70295c430c79d4bb9871b149502f5385024e7c9b1fff9b824aa1c2528211beae",
+                "size": 2444
+              },
+              "UnifiedPersonalizationWindowsCheck.ps1": {
+                "path": "external/UnifiedPersonalizationWindowsCheck.ps1",
+                "sha": "edcff61c35a062cc7da338204df4a7caa637aa7c8e0166caa51853351dc424e2",
+                "size": 25290
+              },
+              "WallpaperWindowsAccentCheck.ps1": {
+                "path": "external/WallpaperWindowsAccentCheck.ps1",
+                "sha": "bac175fecf15577d14ed7f669c9e69cd00056e6ce1db2c9e3834152013ad9c54",
+                "size": 23963
+              },
+              "WindowLayoutWindowsCheck.ps1": {
+                "path": "external/WindowLayoutWindowsCheck.ps1",
+                "sha": "8dfefef1ec4a78cc788f4ee2d83a511ff0be3bbac560fdd4c148417b0dd79906",
+                "size": 12427
+              }
+            },
+            "ui_sha": "b1a74e244a03bc8947704aa5e185e2a6c9a1dea7338a1942094695d7964b97eb",
+            "version": "1.10.0"
+          }
+          OUZEN_PINS_JSON
+          (cd "$input"; printf '%s  %s\n' "$GATE_SHA" verify.py "$PINS_SHA" pins.json | sha256sum --strict --check -)
+          python3 "$input/verify.py" --pins "$input/pins.json" --patch "$input/product.patch" --docs "$input/docs.zip" --checkout "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/ouzen-110-release-gate"
+
+      - name: Recreate final source ZIP from verified source tree and docs-only overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-110-release-gate"
+          cd "$stage/source-worktree"
+          [[ "$(git rev-parse HEAD)" == "$BASE" ]]
+          [[ "$(git write-tree)" == "$FINAL_TREE" ]]
+          jq -e --arg tree "$FINAL_TREE" --arg prod "$PRODUCT_TREE" '.verifiedLanes==50 and ((.groupCounts|[.[]]|add)==50) and .finalTree==$tree and .productTree==$prod' "$stage/gate-success.json" >/dev/null
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Ouzen Desktop 1.10.0: verified source and Arabic guide'
+          target="$(git rev-parse HEAD)"
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$target $BASE" ]]
+          [[ "$(git rev-parse HEAD^{tree})" == "$FINAL_TREE" ]]
+          git -c core.autocrlf=false archive --format=zip -o "$stage/final-source.zip" HEAD
+          unzip -tq "$stage/final-source.zip"
+          python3 - "$stage/final-source.zip" <<'PYTHON'
+          import hashlib,subprocess,sys,pathlib,zipfile
+          expected={}
+          for row in subprocess.check_output(['git','ls-tree','-r','-z','HEAD']).decode().split('\0'):
+              if not row:continue
+              meta,name=row.split('\t',1);mode,typ,blob=meta.split()
+              assert mode in ('100644','100755') and typ=='blob' and name not in expected
+              expected[name]=blob
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=[i.filename for i in z.infolist() if not i.is_dir()]
+              assert len(names)==len(set(names)) and set(names)==expected.keys()
+              for name in names:
+                  p=pathlib.PurePosixPath(name)
+                  assert not p.is_absolute() and '..' not in p.parts and chr(92) not in name
+                  raw=z.read(name)
+                  assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==expected[name]
+                  assert raw==subprocess.check_output(['git','cat-file','blob',expected[name]])
+          PYTHON
+          mv "$stage/package/OuzenDesktop-1.10.0-Source.zip" "$stage/verified-product-source.zip"
+          mv "$stage/final-source.zip" "$stage/package/OuzenDesktop-1.10.0-Source.zip"
+          (
+           cd "$stage/package"
+           printf '%s  %s\n' "$EXE_SHA" OuzenDesktop-1.10.0-x64-Setup.exe "$PORTABLE_SHA" OuzenDesktop-1.10.0-x64-Portable.zip | sha256sum --strict --check -
+           sha256sum OuzenDesktop-1.10.0-Source.zip OuzenDesktop-1.10.0-x64-Portable.zip OuzenDesktop-1.10.0-x64-Setup.exe > SHA256SUMS.txt
+           sha256sum --strict --check SHA256SUMS.txt
+          )
+          printf '%s\n' "$target" > "$stage/target"
+          # Old release bytes independently pinned and written to local comparison receipt.
+          python3 - "$RUNNER_TEMP/ouzen-110-final-input/pins.json" > "$stage/previous-pinned.json" <<'PYTHON'
+          import json,sys
+          print(json.dumps(json.load(open(sys.argv[1]))['previous']['release']))
+          PYTHON
+          jq -S . "$stage/previous-pinned.json" > "$stage/previous-pinned-canonical.json"
+          mv "$stage/previous-pinned-canonical.json" "$stage/previous-pinned.json"
+      - name: Verify staged assets then publish stable release without force or overwrite
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ouzen-110-release-gate"
+          cd "$stage/source-worktree"
+          target="$(cat "$stage/target")"
+          [[ "$(git rev-parse HEAD^{tree})" == "$FINAL_TREE" ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$(git rev-list --parents -n1 HEAD)" == "$target $BASE" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ -z "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ -z "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.10.0") | .id')" ]]
+          (cd "$stage/package"; sha256sum --strict --check SHA256SUMS.txt)
+          [[ "$(find "$stage/package" -maxdepth 1 -type f | wc -l)" == 4 ]]
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$PREVIOUS_TAG_SHA" ]]
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous-before-write.json"
+          cmp "$stage/previous-pinned.json" "$stage/previous-before-write.json"
+          # Unique source ref, non-force push. Recheck actual remote before draft.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/$SOURCE_REF"
+          [[ "$(git ls-remote --heads origin "refs/heads/$SOURCE_REF" | cut -f1)" == "$target" ]]
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          gh release create "$VERSION" --repo "$REPO" --target "$target" --draft --title 'أوزن ديسكتوب 1.10.0 · Windows x64' --notes 'الإصدار النهائي لأوزن سطح المكتب 1.10.0. قائمة علوية أفقية بانتقالات موجية، وثيم ليموني داكن افتراضي للإعدادات الجديدة وغير المخصصة، مع حفظ المظهر السابق إذا اختاره المستخدم صراحة. تبقى الخلفية الثابتة بعد خروج البرنامج، ويمكن تفعيل مطابقة لون تمييز ويندوز للخلفية الثابتة عبر وضع التلقائي في إعدادات ألوان ويندوز؛ إن كان الوضع يدويًا يفتح أوزن صفحة الألوان لتختاره بنفسك. تنظيم سطح المكتب بإعدادات PecoFence الأصلية، تخصيص الويدجت وأشكاله الجديدة، شريط تطبيقات بإعدادات مباشرة وإزالة العناصر وسحب الاختصارات الحقيقي من سطح المكتب وساعة بنظامي 12 و24 ساعة، ومدير ملفات أكثر ترتيبًا. يفحص البرنامج التحديثات عند التشغيل ودوريًا مع موافقة المستخدم قبل التنزيل والتثبيت؛ ويحمي التعديلات المتزامنة من الكتابة فوقها، مع تحديث البيانات وإعادة محاولة التراجع عند التعارض. نجحت 50 من 50 مسارات تحقق حقيقية على الحزمة نفسها في بيئة Windows المستضافة، ومعها 108 لقطات فعلية مراجعة. لم يُجر الاختبار على HP الفعلي ولا جميع إصدارات وأجهزة ويندوز؛ ولم يُتحقق من تحريك نوافذ الحساب العادي على الخادم المستضاف، ولم تُقَس معدلات الإطارات FPS. يتضمن المثبت والنسخة المحمولة والسورس وملف التحقق من SHA-256. [دليل الاستخدام العربي](https://github.com/osama2005/Ouzen-Desktop/blob/v1.10.0/README.ar.md).'
+          gh release upload "$VERSION" --repo "$REPO" "$stage/package/OuzenDesktop-1.10.0-x64-Setup.exe" "$stage/package/OuzenDesktop-1.10.0-x64-Portable.zip" "$stage/package/OuzenDesktop-1.10.0-Source.zip" "$stage/package/SHA256SUMS.txt"
+          draft_id="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.10.0" and .draft==true) | .id')"
+          [[ "$draft_id" =~ ^[1-9][0-9]*$ ]]
+          cat > "$stage/check-assets.py" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]);target=sys.argv[2];draft=sys.argv[3]=='draft'
+          j=json.loads((root/'release.json').read_text())
+          assert j['draft'] is draft and not j['prerelease'] and j['tag_name']=='v1.10.0' and j['target_commitish']==target
+          expected={}
+          for p in (root/'package').iterdir():
+              assert p.is_file()
+              with p.open('rb') as f:expected[p.name]=(p.stat().st_size,'sha256:'+hashlib.file_digest(f,'sha256').hexdigest())
+          actual={a['name']:(a['size'],a.get('digest')) for a in j['assets'] if a.get('state')=='uploaded'}
+          assert len(j['assets'])==len(expected)==4 and actual==expected
+          PY
+          verified=0
+          for attempt in 1 2 3 4 5 6; do
+            gh api "repos/$REPO/releases/$draft_id" > "$stage/release.json"
+            if python3 "$stage/check-assets.py" "$stage" "$target" draft; then verified=1;break;fi
+            sleep 5
+          done
+          [[ "$verified" == 1 ]]
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$PREVIOUS_TAG_SHA" ]]
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous-before-main.json"
+          cmp "$stage/previous-pinned.json" "$stage/previous-before-main.json"
+          # Never overwrite existing stable release, foreign draft, main history,
+          # or a target tag. If a race or partial failure occurs, stop for review.
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$BASE" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$PREVIOUS" ]]
+          [[ "$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.10.0") | .id')" == "$draft_id" ]]
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$target:refs/heads/main"
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$target" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]
+          gh release edit "$VERSION" --repo "$REPO" --draft=false --prerelease=false --latest
+          [[ "$(gh api "repos/$REPO/git/ref/tags/$VERSION" --jq .object.sha)" == "$target" ]]
+          gh api "repos/$REPO/releases/latest" > "$stage/release.json"
+          python3 "$stage/check-assets.py" "$stage" "$target" published
+          gh api "repos/$REPO/releases/tags/$PREVIOUS" | jq -S '{id,tag_name,target_commitish,draft,prerelease,assets:([.assets[]|{id,name,size,digest}]|sort_by(.id))}' > "$stage/previous-final.json"
+          cmp "$stage/previous-pinned.json" "$stage/previous-final.json"
+          [[ "$(git ls-remote --tags origin "refs/tags/$PREVIOUS" | cut -f1)" == "$PREVIOUS_TAG_SHA" ]]
+          jq '{html_url,assets:[.assets[]|{name,size,digest}]}' "$stage/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
