@@ -20,11 +20,11 @@ jobs:
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates dbus-x11 xvfb x11-utils xdotool             plasma-desktop plasma-workspace kwin-x11 kpackagetool6 fonts-noto-core fonts-dejavu-core             python3 python3-pyside6.qtwidgets python3-pyside6.qtdbus python3-pyside6.qtgui python3-pyside6.qttest             qml6-module-qtquick-window qml6-module-qtquick-layouts qml6-module-qtquick-controls
+          apt-get install -y --no-install-recommends git ca-certificates dbus-x11 xvfb x11-utils xdotool wmctrl             plasma-desktop plasma-workspace kwin-x11 kpackagetool6 fonts-noto-core fonts-dejavu-core             python3 python3-pyside6.qtwidgets python3-pyside6.qtdbus python3-pyside6.qtgui python3-pyside6.qttest             qml6-module-qtquick-window qml6-module-qtquick-layouts qml6-module-qtquick-controls
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Verify inert stage and extract exact Linux candidate
         run: |
           set -euo pipefail
@@ -32,7 +32,7 @@ jobs:
           from pathlib import Path, PurePosixPath
           import hashlib, json, os, stat, subprocess, zipfile
           base=Path(os.environ["GITHUB_WORKSPACE"])
-          stage="c0f392f9416aadfe8ec7dc46b3e4bbacfb6f189a"; stable="e060bfec2e44043b9eb31044cc8f66a7210e3779"; head=os.environ["GITHUB_SHA"]; prior="90f5b67c1a6253f1e9c6d1d7b867e145bef19bee"; prior_workflow_sha="39db814117b7c2c6ada1c78d1e088798ae4d8122a581eaf4088793fc74baf941"; retry="c0256d1245f8ea8831b43dac87c1bc9124f88a91"; retry_workflow_sha="93f06dd9836e78fb49f0f5610b956428629a79a48476b17b0d5035f520756b2d"
+          stage="c0f392f9416aadfe8ec7dc46b3e4bbacfb6f189a"; stable="e060bfec2e44043b9eb31044cc8f66a7210e3779"; head=os.environ["GITHUB_SHA"]; prior="90f5b67c1a6253f1e9c6d1d7b867e145bef19bee"; prior_workflow_sha="39db814117b7c2c6ada1c78d1e088798ae4d8122a581eaf4088793fc74baf941"; retry="c0256d1245f8ea8831b43dac87c1bc9124f88a91"; retry_workflow_sha="93f06dd9836e78fb49f0f5610b956428629a79a48476b17b0d5035f520756b2d"; ready_retry="d52e245d5eb2f0f6ed4b73849e5be1be9765e3ec"; ready_retry_sha="e8777aac6de3a5855a159d84a87417f77619ba28b0643707e42a98fda19ec8bd"
           zip_name="OuzenDesktop-Linux-source-r1.zip"; workflow=".github/workflows/ouzen-linux-verify.yml"; expected_sha="26eeca18261b41c1370fcf9200f31b01a9f346786c4963967e267a1ea0fab61d"; expected_bytes=39140
           expected=json.loads(r"""{"linux/README.md":{"sha256":"2340b99928e8f60f259a64f6b6f6acea6248f56e94197b7dcf194fce812c6ee9","bytes":4173},"linux/assets/ouzen-desktop-linux.svg":{"sha256":"3ad57dcc8b817dcd7d952392a27c900246d39451f1a0a3a5d6b1b389661beb37","bytes":1064},"linux/packaging/build-deb.sh":{"sha256":"9a7a45145f5ae2a0d765ab9eaa03e9eefdf451baf95618bbe8c66994a6c64b75","bytes":2249},"linux/packaging/ouzen-desktop-linux":{"sha256":"7cd8a0ce0cbc2d279ad4bbd92fdcd4f339270deb8a74ee4b7a39a365014e4956","bytes":138},"linux/packaging/ouzen-desktop-linux.desktop":{"sha256":"0b1ba7ae97ab53d5bb3e4e730f693d6a891147f49e50e71bc9f41dd29a846041","bytes":330},"linux/requirements.txt":{"sha256":"855570f6a80ee6b32bf82fe8a72123339322e8be0ee2c57937e989f72b01d7ab","bytes":45},"linux/src/ouzen_linux/__init__.py":{"sha256":"1f4495f1c25d90101b828b84282c4947fe9d27a5e4d48286979c699d6daec9ce","bytes":55},"linux/src/ouzen_linux/app.py":{"sha256":"3062d4dc6d5dc90bc31337eaad59bb728eeb3381b0905b8e7c3056068f320cc6","bytes":30064},"linux/src/ouzen_linux/core.py":{"sha256":"916f3877092ddb7a92b8153a3d360cda5a0083feb1562f4eb2068e1906d4d3e3","bytes":6151},"linux/src/ouzen_linux/plasma.py":{"sha256":"8b2035939b37c256617461665507f7f512f14350972c21bff03b47324b1d2295","bytes":14897},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/contents/config/main.xml":{"sha256":"7af892ab57729f3a01b3ba342199339ab97e9936c7632c8180cd883670a134d5","bytes":299},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/contents/ui/main.qml":{"sha256":"2f8f579637fa2081c07ba3f984589bce816700a6a09074d75ac864aa233cd9c4","bytes":3343},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/metadata.json":{"sha256":"5d6b17c081e1cd925ed2c8e1f3b7eedd14274b24df8c34330ccb19983f2368ee","bytes":523},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/contents/config/main.xml":{"sha256":"98e6b8f715fda15e10c85be2c6b422c861368df8ef47ddedb1bf2aa8dc4d2a75","bytes":365},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/contents/ui/main.qml":{"sha256":"b404b100f7a5b8dd475f7dd105182fa64557db98aa3892d8da9ac066a59120a9","bytes":2031},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/metadata.json":{"sha256":"fc72c0c4d380918e6fff0daa1c825d829d78c37367d3ae5b035927594be35d21","bytes":507},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/contents/config/main.xml":{"sha256":"e2a0fdfce8bf22707f9e08429dbce828f27ce7b6d676e25ef101a1aea6397cd6","bytes":361},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/contents/ui/main.qml":{"sha256":"109d65040585043fe7dc2bd4a88a6d66a57dc8aac0f415f8e322c31f9e52e79c","bytes":3559},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/metadata.json":{"sha256":"9cc1dddad48900a4a4d088bfb6b44eac50eeaf4745e545b2243db81016254d9c","bytes":515},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.marker/contents/ui/main.qml":{"sha256":"9e101890fa4e050ca1c44dc026f8a43f63f70911244b0bf96e1e1226b627f64a","bytes":688},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.marker/metadata.json":{"sha256":"2b3e8c355500654678b4c920df97fa257ed0241ed7492986ef7c9c987881c18b","bytes":528},"linux/tests/ci/plasma-session.sh":{"sha256":"b9e7cbfbb979555db0c22684cbd4a4bd7cb97ba073854fc3fa1976889a953e95","bytes":2205},"linux/tests/ci/plasma_runtime.py":{"sha256":"2b2734e70c9bcd618b6cd2b854d3d9744003325554890745d86fbe2286a88fa6","bytes":12001},"linux/tests/ci/verify-linux.yml":{"sha256":"89ea7bec5f93b8c6fdf86c15a1ed72aaa84d6efa449d494a18f784d3979e2b02","bytes":3154},"linux/tests/test_core.py":{"sha256":"e4e3a21bf93b48e5ccda97914865e027c6f7bcb1ee31821c4a9c7a6773b883dc","bytes":1604},"linux/tests/test_plasma_model.py":{"sha256":"08d81297c3def7185b54a405d5c5ef456e678655069c44a1ea620c4d56545a74","bytes":4473}}""")
           sha=lambda b:hashlib.sha256(b).hexdigest()
@@ -44,13 +44,16 @@ jobs:
           assert parents(stage)==[stage,stable], "Stage is not exact single child of stable base"
           assert parents(prior)==[prior,stage], "Original workflow is not exact single child of inert stage"
           assert parents(retry)==[retry,prior], "First retry is not exact single child of original workflow"
-          assert parents(head)==[head,retry], "Readiness retry is not exact single child of first retry"
+          assert parents(ready_retry)==[ready_retry,retry], "Readiness retry is not exact single child of first retry"
+          assert parents(head)==[head,ready_retry], "Normal-close retry is not exact single child of readiness retry"
           assert change(stable,stage)==["A",zip_name], "Stage is not an inert ZIP-only commit"
           assert change(stage,prior)==["A",workflow], "Original workflow commit changes unexpected paths"
           assert sha(git("show",prior+":"+workflow))==prior_workflow_sha, "Original verified workflow bytes changed"
           assert change(prior,retry)==["M",workflow], "First retry modifies unexpected paths"
           assert sha(git("show",retry+":"+workflow))==retry_workflow_sha, "First retry workflow identity mismatch"
-          assert change(retry,head)==["M",workflow], "Readiness retry modifies unexpected paths"
+          assert change(retry,ready_retry)==["M",workflow], "Readiness retry modifies unexpected paths"
+          assert sha(git("show",ready_retry+":"+workflow))==ready_retry_sha, "Readiness retry identity mismatch"
+          assert change(ready_retry,head)==["M",workflow], "Normal-close retry modifies unexpected paths"
           for name in (zip_name,workflow):
               assert git("ls-tree",head,"--",name).decode().startswith("100644 blob "), "Expected regular non-executable committed file"
           archive_path=base/zip_name
@@ -84,7 +87,7 @@ jobs:
               with dest.open("xb") as f:f.write(raw)
               assert sha(dest.read_bytes())==expected[name]["sha256"]
           out=base/"linux-evidence";out.mkdir()
-          (out/"source-receipt.json").write_text(json.dumps({"schema":1,"source_archive_sha256":expected_sha,"source_archive_bytes":expected_bytes,"stable":stable,"staging_commit":stage,"prior_workflow":prior,"prior_workflow_sha256":prior_workflow_sha,"retry_workflow":retry,"retry_workflow_sha256":retry_workflow_sha,"checkout":head,"files":expected},indent=2)+"\n")
+          (out/"source-receipt.json").write_text(json.dumps({"schema":1,"source_archive_sha256":expected_sha,"source_archive_bytes":expected_bytes,"stable":stable,"staging_commit":stage,"prior_workflow":prior,"prior_workflow_sha256":prior_workflow_sha,"retry_workflow":retry,"retry_workflow_sha256":retry_workflow_sha,"readiness_retry":ready_retry,"readiness_retry_sha256":ready_retry_sha,"checkout":head,"files":expected},indent=2)+"\n")
           print("PASS inert stage, exact verification child, exact extracted source",len(verified),"members")
           PYTHON
       - name: Build and install exact candidate package
@@ -268,22 +271,49 @@ jobs:
           bGVzIiwiU3lzdGVtIiwiU2V0dGluZ3MiKSk6CiAgICAgICAgd2luZG93LmdvdG8oaSk7UVRlc3QucVdhaXQoNTAwKTtzaG90KCJM
           aW51eC0iK25hbWUrIi0iK2xhbmd1YWdlLnVwcGVyKCksd2luZG93KQogICAgd2luZG93LmNsb3NlKCk7YXBwLnByb2Nlc3NFdmVu
           dHMoKQojIFRlc3QgaW5zdGFsbGVkIGxhdW5jaCBlbnRyeSwgc2VwYXJhdGUgcHJvY2VzcyAobm90IFB5dGhvbiBzb3VyY2UgdHJl
-          ZSkuCmV4ZT1zdWJwcm9jZXNzLlBvcGVuKFsiL3Vzci9iaW4vb3V6ZW4tZGVza3RvcC1saW51eCJdLHN0ZG91dD1zdWJwcm9jZXNz
-          LkRFVk5VTEwsc3RkZXJyPXN1YnByb2Nlc3MuREVWTlVMTCkKdHJ5OgogICAgZGVmIGZpbmRfd2luZG93KCk6CiAgICAgICAgbWF0
-          Y2g9c3VicHJvY2Vzcy5ydW4oWyJ4ZG90b29sIiwic2VhcmNoIiwiLS1vbmx5dmlzaWJsZSIsIi0tcGlkIixzdHIoZXhlLnBpZCld
-          LGNhcHR1cmVfb3V0cHV0PVRydWUsdGV4dD1UcnVlLHRpbWVvdXQ9NSkKICAgICAgICByZXR1cm4gbWF0Y2guc3Rkb3V0LnN0cmlw
-          KCkuc3BsaXRsaW5lcygpWzBdIGlmIG1hdGNoLnJldHVybmNvZGU9PTAgYW5kIG1hdGNoLnN0ZG91dC5zdHJpcCgpIGVsc2UgTm9u
-          ZQogICAgd2lkPXdhaXQoZmluZF93aW5kb3csIkluc3RhbGxlZCBsYXVuY2hlciB3aW5kb3cgZmFpbGVkIiwyNSkKICAgIHN1YnBy
-          b2Nlc3MucnVuKFsieGRvdG9vbCIsIndpbmRvd2Nsb3NlIix3aWRdLGNoZWNrPVRydWUsdGltZW91dD01KTtleGUud2FpdCh0aW1l
-          b3V0PTEwKQogICAgY2hlY2soZXhlLnJldHVybmNvZGU9PTAsIkFjdHVhbCBpbnN0YWxsZWQgYXBwbGljYXRpb24gbGF1bmNoZWQg
-          YW5kIGV4aXRlZCBub3JtYWxseSIpCmZpbmFsbHk6CiAgICBpZiBleGUucG9sbCgpIGlzIE5vbmU6ZXhlLnRlcm1pbmF0ZSgpO2V4
-          ZS53YWl0KHRpbWVvdXQ9NSkKY2hlY2soYWxsKHhbImltYWdlIl09PXdhbGwuYXNfdXJpKCkgZm9yIHggaW4gYnJpZGdlLl9jYWxs
-          KHdhbGxwYXBlcl9yZWFkX3NjcmlwdChkZXNrdG9wKSkpLCJTdGF0aWMgd2FsbHBhcGVyIHJlbWFpbnMgYWZ0ZXIgYXBwIGV4aXQi
-          KQpyZWNlaXB0PXsicGxhc21hIjpicmlkZ2UuaW52ZW50b3J5KClbInZlcnNpb24iXSwic2Vzc2lvbiI6IlgxMSIsImNoZWNrcyI6
-          Y2hlY2tzLCJzY3JlZW5zaG90cyI6YXJ0aWZhY3QsInBhY2thZ2Vfc2hhMjU2Ijpvcy5lbnZpcm9uLmdldCgiT1VaRU5fREVCX1NI
-          QSIsIiIpfQooT1VULyJydW50aW1lLXJlY2VpcHQuanNvbiIpLndyaXRlX3RleHQoanNvbi5kdW1wcyhyZWNlaXB0LGluZGVudD0y
-          LGVuc3VyZV9hc2NpaT1GYWxzZSkrIlxuIikKcHJpbnQoIlBBU1MgTGludXggYWN0dWFsIEtERSBydW50aW1lIGNoZWNrcyIsbGVu
-          KGNoZWNrcyksZmx1c2g9VHJ1ZSkK
+          ZSkuCmV4ZV9sb2c9T1VULyJpbnN0YWxsZWQtbGF1bmNoZXIubG9nIgp3aXRoIGV4ZV9sb2cub3BlbigieGIiKSBhcyBsYXVuY2hf
+          bG9nOgogICAgZXhlPXN1YnByb2Nlc3MuUG9wZW4oWyIvdXNyL2Jpbi9vdXplbi1kZXNrdG9wLWxpbnV4Il0sc3Rkb3V0PWxhdW5j
+          aF9sb2csc3RkZXJyPXN1YnByb2Nlc3MuU1RET1VUKQogICAgdHJ5OgogICAgICAgIGRlZiBvd25lZF93aW5kb3coKToKICAgICAg
+          ICAgICAgaWYgZXhlLnBvbGwoKSBpcyBub3QgTm9uZTpyYWlzZSBSdW50aW1lRXJyb3IoIkluc3RhbGxlZCBwcm9jZXNzIGV4aXRl
+          ZCBiZWZvcmUgd2luZG93IHdhcyBhdmFpbGFibGUiKQogICAgICAgICAgICBtYXRjaD1zdWJwcm9jZXNzLnJ1bihbInhkb3Rvb2wi
+          LCJzZWFyY2giLCItLW9ubHl2aXNpYmxlIiwiLS1waWQiLHN0cihleGUucGlkKV0sY2FwdHVyZV9vdXRwdXQ9VHJ1ZSx0ZXh0PVRy
+          dWUsdGltZW91dD01KQogICAgICAgICAgICBjYW5kaWRhdGVzPVtdCiAgICAgICAgICAgIGZvciB3aWQgaW4gbWF0Y2guc3Rkb3V0
+          LnNwbGl0bGluZXMoKSBpZiBtYXRjaC5yZXR1cm5jb2RlPT0wIGVsc2UgKCk6CiAgICAgICAgICAgICAgICBpZiBub3Qgd2lkLmlz
+          ZGVjaW1hbCgpOmNvbnRpbnVlCiAgICAgICAgICAgICAgICBwaWQ9c3VicHJvY2Vzcy5jaGVja19vdXRwdXQoWyJ4ZG90b29sIiwi
+          Z2V0d2luZG93cGlkIix3aWRdLHRleHQ9VHJ1ZSx0aW1lb3V0PTUpLnN0cmlwKCkKICAgICAgICAgICAgICAgIHRpdGxlPXN1YnBy
+          b2Nlc3MuY2hlY2tfb3V0cHV0KFsieGRvdG9vbCIsImdldHdpbmRvd25hbWUiLHdpZF0sdGV4dD1UcnVlLHRpbWVvdXQ9NSkuc3Ry
+          aXAoKQogICAgICAgICAgICAgICAgaWYgcGlkPT1zdHIoZXhlLnBpZCkgYW5kIHRpdGxlPT0iT3V6ZW4gRGVza3RvcCDigKIgTGlu
+          dXgiOmNhbmRpZGF0ZXMuYXBwZW5kKHdpZCkKICAgICAgICAgICAgcmV0dXJuIGNhbmRpZGF0ZXNbMF0gaWYgbGVuKGNhbmRpZGF0
+          ZXMpPT0xIGVsc2UgTm9uZQogICAgICAgIHdpZD13YWl0KG93bmVkX3dpbmRvdywiRXhhY3QgaW5zdGFsbGVkIG1haW4gd2luZG93
+          IFBJRC90aXRsZSB1bmF2YWlsYWJsZSIsMjUpCiAgICAgICAgY2hlY2sob3duZWRfd2luZG93KCk9PXdpZCwiQWN0dWFsIGluc3Rh
+          bGxlZCBhcHBsaWNhdGlvbiBtYWluIHdpbmRvdyBvd25lZCBieSBsYXVuY2hlZCBwcm9jZXNzIikKICAgICAgICAjIEEgbm9ybWFs
+          IHVzZXIgY2xvc2UgdGhyb3VnaCB0aGUgd2luZG93IG1hbmFnZXIuIHhkb3Rvb2wgd2luZG93Y2xvc2UKICAgICAgICAjIGRlc3Ry
+          b3lzIHRoZSB3aW5kb3cgcmF0aGVyIHRoYW4gc2VuZGluZyB0aGUgbm9ybWFsIFdNIGNsb3NlIHJlcXVlc3QuCiAgICAgICAgc3Vi
+          cHJvY2Vzcy5ydW4oWyJ4ZG90b29sIiwid2luZG93YWN0aXZhdGUiLCItLXN5bmMiLHdpZF0sY2hlY2s9VHJ1ZSx0aW1lb3V0PTgp
+          CiAgICAgICAgYWN0aXZlPXN1YnByb2Nlc3MuY2hlY2tfb3V0cHV0KFsieGRvdG9vbCIsImdldGFjdGl2ZXdpbmRvdyJdLHRleHQ9
+          VHJ1ZSx0aW1lb3V0PTUpLnN0cmlwKCkKICAgICAgICBjaGVjayhhY3RpdmU9PXdpZCBhbmQgb3duZWRfd2luZG93KCk9PXdpZCwi
+          RXhhY3QgaW5zdGFsbGVkIG1haW4gd2luZG93IGFjdGl2ZSBiZWZvcmUgbm9ybWFsIGNsb3NlIikKICAgICAgICBzdWJwcm9jZXNz
+          LnJ1bihbInhkb3Rvb2wiLCJrZXkiLCItLWNsZWFybW9kaWZpZXJzIiwiYWx0K0Y0Il0sY2hlY2s9VHJ1ZSx0aW1lb3V0PTUpCiAg
+          ICAgICAgdHJ5OgogICAgICAgICAgICBleGUud2FpdCh0aW1lb3V0PTMpCiAgICAgICAgICAgIGNsb3NlX21ldGhvZD0iQWx0K0Y0
+          IgogICAgICAgIGV4Y2VwdCBzdWJwcm9jZXNzLlRpbWVvdXRFeHBpcmVkOgogICAgICAgICAgICAjIE1pbmltYWwgS0RFIHNlc3Np
+          b25zIG1heSBsYWNrIHRoZSBzaG9ydGN1dCBkYWVtb24uIFNlbmQgdGhlCiAgICAgICAgICAgICMgc3RhbmRhcmQgRVdNSCBjbG9z
+          ZSByZXF1ZXN0IHZpYSBLV2luLCBuZXZlciBkZXN0cm95IHRoZSBjbGllbnQuCiAgICAgICAgICAgIGFjdGl2ZT1zdWJwcm9jZXNz
+          LmNoZWNrX291dHB1dChbInhkb3Rvb2wiLCJnZXRhY3RpdmV3aW5kb3ciXSx0ZXh0PVRydWUsdGltZW91dD01KS5zdHJpcCgpCiAg
+          ICAgICAgICAgIGlmIGFjdGl2ZSE9d2lkIG9yIG93bmVkX3dpbmRvdygpIT13aWQ6cmFpc2UgUnVudGltZUVycm9yKCJSZWZ1c2lu
+          ZyBFV01IIGNsb3NlIG9uIGNoYW5nZWQgbGF1bmNoZXIgd2luZG93IikKICAgICAgICAgICAgc3VicHJvY2Vzcy5ydW4oWyJ3bWN0
+          cmwiLCItaWMiLGhleChpbnQod2lkKSldLGNoZWNrPVRydWUsdGltZW91dD01KQogICAgICAgICAgICBleGUud2FpdCh0aW1lb3V0
+          PTE1KQogICAgICAgICAgICBjbG9zZV9tZXRob2Q9IkVXTUggX05FVF9DTE9TRV9XSU5ET1ciCiAgICAgICAgY2hlY2soZXhlLnJl
+          dHVybmNvZGU9PTAsIkFjdHVhbCBpbnN0YWxsZWQgYXBwbGljYXRpb24gbGF1bmNoZWQgYW5kIGV4aXRlZCBub3JtYWxseSIpCiAg
+          ICAgICAgcHJpbnQoIkFjdHVhbCBub3JtYWwgbGF1bmNoZXIgY2xvc2UgbWV0aG9kOiIsY2xvc2VfbWV0aG9kLGZsdXNoPVRydWUp
+          CiAgICBmaW5hbGx5OgogICAgICAgICMgQ2xlYW51cCBvbiBmYWlsZWQgdGVzdHMgb25seTsgdGVybWluYXRpb24gY2FuIE5FVkVS
+          IHNhdGlzZnkgZXhpdCBwcm9vZi4KICAgICAgICBpZiBleGUucG9sbCgpIGlzIE5vbmU6ZXhlLnRlcm1pbmF0ZSgpO2V4ZS53YWl0
+          KHRpbWVvdXQ9NSkKY2hlY2soYWxsKHhbImltYWdlIl09PXdhbGwuYXNfdXJpKCkgZm9yIHggaW4gYnJpZGdlLl9jYWxsKHdhbGxw
+          YXBlcl9yZWFkX3NjcmlwdChkZXNrdG9wKSkpLCJTdGF0aWMgd2FsbHBhcGVyIHJlbWFpbnMgYWZ0ZXIgYXBwIGV4aXQiKQpyZWNl
+          aXB0PXsicGxhc21hIjpicmlkZ2UuaW52ZW50b3J5KClbInZlcnNpb24iXSwic2Vzc2lvbiI6IlgxMSIsImNoZWNrcyI6Y2hlY2tz
+          LCJzY3JlZW5zaG90cyI6YXJ0aWZhY3QsInBhY2thZ2Vfc2hhMjU2Ijpvcy5lbnZpcm9uLmdldCgiT1VaRU5fREVCX1NIQSIsIiIp
+          LCJub3JtYWxfbGF1bmNoZXJfY2xvc2UiOmNsb3NlX21ldGhvZH0KKE9VVC8icnVudGltZS1yZWNlaXB0Lmpzb24iKS53cml0ZV90
+          ZXh0KGpzb24uZHVtcHMocmVjZWlwdCxpbmRlbnQ9MixlbnN1cmVfYXNjaWk9RmFsc2UpKyJcbiIpCnByaW50KCJQQVNTIExpbnV4
+          IGFjdHVhbCBLREUgcnVudGltZSBjaGVja3MiLGxlbihjaGVja3MpLGZsdXNoPVRydWUpCg==
           OUZEN_FIXTURE_B64
           base64 -d > "$QA/tests/ci/plasma-session.sh" <<'OUZEN_FIXTURE_B64'
           IyEvdXNyL2Jpbi9lbnYgYmFzaAojIERpc3Bvc2FibGUgaG9zdGVkIFgxMSBQbGFzbWEgc2Vzc2lvbi4gTm8gcmV1c2Ugb2YgYSBz
@@ -330,7 +360,7 @@ jobs:
           bG9hZC9yZW5kZXIgZXJyb3IiID4mMjtleGl0IDEKICBmaQonIGJhc2ggIiRST09UIiAiJE9VVCIK
           OUZEN_FIXTURE_B64
           chmod 444 "$QA/tests/ci/"*
-          printf "%s  %s\n" "fdf73c16b3d70dd55beef0071bb58cabc2e26229dfe62a7a5442ca8a311a1a7b" plasma_runtime.py "7879060d4930a586ed7895b6d7c0b64a3c7494a3aa8ea7ea8b2772e98262e26e" plasma-session.sh > "$QA/tests/ci/expected-fixtures.sha256"
+          printf "%s  %s\n" "6b62ce9c3c015dce1b63fbc1102d4c8f95979712bf6ab59b676ad89ae0cd3c37" plasma_runtime.py "7879060d4930a586ed7895b6d7c0b64a3c7494a3aa8ea7ea8b2772e98262e26e" plasma-session.sh > "$QA/tests/ci/expected-fixtures.sha256"
           chmod 444 "$QA/tests/ci/expected-fixtures.sha256"
           (cd "$QA/tests/ci"; sha256sum -c expected-fixtures.sha256)
           cp "$QA/tests/ci/expected-fixtures.sha256" "$GITHUB_WORKSPACE/linux-evidence/external-fixtures.sha256"
