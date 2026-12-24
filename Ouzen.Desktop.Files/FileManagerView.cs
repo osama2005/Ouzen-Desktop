@@ -33,7 +33,10 @@ internal sealed partial class MainWindow
         internal ListView? List;
         internal TextBlock? Status;
         internal TextBox? Address, FilterInput;
-        internal TextBlock? Count;
+        internal TextBlock? Count, SelectionHint, EmptyHint;
+        internal Border? Card;
+        internal Button? SelectButton;
+        internal ProgressRing? LoadingIndicator;
         internal Action? SyncAdvancedControls;
     }
     public sealed record FileRow(string Icon,string Name,string Detail,LocalFileManager.Entry Entry);
@@ -41,11 +44,13 @@ internal sealed partial class MainWindow
     // though the existing Ouzen page uses an outer ScrollViewer for other controls.
     static readonly string FileRowXaml="""
       <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-        <Grid ColumnSpacing="10" Padding="5,4">
+        <Grid ColumnSpacing="12" Padding="7,6">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <FontIcon FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Glyph="{Binding Icon}" VerticalAlignment="Center" />
+          <Border Width="36" Height="36" CornerRadius="10" Background="#167F7F7F">
+            <FontIcon FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Glyph="{Binding Icon}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+          </Border>
           <StackPanel Grid.Column="1" Spacing="2">
-            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="14"/>
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold"/>
             <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.73"/>
           </StackPanel>
         </Grid>
@@ -61,7 +66,7 @@ internal sealed partial class MainWindow
     }
     FilePane[] FilePanes=>filePanes??=[new(FileDefaultPath(Environment.SpecialFolder.UserProfile)),
         new(FileDefaultPath(Environment.SpecialFolder.MyDocuments))];
-    bool fileDual, fileBusy, filePinsLoaded;
+    bool fileDual, fileBusy, filePinsLoaded, fileLocationsExpanded;
     int activeFilePane;
     string fileStatus="";
     string[] filePins=[],fileDrives=[];
@@ -85,7 +90,10 @@ internal sealed partial class MainWindow
     void UpdateFileOperation(string status)
     {
         fileStatus=status;
-        if(fileOperationStatus!=null)fileOperationStatus.Text=status;
+        if(fileOperationStatus!=null){
+            fileOperationStatus.Text=status;
+            fileOperationStatus.Visibility=string.IsNullOrEmpty(status)?Visibility.Collapsed:Visibility.Visible;
+        }
         if(fileCancel!=null)fileCancel.IsEnabled=fileOperation!=null;
         if(fileUndoButton!=null)fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;
         if(fileBatchUndoButton!=null)fileBatchUndoButton.IsEnabled=fileBatchUndo!=null&&!fileBusy;
@@ -153,7 +161,16 @@ internal sealed partial class MainWindow
     {
         activeFilePane=index;SyncFileQuery(index,false);
         foreach(var (pane,i) in FilePanes.Select((p,i)=>(p,i)))
-            if(pane.Count!=null)pane.Count.Opacity=activeFilePane==i?1:.65;
+        {
+            if(pane.Count!=null)pane.Count.Opacity=activeFilePane==i?1:.78;
+            if(pane.Card!=null)pane.Card.BorderBrush=Brush(activeFilePane==i?WorkspaceAccent:border);
+            if(pane.SelectButton!=null){
+                bool selected=activeFilePane==i;
+                pane.SelectButton.Background=Brush(selected?WorkspacePrimaryFill:elevated);
+                pane.SelectButton.Foreground=Brush(selected?OnFill(WorkspacePrimaryFill):fg);
+                pane.SelectButton.BorderBrush=Brush(selected?WorkspacePrimaryFill:border);
+            }
+        }
     }
     void ApplyFileFilter(int index,string value)
     {
@@ -363,8 +380,15 @@ internal sealed partial class MainWindow
     string FileEntryDetails(LocalFileManager.Entry entry)
     {
         if(entry.Link)return L("Linked / cloud placeholder","رابط / ملف سحابي وهمي");
-        string size=entry.Directory?L("Folder","مجلد"):entry.Bytes is long bytes?bytes.ToString("N0")+L(" B"," بايت"):L("Unknown","غير معروف");
+        string size=entry.Directory?L("Folder","مجلد"):entry.Bytes is long bytes?FormatFileSize(bytes):L("Unknown","غير معروف");
         return size+"   ·   "+entry.LastWriteUtc.ToLocalTime().ToString("g");
+    }
+    string FormatFileSize(long bytes)
+    {
+        if(bytes<1024)return bytes.ToString("N0")+L(" B"," بايت");
+        if(bytes<1048576)return (bytes/1024d).ToString("N1")+L(" KiB"," كيبيبايت");
+        if(bytes<1073741824)return (bytes/1048576d).ToString("N1")+L(" MiB"," ميبيبايت");
+        return (bytes/1073741824d).ToString("N1")+L(" GiB"," جيبيبايت");
     }
     void RenderFilePane(int index)
     {
@@ -378,7 +402,13 @@ internal sealed partial class MainWindow
         pane.List.IsEnabled=!current.Loading;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(pane.List,
             !current.Loading&&current.Listing!=null?current.Listing.Path:"");
-        if(current.Loading||current.Listing==null)return;
+        if(pane.LoadingIndicator!=null){pane.LoadingIndicator.IsActive=current.Loading;pane.LoadingIndicator.Visibility=current.Loading?Visibility.Visible:Visibility.Collapsed;}
+        if(pane.EmptyHint!=null){
+            bool empty=!current.Loading&&(current.Listing==null||current.Listing.Entries.Length==0);
+            pane.EmptyHint.Text=current.Listing==null?L("No folder loaded","لم يُحمّل مجلد"):current.Query.Length>0||current.Advanced.Active?L("No matching items","لا توجد نتائج مطابقة"):L("This folder is empty","هذا المجلد فارغ");
+            pane.EmptyHint.Visibility=empty?Visibility.Visible:Visibility.Collapsed;
+        }
+        if(current.Loading||current.Listing==null){UpdateFileSelectionHint(index);return;}
         IOrderedEnumerable<LocalFileManager.Entry> folders=current.Listing.Entries.OrderBy(e=>!e.Directory);
         var sorted=current.Sort switch{
             1=>current.Descending?folders.ThenByDescending(e=>e.LastWriteUtc):folders.ThenBy(e=>e.LastWriteUtc),
@@ -390,11 +420,49 @@ internal sealed partial class MainWindow
         pane.List.ItemsSource=rows;
         pane.List.SelectedItem=selected;
         current.Selection=selected?.Entry;
+        UpdateFileSelectionHint(index);
+    }
+    void UpdateFileSelectionHint(int index)
+    {
+        var pane=FilePanes[index];var current=pane.Current;
+        if(pane.SelectionHint==null)return;
+        pane.SelectionHint.Text=current.Loading?L("Reading folder…","جارٍ قراءة المجلد…"):current.Selection is {} item
+            ? L("Selected: ","المحدد: ")+item.Name
+            : L("Select an item to open, preview or manage.","حدّد عنصرًا لفتحه أو معاينته أو إدارته.");
+        ToolTipService.SetToolTip(pane.SelectionHint,pane.SelectionHint.Text);
     }
     Button FileButton(string title,Action action,bool primary=false,string? glyph=null)
     {
         var button=Act(title,action,primary,glyph);button.MinHeight=38;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,title);
+        return button;
+    }
+    // Wrap command labels instead of forcing the user to horizontally scroll
+    // past actions. Keep accessible names and existing UIA ids unchanged.
+    Button FileCommand(Button button,string? glyph=null,bool primary=false)
+    {
+        string title=Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button);
+        string ink=primary?OnFill(WorkspacePrimaryFill):fg;
+        var label=Txt(title,12,true,ink,true);
+        label.HorizontalAlignment=HorizontalAlignment.Center;
+        label.TextAlignment=TextAlignment.Center;
+        if(glyph!=null){
+            var stack=Stack(3);
+            var icon=Glyph(glyph,15);icon.Foreground=Brush(ink);icon.HorizontalAlignment=HorizontalAlignment.Center;
+            stack.Children.Add(icon);stack.Children.Add(label);button.Content=stack;
+        } else button.Content=label;
+        button.HorizontalAlignment=HorizontalAlignment.Stretch;
+        button.VerticalAlignment=VerticalAlignment.Stretch;
+        button.Padding=new Thickness(7,6,7,6);
+        button.MinHeight=42;
+        Tip(button,title);
+        return button;
+    }
+    Button FileNavIcon(string title,string glyph,Action action)
+    {
+        var button=FileButton(title,action);
+        var icon=Glyph(glyph,16);icon.FlowDirection=FlowDirection.LeftToRight;button.Content=icon;button.Width=40;button.Padding=new Thickness(0);
+        Tip(button,title);
         return button;
     }
     Button FilePaneAction(int index,string key,string title,Action action)
@@ -408,26 +476,32 @@ internal sealed partial class MainWindow
         if(!filePinsLoaded)_=LoadFilePins();
         var state=FilePanes;
         ActivateFilePane(activeFilePane);
-        var top=Section(L("Ouzen File Manager","مدير ملفات أوزن"),
-            L("A local file workspace. Files stay where they are until you choose a file action. Explorer remains unchanged.",
-                "مساحة عمل للملفات المحلية. تبقى الملفات في أماكنها حتى تختار إجراءً. لا يتغيّر مستكشف ويندوز."));
-        top.Children.Add(Strip(
-            FileButton(fileDual?L("Single pane","جزء واحد"):L("Dual pane","جزءان"),()=>{
-                fileDual=!fileDual;
-                if(!fileDual){state[1].Current.Load?.Cancel();activeFilePane=0;}
-                ActivateFilePane(activeFilePane);Draw();
-            },true,"\uE89F"),
-            FileButton(L("Choose folder","اختر مجلدًا"),()=>_=ChooseFileFolder(activeFilePane),false,"\uE8B7"),
-            FileButton(L("Refresh folders","تحديث المجلدات"),()=>_=ReloadFilePanes(),false,"\uE72C"),
-            fileUndoButton=FileButton(L("Undo last file move","تراجع عن آخر نقل ملف"),()=>_=FileUndoAsync(),false,"\uE7A7"),
-            fileCancel=FileButton(L("Cancel operation","إلغاء العملية"),()=>fileOperation?.Cancel())));
+        // The page's existing main heading already identifies this workspace.
+        // Keep the controls together so file rows appear higher on the screen.
+        var top=Stack(7);
+        items.Children.Add(Box(top,10));
+        var mode=FileButton(fileDual?L("Single pane","جزء واحد"):L("Dual pane","جزءان"),()=>{
+            fileDual=!fileDual;
+            if(!fileDual){state[1].Current.Load?.Cancel();activeFilePane=0;}
+            ActivateFilePane(activeFilePane);Draw();
+        },true,"\uE89F");
+        var choose=FileButton(L("Choose folder","اختر مجلدًا"),()=>_=ChooseFileFolder(activeFilePane));
+        var refresh=FileButton(L("Refresh folders","تحديث المجلدات"),()=>_=ReloadFilePanes());
+        fileUndoButton=FileButton(L("Undo last file move","تراجع عن آخر نقل ملف"),()=>_=FileUndoAsync());
+        fileCancel=FileButton(L("Cancel operation","إلغاء العملية"),()=>fileOperation?.Cancel());
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileUndoButton,"Ouzen.Files.Undo");
         fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;fileCancel.IsEnabled=fileOperation!=null;
-        fileBatchUndoButton=FileButton(L("Undo batch rename","تراجع عن إعادة التسمية الجماعية"),()=>_=UndoFileBatchAsync(),false,"\uE7A7");
+        fileBatchUndoButton=FileButton(L("Undo batch rename","تراجع عن إعادة التسمية الجماعية"),()=>_=UndoFileBatchAsync());
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileBatchUndoButton,"Ouzen.Files.BatchUndo");
-        fileBatchUndoButton.IsEnabled=fileBatchUndo!=null&&!fileBusy;top.Children.Add(Strip(fileBatchUndoButton));
-        fileOperationStatus=Hint(fileStatus);Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileOperationStatus,"Ouzen.Files.Status");top.Children.Add(fileOperationStatus);
-        var pins=Section(L("Pinned locations","الأماكن المثبتة"));
+        fileBatchUndoButton.IsEnabled=fileBatchUndo!=null&&!fileBusy;
+        top.Children.Add(Across(new UIElement[]{FileCommand(mode,"\uE89F",true),FileCommand(choose,"\uE8B7"),FileCommand(refresh,"\uE72C"),
+            FileCommand(fileUndoButton,"\uE7A7"),FileCommand(fileBatchUndoButton,"\uE7A7"),FileCommand(fileCancel,"\uE711")},
+            CanvasWidth>=940?6:CanvasWidth>=560?3:2,7));
+        fileOperationStatus=Hint(fileStatus);
+        fileOperationStatus.Visibility=string.IsNullOrEmpty(fileStatus)?Visibility.Collapsed:Visibility.Visible;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileOperationStatus,"Ouzen.Files.Status");top.Children.Add(fileOperationStatus);
+        Line(top);
+        var pins=Stack(5);top.Children.Add(pins);
         var quickPaths=new[]{(L("Home folder","مجلد المستخدم"),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
             (L("Desktop","سطح المكتب"),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
             (L("Documents","المستندات"),Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
@@ -436,13 +510,25 @@ internal sealed partial class MainWindow
         var chips=new List<UIElement>();
         foreach(var (caption,path) in quickPaths)
             if(!string.IsNullOrWhiteSpace(path))chips.Add(FileButton(caption,()=>_=ReadFilePane(activeFilePane,path)));
+        var quickLocations=Strip(chips.ToArray());
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quickLocations,L("Quick locations","أماكن سريعة"));
+        pins.Children.Add(quickLocations);
+        var saved=new List<UIElement>();
         foreach(string drive in fileDrives)
-            chips.Add(FileButton(drive,()=>_=ReadFilePane(activeFilePane,drive)));
-        foreach(string path in filePins)
-            chips.Add(FileButton(FileBaseName(path),()=>_=ReadFilePane(activeFilePane,path)));
-        pins.Children.Add(Strip(chips.ToArray()));
-        pins.Children.Add(Strip(FileButton(L("Pin current folder","تثبيت المجلد الحالي"),()=>_=ChangeFilePins(CurrentFilePane.Current.Path,true)),
+            saved.Add(FileButton(drive,()=>_=ReadFilePane(activeFilePane,drive),false,"\uE977"));
+        foreach(string path in filePins){
+            var pin=FileButton(FileBaseName(path),()=>_=ReadFilePane(activeFilePane,path),false,"\uE718");
+            pin.MaxWidth=230;Tip(pin,path);Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pin,FileBaseName(path));saved.Add(pin);
+        }
+        var locations=Stack(7);
+        if(saved.Count>0)locations.Children.Add(Strip(saved.ToArray()));
+        locations.Children.Add(Strip(FileButton(L("Pin current folder","تثبيت المجلد الحالي"),()=>_=ChangeFilePins(CurrentFilePane.Current.Path,true)),
             FileButton(L("Unpin current folder","إلغاء تثبيت المجلد الحالي"),()=>_=ChangeFilePins(CurrentFilePane.Current.Path,false))));
+        var locationDetails=new Expander{Header=L("Drives & pinned folders","الأقراص والمجلدات المثبتة"),Content=locations,
+            IsExpanded=fileLocationsExpanded,HorizontalAlignment=HorizontalAlignment.Stretch};
+        locationDetails.Expanding+=(_,_)=>fileLocationsExpanded=true;
+        locationDetails.Collapsed+=(_,_)=>fileLocationsExpanded=false;
+        pins.Children.Add(locationDetails);
         var panes=new Grid{ColumnSpacing=12,RowSpacing=12,FlowDirection=Reading};
         bool sideBySide=fileDual&&CanvasWidth>740;
         panes.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
@@ -476,30 +562,44 @@ internal sealed partial class MainWindow
     Border BuildFilePane(int index)
     {
         var pane=FilePanes[index];var current=pane.Current;
-        var content=Stack(9);content.FlowDirection=Reading;
-        var title=Row(8);
+        double paneWidth=fileDual&&CanvasWidth>740?(CanvasWidth-12)/2:CanvasWidth;
+        var content=Stack(7);content.FlowDirection=Reading;
+        var title=Row(8);title.FlowDirection=Reading;
         var select=FileButton(index==0?L("Pane 1","الجزء الأول"):L("Pane 2","الجزء الثاني"),()=>ActivateFilePane(index),activeFilePane==index);
-        title.Children.Add(select);pane.Count=Hint("");title.Children.Add(pane.Count);
-        content.Children.Add(title);
+        pane.SelectButton=select;title.Children.Add(select);pane.Count=Hint("");title.Children.Add(pane.Count);
+        pane.LoadingIndicator=new ProgressRing{Width=19,Height=19,IsActive=false,Visibility=Visibility.Collapsed};title.Children.Add(pane.LoadingIndicator);
         var tabs=new List<UIElement>();
         for(int t=0;t<pane.Tabs.Count;t++){
             int k=t;var tab=FileButton(FileBaseName(pane.Tabs[t].Path),()=>SwitchFileTab(index,k),t==pane.Index);
             tab.MaxWidth=190;Tip(tab,pane.Tabs[t].Path);tabs.Add(tab);
         }
-        var newTab=FileButton("+",()=>NewFileTab(index),false,"\uE710");Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(newTab,L("New tab","تبويب جديد"));Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(newTab,"Ouzen.Files.NewTab"+(index+1));tabs.Add(newTab);
+        var newTab=FileNavIcon(L("New tab","تبويب جديد"),"\uE710",()=>NewFileTab(index));Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(newTab,L("New tab","تبويب جديد"));Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(newTab,"Ouzen.Files.NewTab"+(index+1));tabs.Add(newTab);
         if(pane.Tabs.Count>1)tabs.Add(FileButton(L("Close tab","إغلاق التبويب"),()=>CloseFileTab(index)));
-        content.Children.Add(Strip(tabs.ToArray()));
-        var back=FileButton(L("Back","رجوع"),()=>{if(current.Back.Count>0)_=ReadFilePane(index,current.Back.Peek(),"",FileNav.Back);});back.IsEnabled=current.Back.Count>0;
-        var next=FileButton(L("Forward","تقدّم"),()=>{if(current.Forward.Count>0)_=ReadFilePane(index,current.Forward.Peek(),"",FileNav.Forward);});next.IsEnabled=current.Forward.Count>0;
-        var up=FileButton(L("Up","أعلى"),()=>{if(Path.GetDirectoryName(current.Path) is string parent)_=ReadFilePane(index,parent);});
-        content.Children.Add(Strip(back,next,up,FileButton(L("Cancel reading","إلغاء القراءة"),()=>current.Load?.Cancel())));
+        var tabStrip=Strip(tabs.ToArray());
+        if(paneWidth>=540){
+            var paneHeading=new Grid{ColumnSpacing=10};
+            paneHeading.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            paneHeading.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+            paneHeading.Children.Add(title);Grid.SetColumn(tabStrip,1);paneHeading.Children.Add(tabStrip);
+            content.Children.Add(paneHeading);
+        }else{content.Children.Add(title);content.Children.Add(tabStrip);}
+        var back=FileNavIcon(L("Back","رجوع"),Ar?"\uE72A":"\uE72B",()=>{if(current.Back.Count>0)_=ReadFilePane(index,current.Back.Peek(),"",FileNav.Back);});back.IsEnabled=current.Back.Count>0;
+        var next=FileNavIcon(L("Forward","تقدّم"),Ar?"\uE72B":"\uE72A",()=>{if(current.Forward.Count>0)_=ReadFilePane(index,current.Forward.Peek(),"",FileNav.Forward);});next.IsEnabled=current.Forward.Count>0;
+        var up=FileNavIcon(L("Up","أعلى"),"\uE70E",()=>{if(Path.GetDirectoryName(current.Path) is string parent)_=ReadFilePane(index,parent);});
+        var navTools=Strip(back,next,up,
+            FileNavIcon(L("Cancel reading","إلغاء القراءة"),"\uE711",()=>current.Load?.Cancel()),
+            FileNavIcon(L("Open folder in Explorer","فتح المجلد في مستكشف ويندوز"),"\uE8A7",()=>_=OpenFolderInWindows(index)));
         // Actual breadcrumb buttons navigate to any ancestor; address box entry is explicit.
         var crumbs=new List<UIElement>();string? cursor=current.Path;
         var ancestry=new Stack<string>();
         while(!string.IsNullOrWhiteSpace(cursor)&&ancestry.Count<24){ancestry.Push(cursor);cursor=Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(cursor));}
-        foreach(string ancestor in ancestry)crumbs.Add(FileButton(FileBaseName(ancestor),()=>_=ReadFilePane(index,ancestor)));
-        content.Children.Add(Strip(crumbs.ToArray()));
-        var address=new TextBox{Text=current.Path,PlaceholderText=L("Local folder path","مسار مجلد محلي"),FlowDirection=FlowDirection.LeftToRight};
+        foreach(string ancestor in ancestry){
+            var crumb=FileButton(FileBaseName(ancestor),()=>_=ReadFilePane(index,ancestor));
+            crumb.Padding=new Thickness(9,2,9,2);crumb.MinHeight=30;crumb.MaxWidth=190;
+            ToolTipService.SetToolTip(crumb,ancestor);crumbs.Add(crumb);
+        }
+        var breadcrumbs=Strip(crumbs.ToArray());
+        var address=new TextBox{Text=current.Path,FontFamily=InterfaceFont,Background=Brush(elevated),Foreground=Brush(fg),BorderBrush=Brush(border),CornerRadius=new CornerRadius(10),PlaceholderText=L("Local folder path","مسار مجلد محلي"),FlowDirection=FlowDirection.LeftToRight};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(address,"Ouzen.Files.Address"+(index+1));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(address,L("Local folder path","مسار مجلد محلي"));
         pane.Address=address;
@@ -507,9 +607,15 @@ internal sealed partial class MainWindow
         var addressGrid=new Grid{ColumnSpacing=6};addressGrid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});addressGrid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         addressGrid.Children.Add(address);
         var go=FileButton(L("Go","انتقال"),()=>{ActivateFilePane(index);_=ReadFilePane(index,address.Text);});Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(go,"Ouzen.Files.Go"+(index+1));Grid.SetColumn(go,1);addressGrid.Children.Add(go);
-        content.Children.Add(addressGrid);
-        content.Children.Add(Strip(FileButton(L("Open folder in Explorer","فتح المجلد في مستكشف ويندوز"),()=>_=OpenFolderInWindows(index))));
-        var filter=new TextBox{Text=current.Query,PlaceholderText=L("Filter names in this folder","تصفية الأسماء في هذا المجلد")};
+        if(paneWidth>=640){
+            var navigation=new Grid{ColumnSpacing=7};
+            navigation.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            navigation.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+            navigation.Children.Add(navTools);Grid.SetColumn(addressGrid,1);navigation.Children.Add(addressGrid);
+            content.Children.Add(navigation);
+        }else{content.Children.Add(navTools);content.Children.Add(addressGrid);}
+        content.Children.Add(breadcrumbs);
+        var filter=new TextBox{Text=current.Query,FontFamily=InterfaceFont,Background=Brush(elevated),Foreground=Brush(fg),BorderBrush=Brush(border),CornerRadius=new CornerRadius(10),PlaceholderText=L("Filter names in this folder","تصفية الأسماء في هذا المجلد")};
         pane.FilterInput=filter;
         filter.KeyDown+=(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;ApplyFileFilter(index,filter.Text);}};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(filter,"Ouzen.Files.FilterText"+(index+1));
@@ -517,15 +623,22 @@ internal sealed partial class MainWindow
         var filterGrid=new Grid{ColumnSpacing=6};filterGrid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});filterGrid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         filterGrid.Children.Add(filter);
         var apply=FileButton(L("Filter","تصفية"),()=>ApplyFileFilter(index,filter.Text));Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(apply,"Ouzen.Files.Filter"+(index+1));Grid.SetColumn(apply,1);filterGrid.Children.Add(apply);
-        content.Children.Add(filterGrid);
-        content.Children.Add(BuildAdvancedFileFilter(index,current,filter));
         var sort=new ComboBox{ItemsSource=Ar?new[]{"الاسم","تاريخ التعديل","الحجم"}:new[]{"Name","Modified","Size"},SelectedIndex=current.Sort,MinWidth=136};
         sort.SelectionChanged+=(_,_)=>{if(sort.SelectedIndex>=0){current.Sort=sort.SelectedIndex;RenderFilePane(index);}};
         var order=FileButton(current.Descending?L("Descending","تنازلي"):L("Ascending","تصاعدي"),()=>{
             current.Descending=!current.Descending;Draw();
         });
-        content.Children.Add(Strip(sort,order));
-        var list=new ListView{Height=Math.Clamp(root.ActualHeight-330,225,540),SelectionMode=ListViewSelectionMode.Single,
+        var sortStrip=Strip(sort,order);
+        if(paneWidth>=680){
+            var filterBar=new Grid{ColumnSpacing=7};
+            filterBar.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+            filterBar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            filterBar.Children.Add(filterGrid);Grid.SetColumn(sortStrip,1);filterBar.Children.Add(sortStrip);
+            content.Children.Add(filterBar);
+        }else{content.Children.Add(filterGrid);content.Children.Add(sortStrip);}
+        var advancedFilter=BuildAdvancedFileFilter(index,current,filter);
+        content.Children.Add(advancedFilter);
+        var list=new ListView{Height=Math.Clamp(root.ActualHeight-470,180,470),SelectionMode=ListViewSelectionMode.Single,
             ItemTemplate=(DataTemplate)XamlReader.Load(FileRowXaml),HorizontalContentAlignment=HorizontalAlignment.Stretch};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(list,"Ouzen.Files.Pane"+(index+1));
         pane.List=list;
@@ -533,7 +646,7 @@ internal sealed partial class MainWindow
             if(args.ItemContainer is {} item&&args.Item is FileRow file)
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,file.Name);
         };
-        list.SelectionChanged+=(_,_)=>{current.Selection=(list.SelectedItem as FileRow)?.Entry;};
+        list.SelectionChanged+=(_,_)=>{current.Selection=(list.SelectedItem as FileRow)?.Entry;UpdateFileSelectionHint(index);};
         list.PointerPressed+=(_,_)=>ActivateFilePane(index);
         list.DoubleTapped+=(_,e)=>{
             // A double-click in empty list space must never open a stale selection.
@@ -547,19 +660,34 @@ internal sealed partial class MainWindow
             if(e.Key==VirtualKey.Enter){e.Handled=true;_=OpenFileSelection(index);}
             else if(e.Key==VirtualKey.Space){e.Handled=true;_=PreviewFileSelection(index);}
         };
-        content.Children.Add(list);
-        content.Children.Add(Strip(
-            FileButton(L("Open","فتح"),()=>_=OpenFileSelection(index),true),
-            FilePaneAction(index,"Preview",L("Preview","معاينة"),()=>_=PreviewFileSelection(index)),
-            FilePaneAction(index,"Copy",L("Copy","نسخ"),()=>_=TransferFileSelection(index,false)),
-            FilePaneAction(index,"Move",L("Move","نقل"),()=>_=TransferFileSelection(index,true)),
-            FilePaneAction(index,"Rename",L("Rename","إعادة تسمية"),()=>_=RenameFileSelection(index)),
-            FilePaneAction(index,"BatchRename",L("Batch rename","إعادة تسمية جماعية"),()=>_=OpenFileBatchRename(index)),
-            FilePaneAction(index,"Recycle",L("Recycle file","إرسال الملف للسلة"),()=>_=RecycleFileSelection(index)),
-            FileButton(L("New folder","مجلد جديد"),()=>_=CreateFileFolder(index))));
-        pane.Status=Hint("");Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pane.Status,"Ouzen.Files.ListStatus"+(index+1));content.Children.Add(pane.Status);
+        var listBody=new Grid{MinHeight=list.Height};
+        listBody.Children.Add(list);
+        pane.EmptyHint=Hint("");pane.EmptyHint.HorizontalAlignment=HorizontalAlignment.Center;
+        pane.EmptyHint.VerticalAlignment=VerticalAlignment.Center;pane.EmptyHint.IsHitTestVisible=false;
+        pane.EmptyHint.Visibility=Visibility.Collapsed;listBody.Children.Add(pane.EmptyHint);
+        content.Children.Add(new Border{Background=Brush(surface),BorderBrush=Brush(border),BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(12),Padding=new Thickness(3),Child=listBody});
+        pane.Status=Hint("");Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pane.Status,"Ouzen.Files.ListStatus"+(index+1));
+        content.Children.Add(pane.Status);
+        Line(content);
+        pane.SelectionHint=Hint("");pane.SelectionHint.TextTrimming=TextTrimming.CharacterEllipsis;
+        pane.SelectionHint.TextWrapping=TextWrapping.NoWrap;
+        content.Children.Add(pane.SelectionHint);
+        int actionColumns=paneWidth>=860?4:paneWidth>=540?3:2;
+        content.Children.Add(Across(new UIElement[]{
+            FileCommand(FileButton(L("Open","فتح"),()=>_=OpenFileSelection(index),true),"\uE8A7",true),
+            FileCommand(FilePaneAction(index,"Preview",L("Preview","معاينة"),()=>_=PreviewFileSelection(index)),"\uE890"),
+            FileCommand(FilePaneAction(index,"Copy",L("Copy","نسخ"),()=>_=TransferFileSelection(index,false)),"\uE8C8"),
+            FileCommand(FilePaneAction(index,"Move",L("Move","نقل"),()=>_=TransferFileSelection(index,true)),"\uE7C0"),
+            FileCommand(FilePaneAction(index,"Rename",L("Rename","إعادة تسمية"),()=>_=RenameFileSelection(index)),"\uE8AC"),
+            FileCommand(FilePaneAction(index,"BatchRename",L("Batch rename","إعادة تسمية جماعية"),()=>_=OpenFileBatchRename(index)),"\uE8D4"),
+            FileCommand(FilePaneAction(index,"Recycle",L("Recycle file","إرسال الملف للسلة"),()=>_=RecycleFileSelection(index)),"\uE74D"),
+            FileCommand(FileButton(L("New folder","مجلد جديد"),()=>_=CreateFileFolder(index)),"\uE8F4")
+        },actionColumns,6));
         RenderFilePane(index);
-        return new Border{Background=Brush(surface),CornerRadius=new CornerRadius(18),BorderBrush=Brush(border),BorderThickness=new Thickness(1),Padding=new Thickness(12),Child=content};
+        pane.Card=Box(content,12);
+        pane.Card.BorderBrush=Brush(activeFilePane==index?WorkspaceAccent:border);
+        return pane.Card;
     }
     async Task CreateFileFolder(int index)
     {

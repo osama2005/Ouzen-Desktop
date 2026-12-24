@@ -1,0 +1,19 @@
+using System.Text.Json.Nodes;
+using Ouzen;
+int checks=0;
+void Verify(bool condition,string label){if(!condition)throw new Exception(label);Console.WriteLine("PASS "+label);checks++;}
+JsonObject Read(string value)=>JsonNode.Parse(value)!.AsObject();
+Verify(DashboardMetricLogic.Percent(null,"cpu")==null&&DashboardMetricLogic.Percent(Read("{}"),"cpu")==null,"missing CPU not zero");
+Verify(DashboardMetricLogic.Percent(Read("""{"cpu":-1}"""),"cpu")==null&&DashboardMetricLogic.Percent(Read("""{"cpu":101}"""),"cpu")==null,"invalid CPU unavailable");
+Verify(DashboardMetricLogic.Percent(Read("""{"cpu":0}"""),"cpu")==0&&DashboardMetricLogic.Percent(Read("""{"cpu":100}"""),"cpu")==100,"actual zero and full readings retained");
+Verify(DashboardMetricLogic.Memory(Read("""{"used":5.2,"total":16}""")) is {Used:5.2,Total:16},"actual memory quantities");
+Verify(DashboardMetricLogic.Memory(Read("""{"used":0,"total":0}"""))==null&&DashboardMetricLogic.Memory(Read("""{"used":-1,"total":16}"""))==null&&DashboardMetricLogic.Memory(Read("""{"used":17,"total":16}"""))==null,"invalid memory not shown");
+Verify(DashboardMetricLogic.Memory(Read("""{"used":"NaN","total":16}"""))==null&&DashboardMetricLogic.Memory(Read("""{"used":"Infinity","total":16}"""))==null,"non-finite values refused");
+var drives=Read("""{"drives":[{"drive":"D:\\","size":200,"free":150},{"drive":"C:\\","size":476,"free":290},{"drive":"E:\\","size":1,"free":4}]}""");
+Verify(DashboardMetricLogic.Storage(drives,"c:\\") is {Name:"C:\\",Used:186,Total:476},"prefer actual system disk and derive used from free");
+Verify(DashboardMetricLogic.Storage(drives,"X:\\") is {Name:"D:\\",Used:50,Total:200},"fall back to first valid reported drive");
+Verify(DashboardMetricLogic.Storage(Read("""{"drives":[{"drive":"C:\\","size":100,"free":-1},{"drive":"D:\\","size":0,"free":0}]}"""),"C:\\")==null,"invalid storage unavailable");
+var samples=new[]{Read("""{"cpu":2}"""),Read("""{"cpu":4}"""),Read("""{"cpu":-1}"""),Read("""{"cpu":7}""")};
+Verify(DashboardMetricLogic.Recent(samples,"cpu",3).SequenceEqual(new double?[]{4,null,7}),"sparkline only samples recent actual values and keeps missing gap");
+Verify(DashboardMetricLogic.Recent(Array.Empty<JsonObject>(),"cpu").Length==0,"no invented history");
+Console.WriteLine($"{checks} dashboard metric checks passed.");

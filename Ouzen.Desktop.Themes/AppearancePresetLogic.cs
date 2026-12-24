@@ -51,7 +51,7 @@ internal static class AppearancePresetLogic
         return key switch
         {
             "appearance"=>IsChoice(text,"light","dark","system"),
-            "workspacePalette"=>IsChoice(text,"graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"),
+            "workspacePalette"=>IsChoice(text,LimeTheme.Palette,"graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"),
             "workspaceThemeBackground" or "workspaceThemeForeground" or "accent"=>Hex(text),
             "arabicTypeface"=>IsChoice(text,"harmattan","segoe","naskh","ruqah","thuluth"),
             "workspaceIconColor"=>IsChoice(text,"theme","accent","monochrome"),

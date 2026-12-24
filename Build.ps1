@@ -15,6 +15,8 @@ Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/Tests.csproj','
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/StudioFixtures/StudioFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/DesktopMapFixtures/DesktopMapFixtures.csproj','-c','Release')
+Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/InstalledWidgetFixtures/InstalledWidgetFixtures.csproj','-c','Release')
+Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/DashboardFixtures/DashboardFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('publish','Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj','-c','Release','-r','win-x64','--self-contained','true','-o',$App)
 if ($NativeDirectory) {
     foreach ($name in @('OuzenDesktop.exe','Ouzen.Desktop.Core.exe')) {
@@ -47,7 +49,7 @@ $packages | ForEach-Object {Write-Host "Application PRI $($_.Name), $($_.Length)
 Copy-Item Notices -Destination $App -Recurse -Force
 Remove-Item -LiteralPath "$App\Ouzen.Desktop.UI.pdb" -ErrorAction SilentlyContinue
 if (-not $SkipInstaller) {
-    $Setup=Join-Path $Build 'OuzenDesktop-1.9.0-x64-Setup.exe'
+    $Setup=Join-Path $Build 'OuzenDesktop-1.10.0-x64-Setup.exe'
     Invoke-Checked 'python' @('build/deletes.py',$App,"$Build\uninstall.nsh")
     $NSIS = (Get-Command makensis -ErrorAction SilentlyContinue).Source
     if (!$NSIS) { $NSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }

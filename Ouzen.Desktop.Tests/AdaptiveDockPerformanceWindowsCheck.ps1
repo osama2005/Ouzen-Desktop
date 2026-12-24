@@ -237,7 +237,7 @@ public sealed class Blank:Form{
           @{id='smart-cpu';type='cpu';name='CPU QA';enabled=$true;x=235;y=44;width=160;height=88;refresh=1}
         )
         docks=@(@{
-          id='adaptive-fixture';name='Adaptive QA';type='dock';enabled=$true;side='bottom';icon=46;spacing=12;edge=12;radius=0
+          id='adaptive-fixture';name='Adaptive QA';type='dock';desktopOnly=$false;enabled=$true;side='bottom';icon=46;spacing=12;edge=12;radius=0
           opacity=95;style='solid';bg='#FFFFFF';fg='#FFFFFF';indicator=$false;running=$false;autohide=$false;adaptiveDock=$false;items=@()
           adaptiveRules=@(@{app=$a;side='top';icon=24;opacity=22;enabled=$true})
         })

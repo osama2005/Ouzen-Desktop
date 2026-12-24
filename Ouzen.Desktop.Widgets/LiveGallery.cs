@@ -27,14 +27,28 @@ internal sealed partial class MainWindow
         ("arabic_clock","Arabic numeral clock","ساعة الأرقام العربية","\uE823"),
         ("arabic_date","Arabic date","تاريخ عربي","\uE787"),
         ("arabic_dualdate","Arabic dual calendar","تاريخ ميلادي وهجري حسابي","\uE787"),
-        ("arabic_month","Arabic month calendar","تقويم الشهر العربي","\uE8BF")];
+        ("arabic_month","Arabic month calendar","تقويم الشهر العربي","\uE8BF"),
+        ..CollectionWidgetDesigns.Definitions.Select(d=>(d.id,d.en,d.ar,d.glyph))];
     static bool ArabicDesign(string id)=>id is "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month";
     static bool ArabicClockDesign(string id)=>id is "arabic_weekday" or "arabic_clock";
-    static bool WideLiveDesign(string id)=>id is "flip" or "trace" or "player" or "solar" or "stream" or
+    static bool WideLiveDesign(string id)=>CollectionWidgetDesigns.Is(id)?CollectionWidgetDesigns.Size(id).width>CollectionWidgetDesigns.Size(id).height:id is "flip" or "trace" or "player" or "solar" or "stream" or
         "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace" or "arabic_weekday" or "arabic_clock" or "arabic_dualdate";
     static bool LiveDesign(string id)=>LiveDesigns.Any(d=>d.id==id);
-    bool liveMode, arabicMode;
+    bool liveMode, arabicMode,collectionMode;
+    int collectionGroup;
     string Gesture(string id)=>id switch{
+        "ref_mono_date"=>L("Click to switch weekday and month view.","انقر للتبديل بين اليوم والشهر."),
+        "ref_split_clock" or "ref_mono_modular" or "ref_block_dial" or "ref_bead_clock" or "ref_type_clock"=>L("Click to switch 12/24-hour local time.","انقر لتبديل نظام الوقت المحلي بين ١٢ و٢٤ ساعة."),
+        "ref_neon_focus" or "ref_lcd_timer" or "ref_island_focus" or "ref_focus_blocks" or "ref_timer_island"=>L("Local focus countdown. Use Start/Pause and Reset; adjust minutes in Content.","عد تنازلي محلي للتركيز. أزرار البدء والإيقاف والتصفير؛ غيّر الدقائق من المحتوى."),
+        "ref_dot_stopwatch"=>L("Local elapsed stopwatch. Start/Pause and Reset.","ساعة إيقاف محلية. البدء والإيقاف والتصفير."),
+        "ref_breathe_square"=>L("Four 4-second breathing prompts. Start/Pause and Reset; a simple timing guide only.","أربع مراحل تنفّس مدة كل واحدة ٤ ثوانٍ. بدء وإيقاف وتصفير؛ دليل توقيت بسيط فقط."),
+        "ref_water_color"=>L("Manually add/subtract 250 ml; stored locally. Set your own goal.","أضف أو اطرح ٢٥٠ مل يدويًا؛ يُحفظ محليًا. حدّد هدفك بنفسك."),
+        "ref_weather_color"=>L("Saved Open-Meteo snapshot with timestamp. Fetch explicitly in Content; no automatic weather or location.","قراءة محفوظة من Open-Meteo مع وقت الجلب. حدّثها بطلبك من المحتوى؛ لا طقس أو موقع تلقائي."),
+        "ref_island_cpu"=>L("Click to switch CPU/RAM; real readings and recent measured history only.","انقر للتبديل بين المعالج والذاكرة؛ قراءات حقيقية وسجل قياس حديث فقط."),
+        "ref_island_media" or "ref_audio_island"=>L("System audio output bars and media keys; scroll for volume. No track metadata or microphone.","أعمدة صوت النظام وأزرار الوسائط؛ مرّر لتغيير الصوت. لا بيانات للمقطع ولا ميكروفون."),
+        "ref_week_ribbon"=>L("Seven local dates with today highlighted. Scroll to browse weeks; click to return.","سبعة أيام محلية مع تحديد اليوم. مرّر لاستعراض الأسابيع وانقر للعودة."),
+        "ref_ram_grid" or "ref_net_grid"=>L("Actual Windows measurements. Click to open system monitoring.","قياسات ويندوز الفعلية. انقر لفتح مراقبة النظام."),
+        "ref_battery_island"=>L("Actual battery reading; click for remaining time when reported. A dash means unavailable.","قراءة البطارية الفعلية؛ انقر للمدة المتبقية عند توفرها. الشرطة تعني غير متاح."),
         "arabic_weekday" or "arabic_clock"=>L("Click to switch 12/24-hour time. Choose numerals, typography and seconds in settings.","انقر لتبديل نظام 12/24 ساعة. اختر الأرقام والخط والثواني من الإعدادات."),
         "arabic_month"=>L("Scroll to browse the Gregorian months; click center to return to today.","مرّر لتصفح الشهور الميلادية وانقر في الوسط للعودة إلى اليوم."),
         "arabic_dualdate"=>L("Gregorian date and calculated civil Hijri date; Hijri can differ from local observation.","التاريخ الميلادي والهجري الحسابي؛ قد يختلف الهجري عن الرؤية المحلية."),
@@ -59,21 +73,30 @@ internal sealed partial class MainWindow
         _=>L("Click to switch between CPU and RAM.","انقر للتبديل بين المعالج والذاكرة.")};
     readonly Dictionary<(string,bool,bool),(long at,WriteableBitmap image)> thumbs=new();
     readonly SemaphoreSlim renders=new(1);
-    FrameworkElement LiveArt(string id,bool dark){
+    FrameworkElement LiveArt(string id,bool dark,Obj? instance=null,Action? ready=null){
         var image=new Image{Stretch=Stretch.Uniform};
         var key=(id,dark,Ar);
         var wrapper=new Grid();
         var wide=WideLiveDesign(id);
-        wrapper.Width=wide?268:198;wrapper.Height=wide?114:198;
+        var configured=instance!=null&&CollectionWidgetDesigns.Is(id);
+        var dimensions=CollectionWidgetDesigns.Size(id);
+        wrapper.Width=wide?268:198;wrapper.Height=CollectionWidgetDesigns.Is(id)?wrapper.Width*dimensions.height/dimensions.width:wide?114:198;
         wrapper.Children.Add(image);
-        if(thumbs.TryGetValue(key,out var prior))image.Source=prior.image;
+        if(!configured&&thumbs.TryGetValue(key,out var prior)){image.Source=prior.image;ready?.Invoke();}
         image.Loaded+=async (_,_)=>{
             await renders.WaitAsync();
             try{
                 if(closed||!image.IsLoaded||vm.Page!="widgets")return;
-                if(thumbs.TryGetValue(key,out var cached)&&Environment.TickCount64-cached.at<8000){image.Source=cached.image;return;}
-                if(id is "trace" or "stream" or "rings" or "instrument" or "terminaltrace")await Pipe.Ask(new Obj{{"cmd","metrics"}});
-                var frame=await Pipe.Ask(new Obj{{"cmd","livePreview"},{"type",id},{"night",dark}});
+                if(!configured&&thumbs.TryGetValue(key,out var cached)&&Environment.TickCount64-cached.at<8000){image.Source=cached.image;ready?.Invoke();return;}
+                if(id is "trace" or "stream" or "rings" or "instrument" or "terminaltrace" || CollectionWidgetDesigns.Metrics(id))await Pipe.Ask(new Obj{{"cmd","metrics"}});
+                var request=new Obj{{"cmd","livePreview"},{"type",id},{"night",dark}};
+                if(configured){
+                    var config=new Obj();
+                    foreach(var name in new[]{"style","bg","fg","accent","font","text","widgetTheme","radius","size","minutes","amount","goal","code","island","clock12","seconds"})
+                        if(instance![name]!=null)config[name]=instance[name]!.DeepClone();
+                    request["config"]=config;
+                }
+                var frame=await Pipe.Ask(request);
                 if(closed||!image.IsLoaded)return;
                 int w=frame.I("width"),h=frame.I("height");
                 byte[] data=Convert.FromBase64String(frame.S("pixels"));
@@ -81,8 +104,8 @@ internal sealed partial class MainWindow
                 var bmp=new WriteableBitmap(w,h);
                 using(var stream=bmp.PixelBuffer.AsStream())stream.Write(data);
                 bmp.Invalidate();
-                thumbs[key]=(Environment.TickCount64,bmp);
-                image.Source=bmp;
+                if(!configured)thumbs[key]=(Environment.TickCount64,bmp);
+                image.Source=bmp;ready?.Invoke();
             }catch(Exception e){
                 Program.Log("Live preview "+id+" "+e.Message);
                 if(!closed&&image.IsLoaded&&image.Source==null)wrapper.Children.Add(CenterLabel(L("Preview unavailable","المعاينة غير متاحة"),16,false,dark?"#FFFFFF":"#111217"));

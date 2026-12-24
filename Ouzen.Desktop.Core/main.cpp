@@ -25,16 +25,17 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.9.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.10.0");
     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
-    if (trayInstalled)
+    if (trayInstalled) {
         KillTimer(host, TrayRetryTimer);
-    else
+        updates::notify(tray,true);
+    } else
         SetTimer(host, TrayRetryTimer, 5000, nullptr);
 }
 inline bool measuring() {
     return metricWant("cpu") || metricWant("ram") || metricWant("battery") || metricWant("gpu") || metricWant("network") || metricWant("disk") ||
-           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace");
+           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace") || metricWant("ref_island_cpu") || metricWant("ref_ram_grid") || metricWant("ref_net_grid") || metricWant("ref_battery_island");
 }
 inline void updateTimers() {
     bool live = !walls::movies.empty();
@@ -81,6 +82,7 @@ inline void refresh(bool force) {
     updateTimers();
     updates::schedule();
     if(!updates::enabled() && !updates::manual)updates::stop();
+    updates::notify(tray,trayInstalled);
 }
 void heartbeatTick() {
     auto was = policy;
@@ -108,7 +110,7 @@ void heartbeatTick() {
         }
     }
 }
-void commit(J changed) {
+void commit(J changed,bool wallpaperIntent=false) {
     if (!valid(changed))
         throw std::runtime_error("Invalid settings");
     bool resetShell =
@@ -124,7 +126,27 @@ void commit(J changed) {
         throw;
     }
     lastError.clear();
+    if(wallpaperIntent)walls::invalidate();
     refresh();
+    if(wallpaperIntent&&lastError.empty()&&walls::effectiveConfig()!=get(state,"walls"))
+        logError(ar?"حُفظ الاختيار؛ الخلفية التلقائية أو خلفية الوضع الحالي لها الأولوية حاليًا.":
+            "Choice saved. The active profile or scheduled wallpaper currently takes precedence.");
+    // An enabled widget is saved even when a user's profile, clean workspace,
+    // pause setting or safe mode intentionally suppresses it. Say why instead
+    // of suggesting a desktop reload that cannot override that policy.
+    if(lastError.empty())for(const auto& widget:get(state,"widgets")){
+        if(!flag(widget,"enabled",true))continue;
+        auto id=str(widget,"id");if(id.empty())continue;
+        const auto& before=get(changed,"widgets");
+        auto old=std::find_if(before.begin(),before.end(),[&](const auto& item){return str(item,"id")==id;});
+        if(old!=before.end()&&flag(*old,"enabled",true))continue;
+        if(safe||workspace::clean||policy.hideWidgets||policy.base=="minimal"||
+            (!str(widget,"profile").empty()&&str(widget,"profile")!=policy.profile)){
+            logError(ar?"حُفظ الويدجت، لكنه مخفي بسبب الوضع الحالي أو إعداد إخفاء الويدجت. فعّل عرضه من الإعدادات المناسبة.":
+                "Widget saved, but the current profile or widget visibility setting hides it. Enable its display in the relevant settings.");
+            break;
+        }
+    }
     if (resetShell)
         shell::appearance(false);
 }
@@ -148,6 +170,7 @@ J response(const J &msg) {
     }
     if (cmd == "release") {
         if(flag(msg,"check"))updates::start(true);
+        else if(flag(msg,"open"))updates::requestStartup();
         return updates::status();
     }
     if (cmd == "exit")
@@ -178,8 +201,13 @@ J response(const J &msg) {
         return J{{"ok",true}};
     }
     if(cmd=="smartPerformanceStatus")return panels::smartPerformanceStatus();
-    if (cmd == "status")
-        return J{{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
+    if (cmd == "status") {
+        J reply={{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
+        // Only the organizer page requests this lifecycle read. It is independent
+        // of persisted settings revisions and does not rebuild native surfaces.
+        if(flag(msg,"includeOrganizer"))reply["organizer"]=organizer::status();
+        return reply;
+    }
     if (cmd == "idle") {
         KillTimer(host, 6);
         lastUI = 0;
@@ -200,7 +228,7 @@ J response(const J &msg) {
             throw std::runtime_error(ar ? "تغيّرت الإعدادات من سطح المكتب. حدّث الصفحة ثم أعد المحاولة."
                                         : "Settings changed on the desktop. Refresh and try again.");
         if (cmd == "save")
-            commit(get(msg, "state"));
+            commit(get(msg, "state"),flag(msg,"applyWallpaper"));
         if (cmd == "reset") {
             organizer::requestStop();
             safe = false;
@@ -293,8 +321,12 @@ void menu() {
     add(9, L"Safe mode", L"الوضع الآمن", safe);
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     add(10, L"Settings", L"الإعدادات");
+    if(updates::enabled()&&updates::available()){
+        const auto label=ws(updates::version(updates::newest))+tr(L" update available",L" تحديث متوفر");
+        AppendMenuW(m,MF_STRING,13,label.c_str());
+    }
     add(12, L"Temporary clean desktop", L"سطح مكتب نظيف مؤقتاً", workspace::clean);
-    add(11, L"Exit and restore", L"خروج واستعادة");
+    add(11, L"Exit Ouzen", L"خروج من أوزن");
     trayStyle::prepare(m,profiles,host,str(state,"appearance")=="light");
     POINT p{};
     GetCursorPos(&p);
@@ -305,8 +337,8 @@ void menu() {
     trayStyle::entries.clear();
     PostMessageW(host, WM_NULL, 0, 0);
     modal = false;
-    if (id == 1 || id == 2 || id == 10)
-        launchUI(id == 2 ? L"walls" : id == 10 ? L"settings" : L"");
+    if (id == 1 || id == 2 || id == 10 || id == 13)
+        launchUI(id == 2 ? L"walls" : id == 10 || id == 13 ? L"settings" : L"");
     if (id == 3)
         walls::advance();
     if (id >= 4 && id <= 8) {
@@ -322,7 +354,8 @@ void menu() {
     }
     if (id == 11 &&
         (!flag(state, "confirmExit", true) ||
-         MessageBoxW(host, tr(L"Exit Ouzen and restore Windows settings?", L"الخروج واستعادة إعدادات ويندوز؟"),
+         MessageBoxW(host, tr(L"Exit Ouzen? Still wallpapers will remain. Live wallpapers and temporary desktop changes will stop.",
+                        L"الخروج من أوزن؟ ستبقى الخلفيات الثابتة، وتتوقف الخلفيات المتحركة وتُستعاد تغييرات سطح المكتب المؤقتة."),
                      L"Ouzen Desktop", MB_YESNO | MB_ICONQUESTION) == IDYES))
         PostMessageW(host, WM_CLOSE, 0, 0);
     if(id==12){
@@ -345,9 +378,14 @@ inline void shutdownApp() {
     updates::stop();
     ipc::finish();
     organizer::stopForExit();
+    walls::cancelRetry();
     panels::clear();
+    // Still pictures are installed through Windows IDesktopWallpaper. Keep
+    // that system-owned wallpaper (and our original-wallpaper backup) across
+    // both explicit exit and WM_ENDSESSION. Only destroy live media surfaces.
+    // The separate Restore/Reset commands still call walls::restore().
     try {
-        walls::restore();
+        walls::clear();
     } catch (std::exception &e) {
         logError(e.what());
     }
@@ -403,7 +441,7 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             menu();
             return 0;
         case TrayMsg:
-            if(lp==NIN_BALLOONUSERCLICK && updates::enabled() && updates::newest>updates::installed) {
+            if(lp==NIN_BALLOONUSERCLICK && updates::enabled() && updates::available()) {
                 launchUI(L"settings");
                 return 0;
             }
@@ -434,12 +472,14 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if(wp==organizer::PollTimer && organizer::poll())refresh(true);
             if(wp==86)panels::animate();
-            if(wp==71){KillTimer(host,71);updates::start(false);}
-            if(wp==72)updates::finish(tray);
+            if(wp==71)updates::timer();
+            if(wp==72)updates::finish(tray,trayInstalled);
             if (wp == 1)
                 heartbeatTick();
             if (wp == 2)
                 walls::render();
+            if(wp==walls::RetryTimer)walls::retry();
+            if(wp==panels::InitialWidgetTimer)panels::retryInitialWidgets();
             if (wp == 3) {
                 KillTimer(host, 3);
                 walls::monitors();

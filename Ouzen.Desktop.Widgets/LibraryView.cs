@@ -3,7 +3,7 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    int WidgetCategory(string type) => type switch
+    int WidgetCategory(string type) => CollectionWidgetDesigns.Is(type)?CollectionWidgetDesigns.Category(type):type switch
     {
         "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
         "instrument" or "bento" or "prism" or "terminaltrace" or "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
@@ -45,10 +45,10 @@ internal sealed partial class MainWindow
     {
         bool dark=value?.B("night",true)??cardDark??!light;
         if(type=="composition"&&value!=null)return StudioArt(value);
-        if(LiveDesign(type))return LiveArt(type,dark);
+        if(LiveDesign(type))return LiveArt(type,dark,value);
         bool dots=value==null?dotFace:value.S("face")=="dots";
         string ink=value.S("fg",dark?"#FFFFFF":"#131623"), subdued=dark?"#A7ABB6":"#616677";
-        string mark=dots?ink:dark?"#92B5FF":"#184FE5";
+        string mark=value.S("accent",dots?ink:dark?"#92B5FF":"#184FE5");
         var now=DateTime.Now;var culture=new CultureInfo(Ar?"ar-EG":"en-US");
         if(type=="analog")return ClockFace(ink,dots);
         var p=Stack(2);p.VerticalAlignment=VerticalAlignment.Center;
@@ -140,6 +140,7 @@ internal sealed partial class MainWindow
     void WidgetLibrary()
     {
         var widgets=S.A("widgets").OfType<Obj>().ToList();
+        WidgetSections(false,widgets.Count);
         var categories=Ar?new[]{"الكل","الوقت والتاريخ","النظام","الوسائط","الإنتاجية","الأدوات","التخصيص"}:
             new[]{"All","Time","System","Media","Productivity","Tools","Personal"};
         int.TryParse(tab,out int which);
@@ -150,38 +151,60 @@ internal sealed partial class MainWindow
         actions.Children.Add(studio);
         if(undo.Count>0)actions.Children.Add(IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo))));
         if(redo.Count>0)actions.Children.Add(IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo))));
-        if(widgets.Count>0)
-            actions.Children.Add(Act(L("Edit widgets","تعديل الويدجت"),()=>{widgetEditor=true;JumpTop();},true,"\uE70F"));
         if(actions.Children.Count>0)heading.Children.Add(Pair(filters,actions));
         else heading.Children.Add(filters);
         bool dark=cardDark??!light;
         var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
-        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة","عربية"]:["Studio","Dots","Live","Arabic"],arabicMode?3:liveMode?2:dotFace?1:0,i=>{arabicMode=i==3;liveMode=i>=2;dotFace=i==1;tab="";JumpTop();},prominent:true);
+        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة","عربية","المجموعات"]:["Studio","Dots","Live","Arabic","Collections"],collectionMode?4:arabicMode?3:liveMode?2:dotFace?1:0,i=>{arabicMode=i==3;collectionMode=i==4;liveMode=i>=2;dotFace=i==1;collectionGroup=0;tab="";JumpTop();},prominent:true);
         heading.Children.Add(Pair(modes,faces));
+        if(collectionMode){
+            heading.Children.Add(FilterBar(Ar?CollectionWidgetDesigns.Arabic:CollectionWidgetDesigns.English,collectionGroup,i=>{collectionGroup=i;JumpTop();},prominent:true));
+            heading.Children.Add(Hint(L("22 original interactive designs in eight visual collections. Live figures are actual local readings; no demo health/social/financial data.","٢٢ تصميمًا تفاعليًا أصليًا ضمن ثماني مجموعات بصرية. القراءات محلية وحقيقية؛ لا بيانات صحية أو اجتماعية أو مالية وهمية.")));
+        }
         if(widgets.Count>0)heading.Children.Add(Hint(L("Tip: right-click any interactive desktop widget to customize just that widget.", "تلميح: اضغط بالزر الأيمن على أي ويدجت تفاعلي على سطح المكتب لتخصيصه وحده.")));
         int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
         var tiles=new List<UIElement>();
         string[] order=["clock","calendar","dayprogress","yearprogress","agenda","week","date","steps","analog","vertical","media","battery","planner","forecast","weather","meeting","compass","volume","cpu","ram","gpu","pomodoro"];
         var generation=++galleryGeneration;
         if(liveMode)order=Array.Empty<string>();
-        var matches=(liveMode?LiveDesigns:Widgets).Where(x=>!liveMode||ArabicDesign(x.id)==arabicMode).OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
+        var matches=(liveMode?LiveDesigns:Widgets).Where(x=>!liveMode||(collectionMode?CollectionWidgetDesigns.Is(x.id)&&(collectionGroup==0||CollectionWidgetDesigns.Group(x.id)==collectionGroup):!CollectionWidgetDesigns.Is(x.id)&&ArabicDesign(x.id)==arabicMode)).OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
             .Where(x=>(which==0||WidgetCategory(x.id)==which)&&(x.en+" "+x.ar+" "+x.id).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)).ToArray();
         if(matches.Length==0){items.Children.Add(Hint(L("No widgets match the current filter.","لا يوجد ويدجت يطابق البحث.")));return;}
         int next=0;
         void AddRow(){
             if(generation!=galleryGeneration||closed||vm.Page!="widgets"||widgetEditor||next>=matches.Length)return;
             tiles.Clear();
-            foreach(var (id,en,ar,icon) in matches.Skip(next).Take(cols)){
+            int take=cols;
+            if(collectionMode){
+                int group=CollectionWidgetDesigns.Group(matches[next].id);
+                if(next==0||CollectionWidgetDesigns.Group(matches[next-1].id)!=group){
+                    var title=Txt((Ar?CollectionWidgetDesigns.Arabic:CollectionWidgetDesigns.English)[group],19,true);
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title,"Ouzen.Widgets.Collection."+group);
+                    items.Children.Add(title);
+                }
+                take=Math.Min(cols,matches.Skip(next).TakeWhile(x=>CollectionWidgetDesigns.Group(x.id)==group).Count());
+            }
+            foreach(var (id,en,ar,icon) in matches.Skip(next).Take(take)){
             string name=L(en,ar);
             var col=Stack(5);
             var art=new Grid { Height=Math.Clamp((root.ActualHeight-472)/3,108,138) };
-            art.Children.Add(WidgetArt(id,icon));
+            Button? liveTile=null;bool nativeReady=false;
+            void PreviewReady(){
+                nativeReady=true;
+                if(liveTile!=null)Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(liveTile,L("Native preview ready","المعاينة الأصلية جاهزة"));
+            }
+            art.Children.Add(collectionMode?LiveArt(id,dark,null,PreviewReady):WidgetArt(id,icon));
             col.Children.Add(art);
 
             var plus=new Border { Width=26, Height=26, CornerRadius=new(14),Background=Brush(dotFace?(dark?"#35363A":"#1B1C21"):accent),
-                Child=Symbol("\uE710",13,"#FFFFFF") };
+                Child=Symbol("\uE710",13,dotFace?"#FFFFFF":OnFill(accent)) };
             col.Children.Add(Pair(Txt(name,15,true,dark?"#FFFFFF":"#111217"),plus));
             var tile=Tile(name,col,()=>Run(()=>CreatePanel(id,name)),false,14);
+            if(collectionMode){
+                liveTile=tile;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Widgets.CollectionFace."+id);
+                if(nativeReady)PreviewReady();
+            }
             tile.Background=Brush(dark?"#0B0B0D":"#FFFFFF");tile.BorderBrush=Brush(dark?"#21242B":"#E9EBF0");
             if(liveMode)ToolTipService.SetToolTip(tile,Gesture(id));
             if(id is "temperature" or "fps")
@@ -193,8 +216,8 @@ internal sealed partial class MainWindow
             }
             tiles.Add(tile);
         }
-            next+=cols;
-            items.Children.Add(Across(tiles,cols,14));
+            next+=take;
+            items.Children.Add(Across(tiles,collectionMode?Math.Max(1,take):cols,14));
             if(next<matches.Length)DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,AddRow);
         }
         AddRow();

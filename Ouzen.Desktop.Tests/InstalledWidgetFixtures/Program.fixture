@@ -1,0 +1,33 @@
+using System.Text.Json.Nodes;
+using Ouzen;
+int checks=0;
+void Verify(bool condition,string label){ if(!condition)throw new Exception(label);Console.WriteLine("PASS "+label);checks++; }
+JsonObject Read(string value)=>JsonNode.Parse(value)!.AsObject();
+var original=Read("""{"id":"clock-a","type":"clock","name":"Clock","bg":"#111111","night":true,"width":310,"x":32,"face":"studio"}""");
+var draft=original.DeepClone().AsObject();
+draft["name"]="ساعة جديدة";draft["face"]="dots";draft.Remove("bg");draft["radius"]=44;
+var neighbor=Read("""{"id":"clock-b","type":"clock","name":"Clock","night":false,"x":200,"opaque":42}""");
+var current=original.DeepClone().AsObject();
+current["x"]=96;current["newNativeField"]=true;
+var widgets=new JsonArray(neighbor,current);
+var beforeNeighbor=neighbor.DeepClone();
+InstalledWidgetLogic.Apply(widgets,original,draft);
+Verify(widgets.Count==2 && current["id"]!.ToString()=="clock-a" && current["type"]!.ToString()=="clock","same identity/count despite list reorder");
+Verify(JsonNode.DeepEquals(widgets[0],beforeNeighbor),"second instance of same type unchanged");
+Verify(current["name"]!.ToString()=="ساعة جديدة" && current["face"]!.ToString()=="dots" && current["radius"]!.ToString()=="44" && !current.ContainsKey("bg"),"draft changes and explicit color reset persisted");
+Verify(current["x"]!.ToString()=="96" && current["width"]!.ToString()=="310" && current["newNativeField"]!.GetValue<bool>(),"preserve independent desktop updates and unrelated settings");
+Verify(InstalledWidgetLogic.Matches(current,"جديدة","Digital clock") && InstalledWidgetLogic.Matches(current,"DIGITAL","Digital clock") && !InstalledWidgetLogic.Matches(current,"weather","Digital clock"),"Arabic name and English design search");
+void Reject(JsonArray values,JsonObject initial,JsonObject change,string label) {
+ var snapshot=values.DeepClone();
+ bool rejected=false;
+ try{InstalledWidgetLogic.Apply(values,initial,change);}
+ catch(InvalidOperationException){rejected=true;}
+ Verify(rejected && JsonNode.DeepEquals(snapshot,values),label);
+}
+Reject(new JsonArray(neighbor.DeepClone()),original,draft,"deleted target not recreated");
+Reject(new JsonArray(original.DeepClone(),original.DeepClone()),original,draft,"ambiguous duplicate IDs refused");
+var typeChange=draft.DeepClone().AsObject();typeChange["type"]="notes";
+Reject(widgets,original,typeChange,"type changes refused");
+var idChange=draft.DeepClone().AsObject();idChange["id"]="clock-b";
+Reject(widgets,original,idChange,"identity changes refused");
+Console.WriteLine($"{checks} installed widget editor checks passed.");

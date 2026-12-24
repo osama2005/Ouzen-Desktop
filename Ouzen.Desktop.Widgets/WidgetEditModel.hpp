@@ -74,7 +74,7 @@ inline bool merge(J& state, const string& id, const string& type, const J& chang
         if (changes.contains(key) && (!changes[key].is_number_integer() ||
               changes[key] < lo || changes[key] > hi)) return false;
     }
-    if (type == "water" && changes.contains("goal") &&
+    if ((type == "water" || type=="ref_water_color") && changes.contains("goal") &&
         (changes["goal"] < 250 || changes["goal"] > 20000)) return false;
     for (auto key : {"island","title","border","shadow","locked","snap","autoGrid","gridMotion","smartSnap","seconds","arabicDigits","clock12"})
         if (changes.contains(key) && !changes[key].is_boolean()) return false;

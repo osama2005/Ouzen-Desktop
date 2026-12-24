@@ -77,11 +77,13 @@ internal sealed partial class DeskModel : ObservableObject
         Warning = reply.S("warning");
     }
     public async Task Read(bool launch = false) => Accept(await Pipe.Ask(new() { { "cmd", "get" } }, launch));
-    public async Task Change(string cmd = "save", Obj? data = null, bool value = false)
+    public async Task Change(string cmd = "save", Obj? data = null, bool value = false,bool applyWallpaper=false)
     {
         var m = new Obj { { "cmd", cmd }, { "revision", Revision }, { "value", value } };
-        if (cmd == "save")
+        if (cmd == "save"){
             m["state"] = (data ?? State).DeepClone();
+            if(applyWallpaper)m["applyWallpaper"]=true;
+        }
         try
         {
             Accept(await Pipe.Ask(m));

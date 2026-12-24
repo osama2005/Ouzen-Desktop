@@ -16,6 +16,9 @@
 #include "../Ouzen.Desktop.Dock/StartMenu.hpp"
 #include "../Ouzen.Desktop.Dock/ReplacementOptions.hpp"
 #include "../Ouzen.Desktop.Dock/AdaptiveDock.hpp"
+#include "../Ouzen.Desktop.Dock/DockMotion.hpp"
+#include "../Ouzen.Desktop.Dock/DesktopDockWindows.hpp"
+#include "../Ouzen.Desktop.Dock/DockDropTarget.hpp"
 #include "SmartPerformance.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
@@ -228,7 +231,7 @@ inline bool widgetSystemDark = readWidgetSystemDark();
 inline bool motionAllowed(bool dockMotion=false){
     BOOL enabled=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
-    return native_motion::allowed(reduced()||(dockMotion&&flag(state,"reduce")),policy.low,ctx.battery,ctx.full,ctx.locked,ctx.game,num(stats,"cpu",0)>=85,enabled!=FALSE);
+    return native_motion::allowed(reduced()||(dockMotion&&(flag(state,"reduce")||policy.base=="minimal")),policy.low,ctx.battery,ctx.full,ctx.locked,ctx.game,num(stats,"cpu",0)>=85,enabled!=FALSE);
 }
 struct DockOrderSeed {vector<wstring> favorites;int x,y,w,h,unit,page;bool vertical;};
 inline widget_grid::Area gridArea(RECT r){return {int(r.left),int(r.top),int(r.right),int(r.bottom)};}
@@ -253,7 +256,7 @@ inline bool restoreReplacement() {
     taskbar::restore();
     if(auto docks=state.find("docks");docks!=state.end() && docks->is_array())
         for(auto &dock:*docks)if(flag(dock,"replaceBar"))dock["replaceBar"]=false;
-    saveState();
+    try {saveState();} catch(const std::exception& e){logError(e.what());taskbar::retryAfter=UINT64_MAX;}
     requestRefresh();
     return true;
 }
@@ -322,7 +325,12 @@ struct Panel {
     bool dock, group, vertical = false, drag = false, moved = false, resize = false, folded = false,
                       hidden = false;
     HWND window = nullptr;
-    bool replaces=false,replacementPaintOk=false;
+    bool replaces=false,replacementPaintOk=false,desktopSuppressed=false;
+    dock_drop::Target* oleDrop=nullptr;
+    int dockClockSpace=0;
+    bool desktopOnlyDock()const{return dock&&!replaces&&desktop_dock::onlyDesktop(item);}
+    bool hasDockClock()const{return dock&&(replaces||flag(item,"showClock"));}
+    bool initialPositionOk=true;
     int lead=0;
     RECT box{};
     POINT origin{};
@@ -355,7 +363,41 @@ struct Panel {
         const auto at=gridSlide->at(now);
         if(!gridMove(at.x,at.y))settleGridSlide();
     }
-    native_motion::Hover dockHover;
+    dock_motion::Selection dockHover,dockActive;
+    HWND dockForeground=nullptr;
+    bool dockForegroundKnown=false;
+    int activeSlot()const {
+        if(!flag(item,"indicator",true))return -1;
+        for(size_t i=0;i<links.size();++i)if(links[i]->active)return int(i);
+        return -1;
+    }
+    void seedDockSelection(uint64_t now){
+        dockActive.clear();dockActive.set(links.size(),activeSlot(),now,false);
+        dockHover.clear();
+        dockHover.set(links.size(),flag(item,"zoom",true)?hover:-1,now,false);
+    }
+    void retargetDockActive(uint64_t now){
+        dockActive.set(links.size(),activeSlot(),now,motionAllowed(true),180);
+        pace();
+    }
+    // Lightweight foreground updates avoid re-enumerating processes on
+    // every frame. A new/changed window still joins via normal discovery.
+    void watchDockForeground(uint64_t now){
+        if(!dock||hidden||drag||(!replaces&&!flag(item,"indicator",true)&&!flag(item,"running")))return;
+        HWND current=GetForegroundWindow();
+        if(dockForegroundKnown&&current==dockForeground)return;
+        dockForegroundKnown=true;dockForeground=current;
+        bool changed=false;
+        for(auto& link:links){
+            const auto added=std::find_if(link->windows.begin(),link->windows.end(),[&](const auto& row){
+                return reinterpret_cast<HWND>(row.handle)==current&&sameRunningOwner(row);
+            });
+            const bool active=added!=link->windows.end();
+            changed|=link->active!=active;
+            link->active=active;
+        }
+        if(changed){retargetDockActive(now);paint();}
+    }
     native_motion::Tween counterMotion;
     vector<int> dockReorder;
     uint64_t reorderAt=0,lastResizePaint=0;
@@ -377,7 +419,7 @@ struct Panel {
     }
     void hoverTo(int next){
         if(hover==next)return;hover=next;
-        if(dock)dockHover.set(links.size(),next,ticks(),motionAllowed(true)&&flag(item,"zoom",true));
+        if(dock)dockHover.set(links.size(),flag(item,"zoom",true)?next:-1,ticks(),motionAllowed(true),170);
         paint();if(dock)pace();
     }
     void resizePaint(){
@@ -386,12 +428,13 @@ struct Panel {
         if(!motionAllowed(dock)||!lastResizePaint||now-lastResizePaint>=interval){resizeDirty=false;lastResizePaint=now;paint();}
         else{resizeDirty=true;pace();}
     }
-    bool nativeMotionPending()const{return dockHover.pending()||reorderAt||resizeDirty||counterMotion.pending||gridSlide.has_value();}
+    bool nativeMotionPending()const{return dockHover.pending()||dockActive.pending()||reorderAt||resizeDirty||counterMotion.pending||gridSlide.has_value();}
     void frameNativeMotion(uint64_t now){
-        bool repaint=dockHover.pending()||reorderAt||resizeDirty||counterMotion.pending;
+        bool repaint=dockHover.pending()||dockActive.pending()||reorderAt||resizeDirty||counterMotion.pending;
         stepGridSlide(now);
         const bool allowed=motionAllowed(dock);
-        if(!allowed)dockHover.clear();else dockHover.settle(now,true);
+        dockHover.settle(now,allowed);
+        dockActive.settle(now,allowed);
         counterMotion.settle(now,allowed);
         if(reorderAt&&(!allowed||now-reorderAt>=180)){reorderAt=0;dockReorder.clear();}
         if(resizeDirty){resizeDirty=false;lastResizePaint=now;}
@@ -434,6 +477,7 @@ struct Panel {
     ~Panel() {
         if (window) {
             guides::hide(window);
+            if(oleDrop){dock_drop::remove(oleDrop);oleDrop=nullptr;}
             DestroyWindow(window);
         }
     }
@@ -472,8 +516,9 @@ struct Panel {
             int gap = px(num(item, "edge", 10, 0, 300));
             icon = px(effectiveDock.icon);
             unit = icon + px(num(item, "spacing", 14, 4, 48));
-            slots = std::max(1, ((vertical ? ah : aw) - px(24)) / unit);
-            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16);
+            dockClockSpace=flag(item,"showClock")?px(vertical?52:88):0;
+            slots = std::max(1, ((vertical ? ah : aw) - px(24)-dockClockSpace) / std::max(1,unit));
+            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16)+dockClockSpace;
             int breadth = icon + px(flag(item, "labels") ? 42 : 22);
             w = vertical ? breadth : length;
             h = vertical ? length : breadth;
@@ -491,10 +536,13 @@ struct Panel {
             slots = std::max(1, (h - titleH()) / unit);
         }
         if(replaces){
+            dockClockSpace=0;
             a=display.bounds;aw=a.right-a.left;ah=a.bottom-a.top;
             h=std::clamp(int(a.bottom-display.work.bottom),px(38),px(76));
             w=aw;x=a.left;y=a.bottom-h;vertical=false;
-            icon=taskbar::replacementIconSize(h, px(num(item,"icon",34,16,128)), px(10), px(24), flag(item,"labels"));
+            const int room=std::max(1,h-(flag(item,"labels")?px(18):0)-px(4));
+            auto nominal=taskbar::replacementIconSize(h, px(num(item,"icon",34,16,128)), px(10), px(24), flag(item,"labels"));
+            icon=dock_motion::reserveIcon(nominal,room,px(10),flag(item,"zoom",true));
             unit=icon+px(num(item,"spacing",14,6,40));
             slots=std::max(1,(w-px(246))/unit);
             lead=(w-std::min(slots,(int)links.size())*unit)/2;
@@ -509,7 +557,14 @@ struct Panel {
             // Place desktop panels just above the icon view, out of the way of regular apps.
             HWND after = dock ? HWND_TOPMOST : HWND_BOTTOM;
             UINT flags = SWP_NOACTIVATE;
-            if (!dock) {
+            if(desktopOnlyDock()){
+                // Desktop-only is never topmost, even during the interval
+                // between a foreground switch and the visibility poll.
+                if(GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)
+                    SetWindowPos(window,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+                after=desktop_dock::insertAboveDesktop(window);
+                if(!after||after==window)flags|=SWP_NOZORDER;
+            }else if (!dock) {
                 HWND shell = nullptr;
                 EnumWindows(
                     [](HWND h, LPARAM data) -> BOOL {
@@ -525,12 +580,13 @@ struct Panel {
                         flags |= SWP_NOZORDER;
                 }
             }
-            SetWindowPos(window, after, x, y, w, h, flags);
+            initialPositionOk=SetWindowPos(window,after,x,y,w,h,flags)!=FALSE;
         }
     }
     void paint(bool preview=false) {
         if ((!window&&!preview) || w <= 0 || h <= 0 || hidden)
             return;
+        if(replaces)replacementPaintOk=false;
         widget_diagnostics::PaintSample measured(!preview&&!dock&&!group&&index>=0,id);
         if (!canvas || canvas->w != w || canvas->h != h)
             canvas = std::make_unique<Canvas>(w, h, scale);
@@ -574,25 +630,48 @@ struct Panel {
             c.label(L"\uE782",0,0,px(53),h,19,fg,L"Segoe MDL2 Assets");
             c.label(L"Ouzen",px(53),0,px(63),h,15,fg);
             SYSTEMTIME tm{};GetLocalTime(&tm);
-            c.label(two(tm.wHour)+L":"+two(tm.wMinute)+L"  "+tr(L"Restore",L"استعادة"),w-px(112),0,px(110),h,13,fg);
+            c.label(desktop_dock::clockText(tm.wHour,tm.wMinute,flag(item,"clock12"),ar),w-px(112),0,px(110),h*.52f,13,fg,L"Segoe UI");
+            c.label(tr(L"Restore",L"استعادة"),w-px(112),h*.48f,px(110),h*.51f,12,fg);
+            previousText=two(tm.wMinute);
+        }else if(hasDockClock()&&dockClockSpace>0){
+            SYSTEMTIME tm{};GetLocalTime(&tm);
+            auto value=desktop_dock::clockText(tm.wHour,tm.wMinute,flag(item,"clock12"),ar);
+            if(vertical){auto pos=value.find(L' ');if(pos!=wstring::npos)value[pos]=L'\n';}
+            if(vertical)c.label(value,0,std::max(0,h-dockClockSpace-px(5)),w,dockClockSpace,11,fg,L"Segoe UI");
+            else c.label(value,std::max(0,w-dockClockSpace-px(4)),0,dockClockSpace,h,13,fg,L"Segoe UI");
             previousText=two(tm.wMinute);
         }
         if(liveFace(type)&&!dock&&!group){drawLive(c,fg,bg,accent,preview);}
         else if (dock || group) {
             if (links.empty() && !folded)
-                c.label(tr(L"Drop files here", L"اسحب الملفات هنا"), 0, top, w, h - top, 12, fg);
+                c.label(dock?tr(L"Drop app shortcuts",L"اسحب اختصارات التطبيقات"):tr(L"Drop files here", L"اسحب الملفات هنا"),0,top,
+                    std::max(1,w-(dock&&!vertical?dockClockSpace:0)),std::max(1,h-top-(dock&&vertical?dockClockSpace:0)),10,fg);
             for (int i = 0; !folded && i < slots && i + page < (int)links.size(); i++) {
                 auto &link = *links[i + page];
                 bool hot = hover == i + page;
                 if (dock) {
                     int start=(replaces?lead:px(8))+i*unit+int(std::round(reorderOffset(i+page)));
                     const int room=vertical?w-px(4):h-(flag(item,"labels")?px(18):0)-px(4);
-                    const int extra=std::max(0,std::min({px(8),unit-icon-2,room-icon}));
-                    int sz=icon+int(std::round(extra*dockHover.value(size_t(i+page),ticks())));
+                    const int extra=dock_motion::zoomExtra(icon,unit,room,px(10));
+                    const auto now=ticks();
+                    const auto amount=dockHover.value(size_t(i+page),now);
+                    const auto selected=dockActive.value(size_t(i+page),now);
+                    int sz=icon+int(std::round(extra*amount));
                     int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
                         up = vertical ? start + (unit - sz) / 2 : replaces
                             ? std::max(0,(h-(flag(item,"labels")?px(15):0)-sz)/2)
                             : px(10) + (icon - sz) / 2;
+                    // Keep hit slots fixed while hover grows, including compact
+                    // replacements. A short crossfade emphasizes app switching.
+                    if(c.rt && (amount>0 || selected>0)){
+                        const float ax=vertical?float(px(3)):float(start+px(2));
+                        const float ay=vertical?float(start+px(2)):float(px(3));
+                        const float aw=vertical?float(w-px(6)):float(unit-px(4));
+                        const float ah=vertical?float(unit-px(4)):float(h-px(6));
+                        if(aw>0&&ah>0)c.rt->FillRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(ax,ay,ax+aw,ay+ah),float(px(9)),float(px(9))),
+                            c.color(accent,.16f*amount+.13f*selected));
+                    }
                     c.icon(link.icon, left, up, sz);
                     if(link.windows.size()>1&&c.rt){
                         float r=std::max(4.f,std::min(float(px(9)),float(icon)*.23f));
@@ -610,8 +689,14 @@ struct Panel {
                         if (!c.rt)
                             c.fill({int(pos.x) - 2, int(pos.y) - 2, int(pos.x) + 3, int(pos.y) + 3},
                                    link.active ? accent : fg);
-                        else
-                            c.rt->FillEllipse(D2D1::Ellipse(pos, 3, 3), c.color(link.active ? accent : fg));
+                        else {
+                            const float length=float(px(3))+selected*float(px(8));
+                            const float thickness=std::max(1.f,float(px(2)));
+                            const auto r=vertical?D2D1::RectF(pos.x-thickness,pos.y-length,pos.x+thickness,pos.y+length):
+                                D2D1::RectF(pos.x-length,pos.y-thickness,pos.x+length,pos.y+thickness);
+                            c.rt->FillRoundedRectangle(D2D1::RoundedRect(r,thickness,thickness),
+                                c.color(selected>.0f?accent:fg,.45f+.55f*selected));
+                        }
                     }
                 } else {
                     int yy = top + i * unit;
@@ -696,11 +781,36 @@ struct Panel {
                            1.7f);
         replacementPaintOk=c.present(window,replaces?255:widgetOpacity());
     }
+    void ensureInitialWidgetPosition(bool visible=false){
+        if(dock||group)return;
+        // Attempt placement again only for the failed widget. Never move
+        // unrelated windows, refresh Explorer, or take the taskbar back.
+        if(!initialPositionOk)place();
+        if(!initialPositionOk)
+            throw std::runtime_error(ar?"تعذّر تحديد موضع الويدجت":"Could not place the widget window");
+        if(visible&&!IsWindowVisible(window)){
+            ShowWindow(window,SW_SHOWNOACTIVATE);
+            if(!IsWindowVisible(window))
+                throw std::runtime_error(ar?"تعذّر إظهار الويدجت":"Could not show the widget window");
+        }
+    }
+    void initialPaint(){
+        if(dock||group){paint();return;}
+        replacementPaintOk=false;paint();
+        if(!replacementPaintOk){
+            // UpdateLayeredWindow can fail during an initial surface setup.
+            // Recreate only this bitmap/render target and attempt one retry.
+            canvas.reset();paint();
+        }
+        if(!replacementPaintOk)
+            throw std::runtime_error(ar?"تعذّر رسم الويدجت على سطح المكتب":"Windows could not present the widget surface");
+    }
     vector<windowsPins::Pin> importedPins;
     void create(const DockOrderSeed* oldOrder=nullptr) {
         if(replaces && flag(item,"importWindowsPins",true)) importedPins=windowsPins::read();
         if (group || dock)
             populate(links, item, dock, replaces, &importedPins);
+        if(dock)seedDockSelection(ticks());
         place();
         auto ex =
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | (flag(item, "through") ? WS_EX_TRANSPARENT : 0);
@@ -708,20 +818,23 @@ struct Panel {
                                  instance, this);
         if (!window)
             throw std::runtime_error("Panel window unavailable");
-        if (group || dock)
-            DragAcceptFiles(window, TRUE);
+        if(dock)oleDrop=dock_drop::install(window,[this](const vector<wstring>& files){return acceptDockDrop(files);});
+        if(group||(dock&&!oleDrop))DragAcceptFiles(window,TRUE);
         place();
+        ensureInitialWidgetPosition();
         startReorder(oldOrder);
+        if(desktopOnlyDock()&&!desktop_dock::visibleOnDesktop()){desktopSuppressed=true;hidden=true;return;}
         if (autoArrange()) { hidden = true; return; }
-        paint();
+        initialPaint();
         ShowWindow(window, SW_SHOWNOACTIVATE);
         place();
+        ensureInitialWidgetPosition(true);
         hideAt = ticks() + 1500;
     }
     // An override is entirely transient. Do not mutate item or source()
     // (drag/drop, pinning and menu actions persist the actual base settings).
     void applyAdaptiveDock(){
-        if(!dock||replaces||!window)return;
+        if(!dock||replaces||desktopOnlyDock()||!window)return;
         auto next=adaptive_dock::lookFor(item,adaptiveForeground.current,sameExecutable);
         if(next==effectiveDock)return;
         POINT cursor{};RECT oldBounds{};
@@ -735,7 +848,7 @@ struct Panel {
             if(next.side==before.side&&next.icon==before.icon&&canvas&&!hidden){
                 if(!canvas->presentCached(window,widgetOpacity()))paint();
             }else{
-                hover=-1;dockHover.clear();reorderAt=0;dockReorder.clear();
+                hover=-1;seedDockSelection(ticks());reorderAt=0;dockReorder.clear();
                 place();if(!hidden)paint();
             }
             // Keep the normal mouse-reveal interval after repositioning.
@@ -744,11 +857,31 @@ struct Panel {
             effectiveDock=before;place();if(!hidden)paint();throw;
         }
     }
+    bool updateDesktopDock(uint64_t now){
+        if(!desktopOnlyDock()||!window)return true;
+        if(!desktop_dock::visibleOnDesktop()){
+            if(!desktopSuppressed||IsWindowVisible(window)){
+                desktopSuppressed=true;hidden=true;hover=-1;dockHover.clear();dockActive.clear();
+                reorderAt=0;dockReorder.clear();dockForegroundKnown=false;
+                if(GetCapture()==window)ReleaseCapture();
+                ShowWindow(window,SW_HIDE);
+            }
+            return false;
+        }
+        if(desktopSuppressed){
+            desktopSuppressed=false;hidden=false;due=0;hideAt=now+1500;
+            hover=-1;dockForegroundKnown=false;
+            populate(links,item,true,false,&importedPins);seedDockSelection(now);
+            place();paint();ShowWindow(window,SW_SHOWNOACTIVATE);place();
+        }
+        return true;
+    }
     void tick() {
         auto now = ticks();
+        if(dock&&!updateDesktopDock(now))return;
         if(dock)applyAdaptiveDock();
         if(replaces && taskbar::original){
-            if(!replacementPaintOk || !taskbar::owns(taskbar::original) || WaitForSingleObject(taskbar::guard,0)!=WAIT_TIMEOUT ||
+            if(!replacementPaintOk || !taskbar::owns(taskbar::original) || !taskbar::guardAlive() ||
                (now>=hideAt && IsWindowVisible(taskbar::original))){
                 restoreReplacement();return;
             }
@@ -770,6 +903,7 @@ struct Panel {
                 ShowWindow(window, SW_HIDE);
             }
         }
+        if(dock)watchDockForeground(now);
         const bool adaptiveGaming=smartEnabled()&&!dock&&!group&&ctx.game;
         if(adaptiveGaming!=smartWasGaming){smartWasGaming=adaptiveGaming;due=normalDue=0;}
         if(!dock&&!group&&smartEnabled()&&!smartEligible()){
@@ -784,11 +918,18 @@ struct Panel {
         normalDue=now+1000ull*normal;
         due=now+1000ull*smart_performance::intervalSeconds(smartEnabled()&&!dock&&!group,ctx.game,normal);
         if (dock) {
-            if (replaces || flag(item, "running") || flag(item, "indicator", true)) {
+            if (hasDockClock() || flag(item, "running") || flag(item, "indicator", true)) {
                 SYSTEMTIME tm{};GetLocalTime(&tm);
-                if (populate(links, item, true, replaces, &importedPins) || (replaces && previousText!=two(tm.wMinute))) {
-                    dockHover.clear();hover=-1;reorderAt=0;dockReorder.clear();
-                    place();
+                vector<wstring> prior;
+                for(const auto& link:links)prior.push_back(link->file);
+                const bool changed=populate(links, item, true, replaces, &importedPins);
+                const bool layoutChanged=prior.size()!=links.size()||
+                    !std::equal(prior.begin(),prior.end(),links.begin(),links.end(),
+                        [](const auto& file,const auto& link){return file==link->file;});
+                if(changed || (hasDockClock() && previousText!=two(tm.wMinute))) {
+                    if(layoutChanged){
+                        hover=-1;seedDockSelection(now);reorderAt=0;dockReorder.clear();place();
+                    }else retargetDockActive(now);
                     paint();
                 }
             }
@@ -804,6 +945,9 @@ struct Panel {
     int hit(int a, int b) {
         if (!group && !dock)
             return -1;
+        if(a<0||a>=w||b<0||b>=h)return -1;
+        if(replaces&&taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))!=taskbar::BarHit::Links)return -1;
+        if(dock&&!replaces&&dockClockSpace>0&&(vertical?b>=h-dockClockSpace-px(5):a>=w-dockClockSpace-px(4)))return -1;
         int t = dock ? (vertical ? b : a) - (replaces?lead:px(8)) : b - titleH();
         if (t < 0 || t / unit >= slots || t / unit + page >= (int)links.size())
             return -1;
@@ -823,6 +967,22 @@ struct Panel {
         }
         applied = J();
     }
+    int acceptDockDrop(const vector<wstring>& files){
+        if(!dock||safe||closing||files.empty()||files.size()>16)return 0;
+        auto match=desktop_dock::find(state,id);if(!match)return 0;
+        auto& current=state["docks"][*match];if(!flag(current,"enabled",true))return 0;
+        const J old=current;J next=current;int added=0;
+        auto resolve=[](const string& path){auto f=ws(path);return desktop_dock::normalFile(f)?utf(localAppTarget(f)):string{};};
+        for(auto& file:files){
+            if(!desktop_dock::normalFile(file))continue;
+            auto target=localAppTarget(file);
+            if(target.empty()||!desktop_dock::normalFile(target)||extension(utf(target))!=".exe")continue;
+            if(desktop_dock::addShortcut(next,utf(file),utf(target),desktop_dock::equal,resolve))++added;
+        }
+        if(!added)return 0;
+        current=std::move(next);try{saveState();}catch(...){current=old;throw;}
+        applied=J();requestRefresh();return added;
+    }
     void menu(int a, int b) {
         if (GetCapture() == window)
             ReleaseCapture();
@@ -841,8 +1001,17 @@ struct Panel {
                     AppendMenuW(menu, MF_STRING, 2, tr(L"Move earlier", L"نقل للخلف"));
                 if (favorite + 1 < count)
                     AppendMenuW(menu, MF_STRING, 3, tr(L"Move later", L"نقل للأمام"));
-                AppendMenuW(menu, MF_STRING, 4, tr(L"Unpin shortcut", L"إزالة الاختصار"));
-            }
+                AppendMenuW(menu, MF_STRING, 4, dock?tr(L"Remove from dock", L"إزالة من شريط أوزن"):tr(L"Unpin shortcut", L"إزالة الاختصار"));
+            }else if(dock&&desktop_dock::pathCandidate(utf(links[hitIndex]->file)))
+                AppendMenuW(menu,MF_STRING,4,tr(L"Remove from dock",L"إزالة من شريط أوزن"));
+        }
+        if(dock&&index>=0){
+            if(hitIndex>=0)AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+            AppendMenuW(menu,MF_STRING,13,tr(L"Customize this dock…",L"تخصيص شريط أوزن…"));
+            AppendMenuW(menu,MF_STRING| (flag(item,"clock12")?MF_CHECKED:0),15,tr(L"12-hour clock",L"ساعة بنظام ١٢ ساعة"));
+            if(!replaces)AppendMenuW(menu,MF_STRING| (flag(item,"showClock")?MF_CHECKED:0),16,tr(L"Show dock clock",L"إظهار ساعة الشريط"));
+            if(!get(item,"excludedApps").empty())AppendMenuW(menu,MF_STRING,14,tr(L"Show hidden running apps again",L"إظهار التطبيقات المفتوحة المخفية مجدداً"));
+            if(replaces)AppendMenuW(menu,MF_STRING,17,tr(L"Restore Windows taskbar",L"استعادة شريط ويندوز"));
         }
         if (group)
             AppendMenuW(menu, MF_STRING, 5, tr(L"Collapse / expand", L"طي أو توسيع"));
@@ -857,12 +1026,28 @@ struct Panel {
         if (index >= 0 && !dock)
             AppendMenuW(menu, MF_STRING | (flag(item, "locked") ? MF_CHECKED : 0), 7,
                         tr(L"Lock position", L"تثبيت الموقع"));
-        if(dock||group||index<0||str(item,"menuStyle","full")!="compact")AppendMenuW(menu, MF_STRING, 8, tr(L"Edit in Ouzen", L"تحرير في Ouzen"));
+        if(!dock&&(group||index<0||str(item,"menuStyle","full")!="compact"))AppendMenuW(menu, MF_STRING, 8, tr(L"Edit in Ouzen", L"تحرير في Ouzen"));
         POINT p;
         GetCursorPos(&p);
+        const HWND priorForeground=GetForegroundWindow();
+        const bool restoreDesktop=desktopOnlyDock()&&desktop_dock::visibleOnDesktop();
         SetForegroundWindow(host);
         int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | (ar ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, host, nullptr);
         DestroyMenu(menu);
+        PostMessageW(host,WM_NULL,0,0);
+        // Restore only the desktop focus that this explicit menu borrowed.
+        if(restoreDesktop&&cmd!=1&&GetForegroundWindow()==host&&IsWindow(priorForeground))SetForegroundWindow(priorForeground);
+        if(cmd==13){quickedit::open(item,window);return;}
+        if(cmd==17&&replaces){restoreReplacement();return;}
+        if(dock&&(cmd==14||cmd==15||cmd==16)){
+            auto match=desktop_dock::find(state,id);if(!match)return;
+            auto& current=state["docks"][*match];J old=current;
+            if(cmd==14)current.erase("excludedApps");
+            else if(cmd==15)current["clock12"]=!flag(current,"clock12");
+            else if(!replaces)current["showClock"]=!flag(current,"showClock");
+            try{saveState();}catch(...){current=old;throw;}
+            applied=J();requestRefresh();return;
+        }
         if(cmd==1&&hitIndex>=0)links[hitIndex]->open(dock);
         if(((cmd>=2&&cmd<=4)||cmd==12)&&hitIndex>=0){
             // Apply only the shortcut list and only if its observed ordering
@@ -870,10 +1055,22 @@ struct Panel {
             auto current=source();
             if(!current||get(*current,"items")!=get(item,"items")){requestRefresh();return;}
             const J old=*current;
+            if(dock&&cmd==4){
+                auto& link=*links[hitIndex];J next=*current;
+                if(favorite>=0){
+                    if(!desktop_dock::removeShortcut(next,favorite,utf(link.file),utf(link.matchExe),desktop_dock::equal))return;
+                }else{
+                    desktop_dock::hidePath(next,utf(link.file),desktop_dock::equal);
+                    desktop_dock::hidePath(next,utf(link.matchExe),desktop_dock::equal);
+                }
+                if(next==*current)return;*current=std::move(next);
+                try{saveState();}catch(...){*current=old;throw;}
+                applied=J();requestRefresh();return;
+            }
             auto arr=get(*current,"items");
             if(cmd==12&&dock&&links[hitIndex]->pinnable()){
                 auto file=utf(links[hitIndex]->file);
-                if(std::find(arr.begin(),arr.end(),J(file))==arr.end())arr.push_back(file);
+                if(!desktop_dock::hasPath(arr,file,desktop_dock::equal)&&arr.size()<80){arr.push_back(file);desktop_dock::unhide(*current,file,file,desktop_dock::equal);}
             }else if(cmd>=2&&cmd<=4&&favorite>=0&&favorite<(int)arr.size()){
                 if(cmd==4)arr.erase(arr.begin()+favorite);
                 else{
@@ -942,6 +1139,13 @@ struct Panel {
             return 0;
         }
         if(msg==WM_MOUSEWHEEL && (type=="waves"||type=="player")){
+            J v={{"type","volume"}};press(v,GET_WHEEL_DELTA_WPARAM(wp)>0?2:0,0);return 0;
+        }
+        if(msg==WM_MOUSEWHEEL && collection_faces::kind(type)==collection_faces::Kind::weekRibbon){
+            shift=std::clamp(shift+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),-520,520);
+            paint();return 0;
+        }
+        if(msg==WM_MOUSEWHEEL && collection_faces::audio(type)){
             J v={{"type","volume"}};press(v,GET_WHEEL_DELTA_WPARAM(wp)>0?2:0,0);return 0;
         }
         if(msg==WM_MOUSEWHEEL && (type=="calendar"||type=="week"||type=="planner"||type=="arabic_month")){
@@ -1018,7 +1222,7 @@ struct Panel {
         if (msg == WM_MOUSEWHEEL && (dock || group)) {
             page = std::clamp(page + (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1), 0,
                               std::max(0, (int)links.size() - slots));
-            dockHover.clear();hover=-1;reorderAt=0;dockReorder.clear();paint();
+            hover=-1;seedDockSelection(ticks());reorderAt=0;dockReorder.clear();paint();
             return 0;
         }
         if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
@@ -1072,7 +1276,7 @@ struct Panel {
                 switch (taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))) {
                     case taskbar::BarHit::Outside: break;
                     case taskbar::BarHit::Start:
-                        if (!startPanel::show()) {
+                        if (!startPanel::show(motionAllowed(true))) {
                             restoreWindowsBar();
                             logError(ar?"تعذر فتح قائمة ابدأ، تم استعادة شريط ويندوز.":"Ouzen Start unavailable; restored Windows taskbar.");
                             MessageBoxW(host,tr(L"Ouzen Start couldn't open. The Windows taskbar was restored.",
@@ -1120,6 +1324,10 @@ struct Panel {
         }
         if (msg == WM_DROPFILES) {
             auto drop = (HDROP)wp;
+            if(dock){
+                auto files=dock_drop::paths(drop);DragFinish(drop);
+                acceptDockDrop(files);return 0;
+            }
             UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
             for (UINT i = 0; i < count; i++) {
                 wchar_t path[32768];
@@ -1132,8 +1340,7 @@ struct Panel {
             return 0;
         }
         if (msg == WM_RBUTTONUP) {
-            if(replaces && hit(a,b)<0)PostMessageW(host,WM_APP+733,0,0);
-            else menu(a, b);
+            menu(a, b);
             return 0;
         }
         if (msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE) {
@@ -1145,6 +1352,16 @@ struct Panel {
     }
 };
 inline vector<std::unique_ptr<Panel>> all;
+struct InitialWidgetRetry {int index;string id;};
+inline vector<InitialWidgetRetry> initialWidgetRetries;
+inline constexpr UINT_PTR InitialWidgetTimer=90;
+inline string initialWidgetWarning;
+inline void cancelInitialWidgetRetry(){
+    KillTimer(host,InitialWidgetTimer);
+    initialWidgetRetries.clear();
+    if(lastError==initialWidgetWarning)lastError.clear();
+    initialWidgetWarning.clear();
+}
 inline vector<widget_snap::Rect> neighborsFor(const Panel& moving,const Display& mon){
     vector<widget_snap::Rect> result;
     for(const auto& p:all){
@@ -1166,7 +1383,7 @@ inline vector<widget_render_stats::Target> diagnosticTargets(){
 }
 inline bool hasAdaptiveDock(){
     return std::any_of(all.begin(),all.end(),[](const auto& p){
-        return p->dock&&!p->replaces&&adaptive_dock::configured(p->item);
+        return p->dock&&!p->replaces&&!p->desktopOnlyDock()&&adaptive_dock::configured(p->item);
     });
 }
 inline void updateSmartDemand(){
@@ -1217,7 +1434,11 @@ inline void arrangeWidgets(const std::map<string,GridSeed>& previous,const vecto
         const int gap = widget_grid::gapPx(num(p->item,"gridGap",12,0,64),d.dpi);
         auto pos = widget_grid::locate({int(d.work.left),int(d.work.top),int(d.work.right),int(d.work.bottom)},
                                       p->w,p->h,gap,ar,occupied);
-        if (!pos) { ++parked; continue; }
+        if(!pos){
+            ++parked;p->hidden=true;p->gridPosition.reset();p->gridSlide.reset();p->gridFadeAt=0;
+            if(p->window)ShowWindow(p->window,SW_HIDE);
+            continue;
+        }
         p->gridPosition = pos;
         p->gridDisplay=d;
         p->place();
@@ -1226,11 +1447,12 @@ inline void arrangeWidgets(const std::map<string,GridSeed>& previous,const vecto
         if (flag(p->item,"gridMotion",true) && gridMotionAllowed() && !previous.contains(p->id))
             p->gridFadeAt = now;
         try {
-            p->paint();
-
+            p->ensureInitialWidgetPosition();
+            p->initialPaint();
         } catch (const std::exception& e) {
             p->hidden = true;
             p->gridFadeAt = 0;
+            if(p->window)ShowWindow(p->window,SW_HIDE);
             occupied.pop_back();
             logError(e.what());
         }
@@ -1264,6 +1486,8 @@ inline void arrangeWidgets(const std::map<string,GridSeed>& previous,const vecto
             }
         }
         ShowWindow(p->window,SW_SHOWNOACTIVATE);
+        try{p->ensureInitialWidgetPosition(true);}
+        catch(const std::exception& e){p->hidden=true;ShowWindow(p->window,SW_HIDE);logError(e.what());}
     }
     if (parked && parked != gridParked)
         logError(ar ? "بعض الودجت لا تتسع تلقائيًا. صغّر البطاقات أو التباعد أو اختر شاشة أخرى."
@@ -1304,6 +1528,7 @@ inline void rebuild(bool force) {
         SetTimer(host, 4, 400, nullptr);
         return;
     }
+    cancelInitialWidgetRetry();
     std::map<string,DockOrderSeed> oldOrders;
     if(motionAllowed(true))for(const auto& panel:all)if(panel->dock&&!panel->replaces&&!panel->hidden)oldOrders.emplace(panel->id,panel->orderSeed());
     std::map<string,GridSeed> previousGrid;
@@ -1324,6 +1549,11 @@ inline void rebuild(bool force) {
         }
         if(ambiguous){previousGrid.clear();previousVisible.clear();}
     }
+    // Retire the guard for the old HWND before destroying the old dock.
+    // If it already recovered Explorer (for example after a freeze), don't
+    // silently take the taskbar back when this settings rebuild runs.
+    if(taskbar::original&&!taskbar::guardAlive())restoreReplacement();
+    startPanel::destroy();taskbar::restore();
     applied = sig;
     all.clear();
     KillTimer(host, 5);
@@ -1333,7 +1563,7 @@ inline void rebuild(bool force) {
     auto add = [&](string kind, int index, J entry) {
         try {
             auto panel = std::make_unique<Panel>(kind, index, entry);
-            if(!replaced && panel->dock && flag(entry,"replaceBar")){
+            if(!replaced && panel->dock && desktop_dock::replacementRequested(entry)){
                 panel->item["side"]="bottom";panel->item["screen"]="";
                 panel->item["through"]=false;panel->item["autohide"]=false;
                 panel->effectiveDock=adaptive_dock::baseLook(panel->item);
@@ -1343,13 +1573,32 @@ inline void rebuild(bool force) {
             panel->create(prior==oldOrders.end()?nullptr:&prior->second);
             if(panel->replaces){
                 if(!panel->replacementPaintOk||!IsWindowVisible(panel->window)||!startPanel::prepare(panel->window,restoreReplacement)||!taskbar::begin(panel->window)){
-                    startPanel::destroy();panel->replaces=false;
-                    populate(panel->links,panel->item,true);panel->place();panel->paint();
+                    startPanel::destroy();taskbar::restore();panel->replaces=false;
+                    // Fall back to the original floating dock settings, rather
+                    // than leaving an invisible/full-width forced replacement.
+                    panel->item=entry;panel->item["replaceBar"]=false;
+                    panel->effectiveDock=adaptive_dock::baseLook(panel->item);
+                    panel->importedPins.clear();
+                    auto style=GetWindowLongPtrW(panel->window,GWL_EXSTYLE);
+                    SetWindowLongPtrW(panel->window,GWL_EXSTYLE,flag(entry,"through")?style|WS_EX_TRANSPARENT:style&~WS_EX_TRANSPARENT);
+                    populate(panel->links,panel->item,true);panel->seedDockSelection(ticks());
+                    panel->place();panel->paint();ShowWindow(panel->window,SW_SHOWNOACTIVATE);
+                    // A refusal is a genuine off state, not an enabled-looking
+                    // setting that can silently hide Explorer on a later reload.
+                    if(auto* saved=panel->source()){
+                        (*saved)["replaceBar"]=false;
+                        try{saveState();}catch(const std::exception& e){logError(e.what());taskbar::retryAfter=UINT64_MAX;}
+                    }
                     logError(ar?"تعذر استبدال شريط المهام، تم إبقاء شريط ويندوز.":"Windows taskbar replacement unavailable");
                 }else replaced=true;
             }
             all.push_back(std::move(panel));
         } catch (std::exception &e) {
+            if(kind=="widgets"&&index>=0&&!str(entry,"id").empty())
+                initialWidgetRetries.push_back({index,str(entry,"id")});
+            if(taskbar::original&&!taskbar::ownsReplacement(taskbar::replacementWindow,GetCurrentProcessId())){
+                startPanel::destroy();taskbar::restore();replaced=false;
+            }
             logError(e.what());
         }
     };
@@ -1369,6 +1618,16 @@ inline void rebuild(bool force) {
                 if (!str(v, "profile").empty() && str(v, "profile") != policy.profile)
                     continue;
                 J entry = v;
+                if(k=="docks"&&desktop_dock::onlyDesktop(entry)&&flag(entry,"replaceBar")){
+                    entry["replaceBar"]=false;
+                    // Migration keeps favorites and all appearance values. Only
+                    // the conflicting optional taskbar replacement is disabled.
+                    if(state.contains(k)&&size_t(i)<state[k].size()){
+                        state[k][i]["replaceBar"]=false;
+                        try{saveState();}catch(const std::exception& e){logError(e.what());}
+                    }
+                    logError(ar?"وضع سطح المكتب فقط يُبقي شريط ويندوز الأصلي.":"Desktop-only dock keeps the original Windows taskbar.");
+                }
                 if (k == "docks" && policy.base == "minimal") {
                     entry["style"] = "minimal";
                     entry["zoom"] = false;
@@ -1401,20 +1660,64 @@ inline void rebuild(bool force) {
                  {"height", 230}});
     }
     arrangeWidgets(previousGrid,previousVisible);
+    if(!initialWidgetRetries.empty()){
+        if(SetTimer(host,InitialWidgetTimer,500,nullptr)){
+            initialWidgetWarning=ar?"حُفظ الويدجت، ونعيد محاولة إظهاره تلقائيًا.":"Widget saved; retrying its desktop placement automatically.";
+            logError(initialWidgetWarning);
+        }else initialWidgetRetries.clear();
+    }
     if(!hasAdaptiveDock())clearAdaptiveForeground();
     updateSmartDemand();
     for (auto &p : all)
-        if (p->dock && (p->replaces || flag(p->item, "autohide") || adaptive_dock::configured(p->item))) {
-            SetTimer(host, 5, 240, nullptr);
+        if (p->dock && (p->replaces || p->desktopOnlyDock() || p->hasDockClock() || flag(p->item, "autohide") || flag(p->item,"running") || flag(p->item,"indicator",true) || adaptive_dock::configured(p->item))) {
+            SetTimer(host, 5, dock_motion::foregroundPollMs, nullptr);
             break;
         }
+}
+inline void retryInitialWidgets(){
+    KillTimer(host,InitialWidgetTimer);
+    if(closing){cancelInitialWidgetRetry();return;}
+    if(menuDepth||std::any_of(all.begin(),all.end(),[](const auto& p){return p->drag;})){
+        SetTimer(host,InitialWidgetTimer,300,nullptr);return;
+    }
+    auto pending=std::move(initialWidgetRetries);
+    initialWidgetRetries.clear();
+    if(lastError==initialWidgetWarning)lastError.clear();
+    initialWidgetWarning.clear();
+    bool recovered=false;
+    for(const auto& retry:pending){
+        const auto& widgets=get(state,"widgets");
+        if(!widgets.is_array()||retry.index<0||retry.index>=int(widgets.size())||
+            safe||workspace::clean||policy.hideWidgets||policy.base=="minimal")continue;
+        J entry=widgets[retry.index];
+        if(str(entry,"id")!=retry.id||!flag(entry,"enabled",true)||
+            (!str(entry,"profile").empty()&&str(entry,"profile")!=policy.profile)||
+            std::any_of(all.begin(),all.end(),[&](const auto& panel){return panel->kind=="widgets"&&panel->id==retry.id;}))continue;
+        if(policy.base=="night"&&str(entry,"widgetTheme").empty())entry["bg"]="#10131B";
+        if(policy.base=="anime")entry["accent"]="#F29EC8";
+        try{
+            auto panel=std::make_unique<Panel>("widgets",retry.index,entry);
+            panel->create();
+            all.push_back(std::move(panel));recovered=true;
+        }catch(const std::exception& e){
+            logError((ar?"حُفظ الويدجت لكن تعذّر إظهاره: ":"Widget saved, but desktop placement failed: ")+string(e.what()));
+        }
+    }
+    // Only auto-grid widgets may need rearrangement to account for a
+    // recovered widget; existing ordinary widgets and docks are untouched.
+    if(recovered){
+        if(std::any_of(all.begin(),all.end(),[](const auto& p){return p->autoArrange();}))
+            arrangeWidgets({},{});
+        updateSmartDemand();
+        updateTimers();
+    }
 }
 inline void tick(bool dockOnly = false) {
     if (menuDepth)
         return;
     if(hasAdaptiveDock())observeAdaptiveForeground();
     for (auto &p : all)
-        if (!dockOnly || (p->dock && (p->replaces || flag(p->item, "autohide") || adaptive_dock::configured(p->item))))
+        if (!dockOnly || (p->dock && (p->replaces || p->desktopOnlyDock() || p->hasDockClock() || flag(p->item, "autohide") || flag(p->item,"running") || flag(p->item,"indicator",true) || adaptive_dock::configured(p->item))))
             try {
                 p->tick();
             } catch (std::exception &e) {
@@ -1422,6 +1725,7 @@ inline void tick(bool dockOnly = false) {
             }
 }
 inline void clear() {
+    cancelInitialWidgetRetry();
     widget_diagnostics::close();
     guides::close();
     quickedit::close();

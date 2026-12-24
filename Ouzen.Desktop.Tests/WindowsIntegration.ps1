@@ -96,7 +96,15 @@ $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne "$installation\$exe") {throw 'Incorrect desktop shortcut'}
 # Seed a private local fixture for the notice. This never creates a public release.
 New-Item -ItemType Directory -Path $state -Force | Out-Null
-@{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.4.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
+$v=[version](Get-Item "$installation\Ouzen.Desktop.UI.exe").VersionInfo.FileVersion
+$env:OUZEN_CHECK_EXPECTED_VERSION="$($v.Major).$($v.Minor).$($v.Build+1)"
+function Seed-Notice {
+    $time=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $synthetic=$env:OUZEN_CHECK_EXPECTED_VERSION
+    @{last=$time; checked=$time; next=$time+3600; throttleUntil=$time+3600; failures=0; latest=$synthetic; notified=$synthetic} |
+        ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
+}
+Seed-Notice
 $env:OUZEN_CHECK_UI='1'
 $env:OUZEN_CHECK_NOTICE='1'
 function Check-Library($language) {
@@ -123,6 +131,7 @@ Write-Host 'PASS clean first launch via desktop shortcut target'
 & "$PSScriptRoot\Measure.ps1" -Seconds 4 -Scenario full -Output "$env:RUNNER_TEMP\full.csv" | Format-Table
 Close-UI $editor
 Close-Engine
+Seed-Notice
 '{"schema":1,"lang":"ar","profile":"desktop","theme":"Ouzen Blue","walls":{},"widgets":[],"docks":[],"groups":[],"rules":[]}' | Set-Content "$state\settings.json" -Encoding utf8NoBOM
 $q=Get-Quick $shortcut.TargetPath
 $first=Get-Process Ouzen.Desktop.Core
@@ -170,6 +179,7 @@ if (!(Test-Path "$state\settings.json")) {throw 'Uninstaller removed personal se
 Write-Host 'PASS clean shutdown and uninstall with preserved user data'
 Remove-Item Env:\OUZEN_CHECK_UI
 Remove-Item Env:\OUZEN_CHECK_NOTICE
+Remove-Item Env:\OUZEN_CHECK_EXPECTED_VERSION
 @{last=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); latest='1.2.0'} | ConvertTo-Json | Set-Content "$state\release-cache.json" -Encoding utf8NoBOM
 $q=Get-Quick "$portableApp\$exe"
 Close-UI $q
@@ -260,7 +270,7 @@ try {
     $data.widgets=@()
     $tray=[OuzenWindow]::FindWindow('Shell_TrayWnd','')
     if($tray -and [OuzenWindow]::IsWindowVisible($tray)){
-        $data.docks=@(@{type='dock';id='bar1';enabled=$true;replaceBar=$true;running=$true;items=@()})
+        $data.docks=@(@{type='dock';id='bar1';enabled=$true;desktopOnly=$false;replaceBar=$true;running=$true;items=@()})
         $data|ConvertTo-Json -Depth 7|Set-Content $settingsFile -Encoding utf8NoBOM
         $app=Start-Process "$portableApp\Ouzen.Desktop.Core.exe" -ArgumentList '--background' -PassThru
         Wait-For { ![OuzenWindow]::IsWindowVisible($tray) -and [OuzenWindow]::IsWindowVisible([OuzenWindow]::FindWindow('OuzenPanel','Ouzen Panel')) } 'Taskbar swap unavailable'

@@ -39,7 +39,7 @@ inline HWND control() {
 }
 inline J status() {
     return J{{"available",available()},{"active",active()},{"ready",control()!=nullptr&&!stopping},
-        {"stopping",stopping},{"conflict",conflict()}};
+        {"stopping",stopping},{"conflict",conflict()},{"pid",alive()?pid:0}};
 }
 inline void clear() {
     if(process)CloseHandle(process);

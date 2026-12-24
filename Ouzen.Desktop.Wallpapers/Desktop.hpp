@@ -5,6 +5,20 @@
 namespace ouzen::walls {
 inline ComPtr<IDesktopWallpaper> desktop;
 inline J previous, applied;
+inline constexpr UINT_PTR RetryTimer=88;
+inline J retrySignature;
+inline int retryAttempts=0;
+inline bool retryPending=false;
+inline string applyWarning;
+inline void cancelRetry(){
+    KillTimer(host,RetryTimer);
+    retrySignature=J();retryAttempts=0;retryPending=false;
+}
+// Explicit re-selection of the same image retries only the wallpaper. Do not
+// clear other panels or force a global refresh of Explorer.
+inline void invalidate(){
+    cancelRetry();previous=J();applied=J();
+}
 inline J monitorList() {
     J result = J::array();
     for (auto &d : displays) {
@@ -63,9 +77,22 @@ inline void snapshot() {
     }
     DESKTOP_WALLPAPER_POSITION pos;
     check(desktop->GetPosition(&pos), "Wallpaper position");
-    J screens = monitorList();
-    if (screens.empty())
-        throw std::runtime_error("No monitors");
+    // Persist only confirmed native monitor IDs and readbacks. A fallback
+    // EnumDisplayMonitors name is not necessarily an IDesktopWallpaper ID.
+    UINT count=0;
+    check(desktop->GetMonitorDevicePathCount(&count),"Wallpaper displays");
+    J screens=J::array();
+    for(UINT i=0;i<count;i++){
+        LPWSTR id=nullptr,path=nullptr;
+        auto result=desktop->GetMonitorDevicePathAt(i,&id);
+        if(SUCCEEDED(result)&&id)result=desktop->GetWallpaper(id,&path);
+        string monitor=id?utf(id):"",current=path?utf(path):"";
+        CoTaskMemFree(id);CoTaskMemFree(path);
+        check(result,"Original wallpaper for display");
+        if(monitor.empty())throw std::runtime_error("Wallpaper display unavailable");
+        screens.push_back({{"id",monitor},{"current",current}});
+    }
+    if(screens.empty())throw std::runtime_error("No monitors");
     COLORREF bg = 0;
     desktop->GetBackgroundColor(&bg);
     J backup = {{"screens", screens}, {"position", int(pos)}, {"color", bg}};
@@ -92,8 +119,9 @@ inline void snapshot() {
 }
 inline void restore() {
     clear();
-    previous = J();
-    applied = J();
+    invalidate();
+    if(lastError==applyWarning)lastError.clear();
+    applyWarning.clear();
     auto file = local / L"original-wallpaper.json";
     J b = readJson(file);
     if (!desktop || !b.contains("screens"))
@@ -156,7 +184,7 @@ inline string schedulePicture(int minute) {
         return candidate;
     }catch(...){return {};}
 }
-inline void apply(bool force) {
+inline J effectiveConfig() {
     J config = get(state, "walls");
     if (!config.is_object())
         config = J::object();
@@ -166,32 +194,81 @@ inline void apply(bool force) {
     for (auto &p : get(state, "custom"))
         if (str(p, "name") == policy.profile && media(str(p, "wall")))
             config = J{{"*", {{"path", str(p, "wall")}}}};
+    return config;
+}
+inline bool nativePictureReadback(const wchar_t* monitor,const wstring& file){
+    LPWSTR actual=nullptr;
+    const HRESULT result=desktop->GetWallpaper(monitor,&actual);
+    bool same=false;
+    if(result==S_OK&&actual){
+        try{same=_wcsicmp(fs::path(actual).lexically_normal().c_str(),fs::path(file).lexically_normal().c_str())==0;}
+        catch(...){}
+    }
+    CoTaskMemFree(actual);
+    return same;
+}
+inline bool nativePictureMatches(const wchar_t* monitor,const wstring& file){
+    if(nativePictureReadback(monitor,file))return true;
+    if(monitor)return false;
+    // GetWallpaper(nullptr) can return S_FALSE even when attached displays
+    // match (for example remembered detached displays). Verify each attached
+    // native monitor; no fake confirmation on an empty monitor set.
+    UINT count=0;
+    if(FAILED(desktop->GetMonitorDevicePathCount(&count)))return false;
+    bool found=false;
+    for(UINT i=0;i<count;i++){
+        LPWSTR id=nullptr;RECT bounds{};
+        const HRESULT result=desktop->GetMonitorDevicePathAt(i,&id);
+        if(FAILED(result)||!id){CoTaskMemFree(id);return false;}
+        const bool attached=desktop->GetMonitorRECT(id,&bounds)==S_OK;
+        bool match=!attached||nativePictureReadback(id,file);
+        CoTaskMemFree(id);
+        if(!match)return false;
+        found|=attached;
+    }
+    return found;
+}
+inline void apply(bool force,bool timedRetry=false) {
+    J config=effectiveConfig();
     if (config.empty()) {
         if (!previous.is_null() || (!safe && existsFile((local / L"original-wallpaper.json").wstring())))
             restore();
+        else cancelRetry();
         return;
     }
-    bool changed = force || previous != config;
-    J signature = J::array({config, policy.pause, policy.frameLimit, flag(state, "hardware", true)});
-    if (!force && applied == signature)
-        return;
-    previous = config;
-    applied = signature;
+    J signature=J::array({config, policy.pause, policy.frameLimit, flag(state,"hardware",true)});
+    if(!force && applied==signature)return;
+    // One bounded retry after a failed native assignment, not a busy loop.
+    // A new requested signature (or explicit re-selection) starts fresh.
+    if((force&&!timedRetry)||retrySignature!=signature){
+        cancelRetry();retrySignature=signature;
+    }else if(!timedRetry&&(retryPending||retryAttempts>=2))return;
+    if(timedRetry)retryPending=false;
+    ++retryAttempts;
+    const bool changed=force||previous!=config;
     clear();
-    HWND parent = nullptr;
-    int speed = 15;
-    bool warned = false;
+    HWND parent=nullptr;
+    int speed=15;
+    bool warned=false,allPictureDone=false,targeted=false;
+    string failure;
+    auto fail=[&](const string& reason){if(failure.empty())failure=reason;};
+    if(displays.empty())fail("No wallpaper displays available");
+
     for (auto &d : displays) {
         auto id = config.contains(d.id) ? d.id : "*";
         if (!config.contains(id))
             continue;
+        targeted=true;
         auto &props = config[id];
         auto path = str(props, "path"), mode = str(props, "mode", "fill");
         bool span = mode == "span" && id == "*";
-        if (span && !d.primary)
-            continue;
+        // Native all-monitor assignment avoids a stale per-monitor fallback
+        // device name for the ordinary "All displays" image selection.
+        bool globalStill=still(path)&&id=="*"&&config.size()==1;
+        if(globalStill){if(allPictureDone)continue;allPictureDone=true;}
+        else if(span&&!d.primary)continue;
         if (!existsFile(ws(path))) {
-            logError(ar ? "ملف الخلفية غير موجود" : "Wallpaper file missing");
+            fail(ar ? "ملف الخلفية غير موجود" : "Wallpaper file missing");
             continue;
         }
         try {
@@ -206,8 +283,11 @@ inline void apply(bool force) {
                            : span             ? DWPOS_SPAN
                                               : DWPOS_FILL;
                 check(desktop->SetPosition(pos), "Wallpaper layout");
-                check(desktop->SetWallpaper(span ? nullptr : ws(d.id).c_str(), ws(path).c_str()),
-                      "Cannot apply image. Check the format.");
+                const auto monitor=ws(d.id),file=ws(path);
+                const wchar_t* target=(span||globalStill)?nullptr:monitor.c_str();
+                check(desktop->SetWallpaper(target,file.c_str()),"Cannot apply image. Check the format.");
+                if(!nativePictureMatches(target,file))
+                    throw std::runtime_error("Windows wallpaper readback has not confirmed the selected file");
             } else if (!policy.pause) {
                 if (!parent && !warned) {
                     parent = surface();
@@ -225,11 +305,35 @@ inline void apply(bool force) {
                 movies.push_back(std::move(movie));
             }
         } catch (const std::exception &error) {
-            logError(error.what());
+            fail(error.what());
         }
     }
-    if (!movies.empty())
-        SetTimer(host, 2, 1000 / std::min(speed, policy.frameLimit), nullptr);
+    if(!targeted)fail(ar?"الشاشة المختارة غير متاحة":"Selected wallpaper display is unavailable");
+    if(!movies.empty())SetTimer(host,2,1000/std::min(speed,policy.frameLimit),nullptr);
+    if(failure.empty()){
+        previous=config;applied=signature;cancelRetry();
+        if(lastError==applyWarning)lastError.clear();
+        applyWarning.clear();
+    }else{
+        // Do not poison the successful-application cache after a failed
+        // SetWallpaper, missing COM interface, or live surface creation.
+        applied=J();
+        if(retryAttempts<2)retryPending=SetTimer(host,RetryTimer,650,nullptr)!=0;
+        if(!retryPending)retryAttempts=2;
+        applyWarning=(retryPending?
+            (ar?"حُفظت الخلفية، ونعيد محاولة تطبيقها تلقائيًا: ":"Wallpaper saved; retrying application automatically: "):
+            (ar?"حُفظت الخلفية، لكن ويندوز لم يؤكد تطبيقها: ":"Wallpaper saved, but Windows did not confirm application: "))+failure;
+        logError(applyWarning);
+    }
+}
+inline void retry(){
+    KillTimer(host,RetryTimer);
+    if(closing){cancelRetry();return;}
+    if(!retryPending)return;
+    // Reacquire only the wallpaper interface and monitor mapping. No global
+    // desktop reload, no Explorer restart, no re-creation of widget/dock HWNDs.
+    monitors();
+    apply(false,true);
 }
 inline uint64_t deadline = 0;
 inline void advance() {

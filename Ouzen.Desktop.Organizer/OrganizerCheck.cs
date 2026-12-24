@@ -6,6 +6,29 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
+    [DllImport("user32.dll", EntryPoint="PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool OrganizerPostNativeMessage(nint h,uint msg,nuint w,nint l);
+    // A real original-settings page reports its WebView2 drawn signal to PecoFence
+    // logging; a visible empty frame alone does not establish that the page loaded.
+    static int OrganizerNativeDrawnCount()
+    {
+        string log=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OuzenOrganizer","pecofence.log");
+        try{
+            using var fs=new FileStream(log,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            using var reader=new StreamReader(fs);
+            return reader.ReadToEnd().Split("settings: page drawn",StringSplitOptions.None).Length-1;
+        }catch(IOException){return 0;}
+    }
+    async Task OrganizerCloseNativeSettings(uint pid)
+    {
+        nint h=OrganizerNativeSettingsWindow(pid);
+        if(h==0||!OrganizerPostNativeMessage(h,0x0010,0,0))
+            throw new InvalidOperationException("Could not close the original settings window");
+        await OrganizerWait(()=>Task.FromResult(OrganizerNativeSettingsWindow(pid,false)==0),
+            "Original settings did not close",15);
+    }
     [DllImport("shell32.dll")]
     static extern void SHGetSetSettings(IntPtr state,uint mask,bool set);
     static bool OrganizerWindowsIconsHidden(){
@@ -97,6 +120,22 @@ internal sealed partial class MainWindow
             await OrganizerPress(L("Enable organizer","تفعيل المنظّم"));
             await OrganizerPress(L("Continue","متابعة"),true);
             await OrganizerWait(async()=>!busy&&await Ready(),"Organizer activation did not finish",65);
+            uint nativePid=await OrganizerProcessId();
+            await OrganizerWait(()=>Task.FromResult(OrganizerNativeSettingsWindow(nativePid)!=0&&OrganizerNativeDrawnCount()>0),
+                "Native PecoFence settings and WebView2 content did not open on activation",45);
+            int readyBefore=OrganizerNativeDrawnCount();
+            await OrganizerCloseNativeSettings(nativePid);
+            if(!(await Ready())||(await OrganizerProcessId())!=nativePid)
+                throw new InvalidOperationException("Closing native settings stopped/restarted PecoFence");
+            await OrganizerPress(L("Open original PecoFence settings","فتح إعدادات PecoFence الأصلية"));
+            await OrganizerWait(()=>Task.FromResult(OrganizerNativeSettingsWindow(nativePid)!=0&&OrganizerNativeDrawnCount()>readyBefore),
+                "Original settings button did not reopen the native page",45);
+            if(OrganizerFindButton(root,L("New fence","لوحة جديدة"))!=null||
+                OrganizerFindButton(root,L("Live folder","مجلد حي"))!=null||
+                OrganizerFindButton(root,L("Smart fence","لوحة ذكية"))!=null)
+                throw new InvalidOperationException("Duplicate Ouzen fence-creation controls remain");
+            // Close settings again so the remaining UI checks are not obscured.
+            await OrganizerCloseNativeSettings(nativePid);
             var status=(await OrganizerCli("status"))!.AsObject();
             if(status.S("appVersion")!="0.5.7"||!Path.GetFullPath(status.S("configPath")).StartsWith(profile+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Pinned engine identity/profile mismatch");
@@ -106,6 +145,14 @@ internal sealed partial class MainWindow
             }
             await OrganizerAction("fence","create","--title","Ouzen QA fence");
             if(!await FenceExists())throw new InvalidOperationException("Real fence not created");
+            // This is the original fence-specific options command also used by the
+            // native desktop fence's context menu, not a Ouzen substitute dialog.
+            var fence=OrganizerArray(await OrganizerCli("fence","list")).OfType<Obj>().Single(f=>f.S("title")=="Ouzen QA fence");
+            readyBefore=OrganizerNativeDrawnCount();
+            await OrganizerCli("fence","open-options",fence.S("id"));
+            await OrganizerWait(()=>Task.FromResult(OrganizerNativeSettingsWindow(nativePid)!=0&&OrganizerNativeDrawnCount()>readyBefore),
+                "Native per-fence options did not open",45);
+            await OrganizerCloseNativeSettings(nativePid);
             await OrganizerAction("snapshot","save","Ouzen QA snapshot");
             if(!File.ReadAllBytes(fixture).SequenceEqual(original)||S.A("groups").ToJsonString()!=previousGroups)
                 throw new InvalidOperationException("Original file or legacy groups changed");

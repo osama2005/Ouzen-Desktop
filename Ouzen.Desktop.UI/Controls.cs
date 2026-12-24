@@ -16,11 +16,13 @@ internal sealed partial class MainWindow
         return Color.FromArgb(a, (byte)(n >> 16), (byte)(n >> 8), (byte)n);
     }
     static SolidColorBrush Brush(string s, byte alpha = 255) => new(Colour(s, alpha));
-    string WorkspaceAccent => accent == "#2155E8" ? Palette.Accent : accent;
+    string AccentPreference => ValidColor(AppearanceStyle.S("accent"))?AppearanceStyle.S("accent"):LimeTheme.FollowPalette;
+    string WorkspaceAccent => accent;
     // A luminous fill is the reference design's accent; light-theme text
     // and borders use the darker olive accent for accessible contrast.
-    string WorkspacePrimaryFill => PaletteId=="graphite" && accent=="#2155E8"
-        ? "#E9FF53" : WorkspaceAccent;
+    string WorkspacePrimaryFill => LimeTheme.FollowsPalette(PaletteId,AccentPreference)
+        ? PaletteId switch { "graphite"=>"#E9FF53",LimeTheme.Palette=>LimeTheme.Accent,_=>WorkspaceAccent }
+        : WorkspaceAccent;
     static string OnFill(string value)
     {
         var c = Colour(value);

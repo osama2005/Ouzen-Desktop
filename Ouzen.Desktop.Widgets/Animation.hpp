@@ -8,7 +8,7 @@ inline void pace() {
     if (!ctx.locked && !ctx.game && !ctx.full && !policy.hideWidgets) {
         for (auto &p : all)
             if (liveFace(p->type) && visibleLive(*p)) {
-                audio |= p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
+                audio |= p->type == "waves" || p->type == "player" || (reference_faces::audio(p->type)||collection_faces::audio(p->type));
                 moving |= p->easeUntil > now;
             }
     }
@@ -26,12 +26,16 @@ inline void pace() {
         if(!motionAllowed(p->dock)||p->hidden||!p->window||!p->smartEligible()){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
         else nativeMoving=true;
     }
+    const bool onlyNative=nativeMoving&&!moving&&!audio;
     moving|=nativeMoving;
     if (!audio && output.checkAt)
         output.reset();
     auto framePolicy=policy;if(nativeMoving)framePolicy.hideWidgets=false;
     int next = animationPeriod(framePolicy, reduced(), ctx.battery, ctx.full || ctx.game || ctx.locked,
                                output.lastLoud && now - output.lastLoud < 1450, audio, moving);
+    // Only short native interactions use 60 Hz when the user selected the
+    // high frame limit. Do not accelerate periodic widget sampling.
+    if(next&&onlyNative&&framePolicy.frameLimit>=60)next=17;
     // Slow rapid drawing on a busy system, without affecting the metric collection interval.
     if (next && num(stats, "cpu", 0) >= 85)
         next = std::max(next, 83);
@@ -52,7 +56,7 @@ inline void animate() {
         if (p->gridFadeAt && p->canvas && visibleLive(*p)) p->canvas->presentCached(p->window,p->widgetOpacity());
         if(p->nativeMotionPending()&&p->window&&!p->hidden&&p->smartEligible()){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
         if (!policy.hideWidgets && liveFace(p->type) && visibleLive(*p)) {
-            bool audio = p->type == "waves" || p->type == "player" || reference_faces::audio(p->type);
+            bool audio = p->type == "waves" || p->type == "player" || (reference_faces::audio(p->type)||collection_faces::audio(p->type));
             if (audio && !sampled) {
                 changed = output.read(now);
                 sampled = true;
@@ -77,6 +81,18 @@ inline J thumbnail(const J &msg) {
         throw std::runtime_error("Invalid widget design");
     J entry = {{"type", type}, {"night", flag(msg, "night")}, {"face", "live"}, {"radius", 22}, {"title", false}};
     if(arabic_faces::kind(type)!=arabic_faces::Kind::none)entry["style"]="glass";
+    if(auto face=collection_faces::kind(type);face!=collection_faces::Kind::none){
+        entry["style"]="solid";entry["island"]=collection_faces::island(face);
+        const auto& cfg=get(msg,"config");
+        if(cfg.is_object()){
+            for(auto key:{"style","bg","fg","accent","font","text"}){
+                auto value=str(cfg,key);if(!value.empty()&&value.size()<=160)entry[key]=value;
+            }
+            auto theme=str(cfg,"widgetTheme");if(theme=="light"||theme=="dark"||theme=="system")entry["widgetTheme"]=theme;
+            for(auto key:{"radius","size","minutes","amount","goal","code"})if(get(cfg,key).is_number())entry[key]=cfg[key];
+            for(auto key:{"island","clock12","seconds"})if(get(cfg,key).is_boolean())entry[key]=cfg[key];
+        }
+    }
     Panel card("widgets", -1, entry);
     auto [width, height] = card.faceSize();
     card.w = width;

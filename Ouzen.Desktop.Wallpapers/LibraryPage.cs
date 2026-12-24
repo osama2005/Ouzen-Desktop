@@ -153,13 +153,13 @@ internal sealed partial class MainWindow
     }
     Grid SplitAction(Button main, Button drop, bool apply = false)
     {
-        string fill = apply ? light ? "#1D5EBA" : "#324D77" : accent;
+        string fill = apply ? WorkspacePrimaryFill : WorkspaceAccent;
         foreach (var b in new[]{main,drop})
         {
             b.Height = apply ? 43 : 40;
             b.Background = Brush(fill);
             b.BorderThickness = new Thickness(0);
-            b.Foreground = Brush("#FFFFFF");
+            b.Foreground = Brush(OnFill(fill));
         }
         main.HorizontalAlignment = HorizontalAlignment.Stretch;
         main.Padding = new Thickness(10,1,8,1);
@@ -168,6 +168,7 @@ internal sealed partial class MainWindow
         drop.Width = apply ? 40 : 31;
         drop.Padding = new Thickness(1);
         drop.Content = Glyph("\uE70D",12);
+        if(drop.Content is FontIcon dropGlyph)dropGlyph.Foreground=Brush(OnFill(fill));
         if (apply)
         {
             main.BorderBrush = drop.BorderBrush = Brush("#496A98");
@@ -202,15 +203,25 @@ internal sealed partial class MainWindow
             double h=Math.Clamp(WidthAvailable*.56,185,Math.Max(245,root.ActualHeight-375));
             items.Children.Add(Tile(L("Preview","معاينة"),Round(Picture(selectedWall.Cover,h)),()=>Run(()=>Preview(selectedWall)),false,0));
             var info=Stack(4);
-            info.Children.Add(Txt(selectedWall.Name,20,true));
-            info.Children.Add(Hint(TypeName(selectedWall.Type)+" · "+selectedWall.Resolution));
-            items.Children.Add(Pair(info,FlyoutButton("\uE712",L("Options","خيارات"),WallMenu(selectedWall))));
+            info.Children.Add(Txt(selectedWall.Name,20,true,fg,true));
+            var detailMeta=TypeName(selectedWall.Type)+(selectedWall.Resolution.Length>0?" · "+selectedWall.Resolution:"");
+            info.Children.Add(Hint(detailMeta));
+            if(!File.Exists(selectedWall.Path))info.Children.Add(Hint(L("Source file is missing. Choose a different wallpaper.","الملف الأصلي غير موجود. اختر خلفية أخرى.")));
+            var detailRow=Pair(info,FlyoutButton("\uE712",L("Options","خيارات"),WallMenu(selectedWall)));
+            detailRow.FlowDirection=Reading;items.Children.Add(Box(detailRow,14));
             if(selectedWall.Type=="video")RangeControl(items,L("Volume","مستوى الصوت"),wallOptions,"volume",30,0,100,"%");
-            items.Children.Add(Across(list.Where(w=>w.Path!=selectedWall.Path).Take(4).Select(w=>Tile(w.Name,Round(Picture(w.Cover,83)),()=>{vm.Selected=w;Draw();},false,0)),4));
+            var others=list.Where(w=>w.Path!=selectedWall.Path).Take(4).ToArray();
+            if(others.Length>0){
+                items.Children.Add(Txt(L("Other wallpapers","خلفيات أخرى"),15,true,fg,true));
+                items.Children.Add(Across(others.Select(w=>Tile(w.Name,Round(Picture(w.Cover,83)),()=>{vm.Selected=w;Draw();},false,0)),
+                    SectionColumns(WidthAvailable,135,4),10));
+            }
             return;
         }
         wallDetail=false;
-        double width = (root.ActualWidth - RailWidth - (list.Count > 0 ? PanelWidth + 13 : 0) - 36) / zoom;
+        // Anticipate the inspector before its visibility is set by selection.
+        // This also works with horizontal navigation (RailWidth is then zero).
+        double width = Math.Max(200,root.ActualWidth-RailWidth-(list.Count>0?PanelWidth+13:0)-ContentInset*2-36) / zoom;
         bool full = width >= 790;
         bool compact = width < 617;
         var filters = Row(full ? 12 : 5);
@@ -220,21 +231,28 @@ internal sealed partial class MainWindow
             var b = Act(name, () => FilterWalls(id), chosen);
             b.Height = 38;
             b.Padding = new Thickness(full ? 14 : compact ? 8 : 7, 1, full ? 14 : compact ? 8 : 7, 1);
-            var label = Row(full ? 10 : 6);
-            if (icon != "" && (full || width >= 610 || width < 480))
-                label.Children.Add(Glyph(icon,16));
-            if (id=="gif" && full)
-                label.Children.Add(new Border { BorderBrush = Brush(chosen ? "#FFFFFF" : fg), BorderThickness = new Thickness(1), CornerRadius = new(3), Padding = new Thickness(2,0,2,0), Child = Txt("GIF",9,true,chosen ? "#FFFFFF" : fg) });
-            if (width >= 480 || id=="gif")
-                label.Children.Add(Txt(name, 13, false, chosen ? "#FFFFFF" : fg));
+            var label = Row(full ? 8 : 6);
+            label.FlowDirection=Reading;
+            string ink=chosen?OnFill(WorkspacePrimaryFill):fg;
+            if (icon != "")
+            {
+                var filterIcon=Glyph(icon,15);filterIcon.Foreground=Brush(ink);
+                label.Children.Add(filterIcon);
+            }
+            // Always keep readable labels; the strip can scroll at narrow widths.
+            label.Children.Add(Txt(name, 13, chosen,ink));
             b.Content = label;
-            if (!chosen) b.Background = Brush(light ? "#FFFFFF" : "#282B34");
+            b.CornerRadius=new(WorkspaceButtonRadius);
+            if (!chosen) b.Background = Brush(elevated);
             Tip(b,name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,chosen?L("Selected","محدد"):"");
             filters.Children.Add(b);
         }
         var addText = L("Add Wallpaper","إضافة خلفية");
         var add = Btn(addText, async () => await AddFiles((await Pick(true, Extensions)).Select(x => x.Path)), true, "\uE710");
-        if (compact) add.Content = Glyph("\uE710",16);
+        if (width<340) {
+            var plus=Glyph("\uE710",16);plus.Foreground=Brush(OnFill(WorkspacePrimaryFill));add.Content=plus;
+        }
         Tip(add,addText);
         var import = new MenuFlyout();
         var folder = new MenuFlyoutItem { Text=L("Import folder","استيراد مجلد") };
@@ -244,29 +262,48 @@ internal sealed partial class MainWindow
         actions.Children.Add(SplitAction(add,FlyoutButton("\uE70D",folder.Text,import)));
         actions.Children.Add(FlyoutButton("\uE7F4", L("Choose display","اختيار الشاشة"),DisplayMenu()));
         actions.Children.Add(FlyoutButton("\uE8CB", L("Sort, favorites and view","الترتيب والمفضلة والعرض"),ViewMenu()));
-        if (width < 405)
+        var filterStrip=Strip(filters);filterStrip.FlowDirection=Reading;
+        // On compact windows give the filter and action strips separate rows,
+        // avoiding cropped controls and keeping all navigation reachable.
+        if (width < 890 || compact)
         {
-            heading.Children.Add(Strip(filters));
-            heading.Children.Add(actions);
+            heading.Children.Add(filterStrip);
+            var actionStrip=Strip(actions);actionStrip.FlowDirection=Reading;
+            heading.Children.Add(actionStrip);
         }
-        else heading.Children.Add(Pair(Strip(filters), actions, 6));
+        else heading.Children.Add(Pair(filterStrip, actions, 6));
+        var count=Hint(L($"{list.Count} shown · {vm.Walls.Count} in library",$"{list.Count} معروضة · {vm.Walls.Count} في المكتبة"));
+        count.Margin=new(2,2,2,1);
+        heading.Children.Add(count);
         if (vm.Filter=="favorites")
             heading.Children.Add(Act(L("Favorites only  ×","المفضلة فقط  ×"), () => FilterWalls("all"),true,"\uE735"));
         if (list.Count == 0)
         {
-            var empty=Stack(16);empty.Margin=new Thickness(8,50,8,50);
-            empty.Children.Add(Symbol(gallery?"\uEB51":"\uEB9F",43,accent));
-            empty.Children.Add(CenterLabel(gallery?L("No matching favorites","لا توجد مفضلات مطابقة"):vm.Walls.Count==0?L("Your wallpapers","خلفياتك"):L("No matches","لا توجد نتائج"),24,true));
-            empty.Children.Add(CenterLabel(gallery?L("Mark a wallpaper with a star","أضف نجمة لإحدى خلفياتك"):L("Drop a photo, video or GIF here","اسحب صورة أو فيديو أو ملف GIF إلى هنا"),16,false,muted));
+            bool filtered=vm.Walls.Count>0 && (gallery || vm.Filter!="all" || !string.IsNullOrWhiteSpace(vm.Query));
+            var empty=Stack(12);empty.Margin=new Thickness(8,28,8,28);
+            empty.Children.Add(SectionIcon(gallery?"\uEB51":"\uEB9F",72));
+            var title=Txt(gallery?L("No matching favorites","لا توجد مفضلات مطابقة"):
+                vm.Walls.Count==0?L("Your wallpapers","خلفياتك"):L("No matches","لا توجد نتائج"),23,true,fg,true);
+            title.TextAlignment=TextAlignment.Center;empty.Children.Add(title);
+            var explanation=Hint(gallery?L("Mark a wallpaper with a star from the library.","أضف نجمة لإحدى خلفياتك من المكتبة."):
+                filtered?L("Try a different search or show all wallpapers.","جرّب بحثًا آخر أو اعرض كل الخلفيات."):
+                L("Drop a photo, video or GIF here. Originals remain in their folders.","اسحب صورة أو فيديو أو ملف GIF إلى هنا. تبقى الملفات الأصلية في مجلداتها."));
+            explanation.TextAlignment=TextAlignment.Center;empty.Children.Add(explanation);
             var pick=Btn(L("Choose files","اختيار ملفات"),async()=>await AddFiles((await Pick(true,Extensions)).Select(x=>x.Path)),true,"\uE8E5");
             pick.HorizontalAlignment=HorizontalAlignment.Center;
             empty.Children.Add(pick);
-            items.Children.Add(Box(empty,22));
+            if(filtered){
+                var show=Act(L("Show all wallpapers","عرض كل الخلفيات"),()=>{
+                    gallery=false;vm.Query="";search.Text="";FilterWalls("all");
+                });
+                show.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(show);
+            }
+            items.Children.Add(Box(empty,20));
             return;
         }
         vm.Selected = list.FirstOrDefault(w => w.Path == vm.Selected?.Path) ?? list[0];
         Inspector(vm.Selected);
-        int cols = vm.ListMode ? 1 : WidthAvailable >= 564 ? 3 : WidthAvailable >= 380 ? 2 : 1;
+        int cols = vm.ListMode ? 1 : SectionColumns(WidthAvailable,170,3,10);
         int batch = cols * (vm.ListMode ? 14 : 6);
         if (offset >= list.Count)
             offset = 0;
@@ -298,31 +335,42 @@ internal sealed partial class MainWindow
     {
         bool selected = w.Path == vm.Selected?.Path;
         bool active = S.O("walls").Any(k => k.Value is Obj obj && obj.S("source", obj.S("path")) == w.Path);
-        var bg = new Grid { Background = Brush("#111623"), Height = vm.ListMode ? 78 : h, CornerRadius = new CornerRadius(9) };
-        var thumb = Picture(w.Cover, bg.Height, vm.ListMode ? 135 : double.NaN);
-        thumb.HorizontalAlignment = vm.ListMode ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        if (thumb.Source == null)
-            bg.Children.Add(Glyph("\uE714", 26));
-        else
-            bg.Children.Add(thumb);
-        var text = Stack(2);
-        text.Children.Add(Txt(w.Name, 15, true, "#FFFFFF"));
+        var bg = new Grid { Background = Brush(elevated), Height = vm.ListMode ? 90 : h, CornerRadius = new CornerRadius(WorkspaceTileRadius) };
+        double thumbWidth=vm.ListMode?Math.Clamp(WidthAvailable*.26,76,135):double.NaN;
+        var thumb = Picture(w.Cover,bg.Height,thumbWidth);
+        thumb.HorizontalAlignment = vm.ListMode ? (Ar?HorizontalAlignment.Right:HorizontalAlignment.Left) : HorizontalAlignment.Stretch;
+        UIElement cover=thumb;
+        if(thumb.Source==null){
+            var placeholder=new Border{Background=Brush(elevated),Child=Symbol(w.Type=="image"?"\uEB9F":"\uE714",26),
+                HorizontalAlignment=thumb.HorizontalAlignment};
+            if(vm.ListMode)placeholder.Width=thumbWidth;
+            cover=placeholder;
+        }
+        if(!vm.ListMode)bg.Children.Add(cover);
+        var text = Stack(2);text.FlowDirection=Reading;
+        string titleInk=vm.ListMode?fg:"#FFFFFF";
+        string metaInk=vm.ListMode?muted:"#EBEFF9";
+        text.Children.Add(Txt(w.Name, 15, true, titleInk));
         var meta = Row(8);
         if (w.Star) meta.Children.Add(Glyph("\uE735",12));
         meta.Children.Add(Glyph(w.Type == "image" ? "\uEB9F" : w.Type=="video" ? "\uE768" : "\uE91B",13));
-        foreach (var g in meta.Children.OfType<FontIcon>()) g.Foreground = Brush("#EBEFF9");
+        foreach (var g in meta.Children.OfType<FontIcon>()) g.Foreground = Brush(metaInk);
         var quality = QualityLabel(w);
-        meta.Children.Add(Txt(TypeName(w.Type) + (quality.Length == 0 ? "" : "  ·  " + "\u2066" + quality + "\u2069"), 12, false, "#EBEFF9"));
+        meta.Children.Add(Txt(TypeName(w.Type) + (quality.Length == 0 ? "" : "  ·  " + "\u2066" + quality + "\u2069"), 12, false, metaInk));
         text.Children.Add(meta);
         var shade = new LinearGradientBrush { StartPoint = new(0,0), EndPoint = new(0,1) };
         shade.GradientStops.Add(new() { Color=Colour("#0C111C",0), Offset=0 });
         shade.GradientStops.Add(new() { Color=Colour("#0C111C",218), Offset=.84 });
-        bg.Children.Add(new Border { Child = text, VerticalAlignment=VerticalAlignment.Bottom,
-            Padding = new Thickness(vm.ListMode ? 148 : 12, 27, 38, 10), Background=vm.ListMode ? Brush("#151C28",160) : shade });
+        bg.Children.Add(new Border { Child = text, VerticalAlignment=vm.ListMode?VerticalAlignment.Stretch:VerticalAlignment.Bottom,
+            Padding = vm.ListMode?(Ar?new Thickness(38,10,thumbWidth+12,10):new Thickness(thumbWidth+12,10,38,10)):
+                (Ar?new Thickness(38,27,12,10):new Thickness(12,27,38,10)),
+            Background=vm.ListMode ? Brush(surface) : shade });
+        // In list mode the thumbnail and readable labels are separate.
+        if(vm.ListMode)bg.Children.Add(cover);
         if (selected)
         {
             var check = Glyph("\uE73E",14);
-            check.Foreground = Brush("#FFFFFF");
+            check.Foreground = Brush(OnFill(accent));
             bg.Children.Add(new Border { Background=Brush(accent), CornerRadius=new(15), Child=check, Width=29, Height=29,
                 HorizontalAlignment=HorizontalAlignment.Right, VerticalAlignment=VerticalAlignment.Top, Margin=new(10) });
         }
@@ -334,7 +382,7 @@ internal sealed partial class MainWindow
                 HorizontalAlignment=HorizontalAlignment.Left, VerticalAlignment=VerticalAlignment.Top, Margin=new(9) };
             bg.Children.Add(marker);
         }
-        var frame = new Grid { CornerRadius = new CornerRadius(11), Height=bg.Height };
+        var frame = new Grid { CornerRadius = new CornerRadius(WorkspaceTileRadius), Height=bg.Height };
         frame.Children.Add(bg);
         var select = Act("", () => {
             if (vm.Page == "home") { vm.Selected = w; gallery=false; vm.Filter="all"; vm.Navigate("walls"); }
@@ -344,21 +392,22 @@ internal sealed partial class MainWindow
         select.HorizontalAlignment = HorizontalAlignment.Stretch;
         select.VerticalAlignment = VerticalAlignment.Stretch;
         select.Background = Brush("#000000",0);
-        select.CornerRadius = new CornerRadius(11);
-        select.BorderBrush = Brush(selected ? accent : border);
+        select.CornerRadius = new CornerRadius(WorkspaceTileRadius);
+        select.BorderBrush = Brush(selected ? WorkspaceAccent : border);
         select.BorderThickness = new Thickness(selected ? 3 : 1);
         select.ContextFlyout = WallMenu(w);
         Tip(select, w.Name + (active ? L(" · In use"," · قيد الاستخدام") : ""));
         frame.Children.Add(select);
         var menu = MakeButton("",false,null);
-        menu.Content=Glyph("\uE712",16);
-        menu.Foreground=Brush("#FFFFFF");
+        var menuIcon=Glyph("\uE712",16);menuIcon.Foreground=Brush(vm.ListMode?fg:"#FFFFFF");
+        menu.Content=menuIcon;
+        menu.Foreground=Brush(vm.ListMode?fg:"#FFFFFF");
         menu.Background=Brush("#000000",0);
         menu.BorderThickness=new Thickness(0);
         menu.Padding=new Thickness(6);
-        menu.HorizontalAlignment=HorizontalAlignment.Right;
+        menu.HorizontalAlignment=Ar?HorizontalAlignment.Left:HorizontalAlignment.Right;
         menu.VerticalAlignment=VerticalAlignment.Bottom;
-        menu.Margin=new Thickness(0,0,7,12);
+        menu.Margin=Ar?new Thickness(7,0,0,12):new Thickness(0,0,7,12);
         Tip(menu,L("Wallpaper options","خيارات الخلفية"));
         menu.Flyout=WallMenu(w);
         frame.Children.Add(menu);
@@ -489,31 +538,43 @@ internal sealed partial class MainWindow
             p.Children.Add(Txt(L("Wallpaper properties","خصائص الخلفية"),17,true));
             Select(p,L("Display","الشاشة"),DisplayNames(true),Array.IndexOf(keys,wallKey),i=>{wallKey=keys[i];Draw();});
         }
+        // One-shot for the selected image/display. Import/preview never
+        // enters the Windows Colors path. The intent is consumed at Apply.
+        ToggleSwitch? windowsAccent=null;
         string applyText = L("Set as Wallpaper","تعيين كخلفية");
         var apply = Btn(applyText, async () =>
         {
             if (!File.Exists(w.Path))
                 throw new FileNotFoundException(L("File no longer exists.", "الملف لم يعد موجودًا."));
+            string target=wallKey;
+            bool requestWindowsAccent=w.Type=="image"&&ConsumeWindowsAccentIntent(w.Path,target,windowsAccent);
+            var beforeAccent=requestWindowsAccent?ReadWindowsAccent():default;
             var changed = S.Copy();
-            if (wallKey == "*")
+            if (target == "*")
                 changed["walls"] = new Obj();
             var walls = changed.O("walls");
             if (!changed.ContainsKey("walls"))
                 changed["walls"] = walls;
-            if (wallKey != "*" && walls.O("*").S("mode") == "span")
+            if (target != "*" && walls.O("*").S("mode") == "span")
                 walls.Remove("*");
             var options = o.Copy();
             if (Path.GetExtension(w.Path).Equals(".webp", StringComparison.OrdinalIgnoreCase))
                 options["path"] = await ConvertWebp(w.Path);
-            walls[wallKey] = options;
-            await Save(changed, false);
+            walls[target] = options;
+            await Save(changed, false,applyWallpaper:true);
             if (gallery) db.Add(w);
             db.Exec("UPDATE media SET used=$p0 WHERE path=$p1", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), w.Path);
             Draw();
+            if(requestWindowsAccent&&!closed)
+                await CompleteWindowsAccentApply(beforeAccent,w.Path,options.S("path"),target);
         }, true, "\uE7F4");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(apply,"Ouzen.Wallpaper.Apply");
         Tip(apply, applyText + " · " + DisplayNames(true)[Array.IndexOf(keys,wallKey)]);
         var chooser = FlyoutButton("\uE70D",L("Choose display","اختيار الشاشة"),DisplayMenu());
         p.Children.Add(SplitAction(apply, chooser, true));
+        windowsAccent=AddWindowsAccentChoice(p,w,wallKey);
+        if(w.Type == "image")
+            p.Children.Add(Hint(L("Still wallpapers stay in Windows after Ouzen exits.", "تبقى الخلفيات الثابتة في ويندوز بعد الخروج من أوزن.")));
         if (wallKey != "*") p.Children.Add(Hint(DisplayNames(true)[Array.IndexOf(keys,wallKey)]));
         Line(p);
         if(!wallDetail)p.Children.Add(Txt(L("Wallpaper Properties","خصائص الخلفية"), 15, true));

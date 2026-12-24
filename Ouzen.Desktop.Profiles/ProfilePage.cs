@@ -33,6 +33,19 @@ internal sealed partial class MainWindow
         {
             var state=S.Copy();state["profile"]=id;state["automatic"]=false;await Save(state);
         }
+        // Keep active (engine-provided) separate from manually saved choice.
+        var status=Stack(9);
+        status.Children.Add(SectionHeader(L("Current profile","الوضع الحالي"),"\uE945"));
+        var current=Live("profile",25,true);
+        current.Text=ProfileName(vm.Active);
+        status.Children.Add(current);
+        status.Children.Add(Hint(S.B("automatic",true)?L("Automatic switching follows your enabled rules.","التبديل التلقائي يتبع القواعد المفعّلة."):
+            L("Manual selection · automatic rules paused.","اختيار يدوي · القواعد التلقائية متوقفة.")));
+        Line(status);
+        Toggle(status,L("Enable automatic switching","تفعيل التبديل التلقائي"),S.B("automatic",true),v=>Run(async()=>{S["automatic"]=v;await Save();}));
+        status.Children.Add(Hint(L("Choosing a profile pauses automatic rules. Larger priorities win. The first matching rule breaks a tie.","اختيار وضع يدوي يوقف القواعد. الرقم الأكبر له الأولوية، وعند التعادل تُطبّق أول قاعدة مطابقة.")));
+        items.Children.Add(Box(status,16));
+        items.Children.Add(Txt(L("Profiles","الأوضاع"),17,true,fg,true));
         var tiles=new List<UIElement>();
         string[] icons=["\uE7F4","\uE7FC","\uE821","\uE708","\uE734","\uE81E","\uE850"];
         string[] notes=Ar?["الوضع الرئيسي","أداء أفضل للألعاب","تركيز وتنظيم","ألوان ليلية","مظهر أنمي","سطح مكتب بسيط","استهلاك أقل"]:
@@ -40,24 +53,42 @@ internal sealed partial class MainWindow
         for(int i=0;i<profiles.ids.Length;i++)
         {
             string id=profiles.ids[i],name=profiles.labels[i];
-            var col=Stack(10);
-            var icon=new Grid{Height=43};
-            icon.Children.Add(Symbol(i<7?icons[i]:"\uE77B",29,vm.Active==id?accent:fg));
-            if(vm.Active==id)icon.Children.Add(CheckMark());
+            var col=Stack(8);
+            var icon=new Grid{Height=44};
+            bool active=vm.Active==id;
+            var badge=SectionIcon(i<7?icons[i]:"\uE77B",42,active?WorkspaceAccent:fg);
+            icon.Children.Add(badge);
+            Border? mark=active?CheckMark():null;
+            if(mark is not null)icon.Children.Add(mark);
             col.Children.Add(icon);
-            col.Children.Add(CenterLabel(name,16,true));
-            col.Children.Add(CenterLabel(i<7?notes[i]:L("Custom profile","وضع مخصّص"),13,false,muted));
-            tiles.Add(Tile(name,col,()=>Run(()=>Choose(id)),vm.Active==id,17));
+            var nameLabel=Txt(name,16,true,fg,true);
+            nameLabel.TextAlignment=TextAlignment.Center;
+            col.Children.Add(nameLabel);
+            var note=Hint(i<7?notes[i]:L("Custom profile","وضع مخصّص"));
+            note.TextAlignment=TextAlignment.Center;
+            col.Children.Add(note);
+            var tile=Tile(name,col,()=>Run(()=>Choose(id)),active,14);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tile,active?L("Active","نشط"):"");
+            liveDraw.Add(_=>{
+                bool now=vm.Active==id;
+                if(now==active)return;
+                active=now;
+                if(mark is not null){icon.Children.Remove(mark);mark=null;}
+                if(now){mark=CheckMark();icon.Children.Add(mark);}
+                if(badge.Child is FontIcon glyph)glyph.Foreground=Brush(IconInk(elevated,now?WorkspaceAccent:fg));
+                tile.Background=now?Brush(elevated):WorkspaceSurfaceBrush();
+                tile.BorderBrush=Brush(now?WorkspaceAccent:border);tile.BorderThickness=new(now?2:1);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tile,now?L("Active","نشط"):"");
+            });
+            tiles.Add(tile);
         }
-        var add=Stack(12);
+        var add=Stack(8);
         add.VerticalAlignment=VerticalAlignment.Center;
-        add.Children.Add(Symbol("\uE710",26,accent));
-        add.Children.Add(CenterLabel(L("Create profile","إنشاء وضع"),15,true));
+        add.Children.Add(SectionIcon("\uE710",42));
+        var newLabel=Txt(L("Create profile","إنشاء وضع"),15,true,fg,true);
+        newLabel.TextAlignment=TextAlignment.Center;add.Children.Add(newLabel);
         tiles.Add(Tile(L("New profile","وضع جديد"),add,()=>Run(CreateProfile)));
-        items.Children.Add(Across(tiles,WidthAvailable>735?4:2,15));
-        var status=Section(L("Automatic switching","التبديل التلقائي"));
-        Toggle(status,L("Enable automatic switching","تفعيل التبديل التلقائي"),S.B("automatic",true),v=>Run(async()=>{S["automatic"]=v;await Save();}));
-        status.Children.Add(Hint(L("Choosing a profile pauses automatic rules. Larger priorities win. The first matching rule breaks a tie.","اختيار وضع يدوي يوقف القواعد. الرقم الأكبر له الأولوية، وعند التعادل تُطبّق أول قاعدة مطابقة.")));
+        items.Children.Add(Across(tiles,SectionColumns(WidthAvailable,150,4),12));
         WorkspaceTools();
         WindowLayoutsSection();
         AppearanceScheduleCard();
@@ -126,15 +157,32 @@ internal sealed partial class MainWindow
             }));
         }
         q.Children.Add(Btn(L("Add rule", "إضافة قاعدة"), () => Edit(null), true, "\uE710"));
+        if(S.A("rules").Count==0)
+            q.Children.Add(Hint(L("No rules saved yet. Enable a preset above or add your own.","لا توجد قواعد محفوظة بعد. فعّل اقتراحًا أعلاه أو أضف قاعدة خاصة بك.")));
+        int ruleIndex=0;
         foreach (var r in S.A("rules").OfType<Obj>().OrderByDescending(x => x.I("priority")))
         {
+            string ruleTitle=names[Math.Max(0,Array.IndexOf(ids,r.S("trigger")))]+ " → "+ProfileName(r.S("profile"));
+            string priority=L("Priority ","الأولوية ")+r.I("priority");
             var controls = Row();
             var enabled=new ToggleSwitch { IsOn=r.B("enabled",true),MinWidth=0,Width=48,OnContent="",OffContent="" };
+            // Meaningful accessibility label and unique rendered identity for
+            // the real switch, independent of visual two-line/wrapped layout.
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(enabled,"Ouzen.Rules.Toggle."+ruleIndex++);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(enabled,L("Enable rule","تفعيل قاعدة")+" · "+ruleTitle+" · "+priority);
             enabled.Toggled+=(_,_)=>Run(async()=>{r["enabled"]=enabled.IsOn;await Save();});
             controls.Children.Add(enabled);
             controls.Children.Add(Btn(L("Edit", "تحرير"), () => Edit(r)));
             controls.Children.Add(IconBtn("\uE74D", L("Remove", "حذف"), () => Run(async () => { S.A("rules").Remove(r); await Save(); })));
-            q.Children.Add(Pair(Txt($"{r.I("priority")}   ·   {names[Math.Max(0, Array.IndexOf(ids, r.S("trigger")))]}   →   {ProfileName(r.S("profile"))}", 14, false, r.B("enabled", true) ? fg : muted), controls));
+            var label=Stack(3);
+            label.Children.Add(Txt(ruleTitle,
+                14,true,r.B("enabled",true)?fg:muted,true));
+            label.Children.Add(Hint(priority));
+            var row=Stack(7);
+            if(WidthAvailable>=560*zoom)row.Children.Add(Pair(label,controls));
+            else {row.Children.Add(label);row.Children.Add(controls);}
+            q.Children.Add(new Border{Child=row,Padding=new(10),Background=Brush(elevated),
+                BorderBrush=Brush(border),BorderThickness=new(1),CornerRadius=new(WorkspaceTileRadius*.75)});
         }
         async Task CreateProfile()
         {

@@ -1,4 +1,5 @@
 using Windows.Storage.FileProperties;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace Ouzen;
 
@@ -71,6 +72,22 @@ internal sealed partial class MainWindow
             if(item!=null){
                 var path=item.ToString();
                 var icon=ItemIcon(path,dim);
+                void ScaleIcon(bool entered){
+                    try {
+                        var visual=ElementCompositionPreview.GetElementVisual(icon);
+                        if(!IsMotionAllowed){visual.StopAnimation("Scale");visual.Scale=System.Numerics.Vector3.One;return;}
+                        visual.CenterPoint=new((float)dim/2,(float)dim/2,0);
+                        var animation=visual.Compositor.CreateVector3KeyFrameAnimation();
+                        var factor=entered&&model.B("zoom",true)?1.14f:1f;
+                        animation.Duration=TimeSpan.FromMilliseconds(170);
+                        animation.InsertKeyFrame(1,new System.Numerics.Vector3(factor,factor,1),
+                            visual.Compositor.CreateCubicBezierEasingFunction(new(.2f,.7f),new(.24f,1)));
+                        visual.StartAnimation("Scale",animation);
+                    }catch(Exception ex){Program.Log("Dock preview motion unavailable "+ex.Message);}
+                }
+                icon.PointerEntered+=(_,_)=>ScaleIcon(true);
+                icon.PointerExited+=(_,_)=>ScaleIcon(false);
+                icon.PointerCanceled+=(_,_)=>ScaleIcon(false);
                 if(model.B("labels")){
                     var labelled=Stack(1);
                     labelled.Children.Add(icon);
@@ -81,7 +98,9 @@ internal sealed partial class MainWindow
                 } else rail.Children.Add(icon);
             }
         if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
-        if(model.B("replaceBar")){rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));rail.Children.Add(Txt(DateTime.Now.ToString("HH:mm"),17,true,"#FFFFFF"));}
+        if(model.B("replaceBar"))rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));
+        if(model.B("replaceBar")||model.B("showClock"))
+            rail.Children.Add(Txt(DateTime.Now.ToString(model.B("clock12")?"hh:mm tt":"HH:mm",new CultureInfo(Ar?"ar-EG":"en-US")),17,true,"#FFFFFF"));
         var color=model.B("replaceBar")?"#111825":model.S("bg","#0A1426");
         var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(model.B("replaceBar")?0:model.B("capsule")?dim+22:Math.Clamp(model.I("radius",17),0,90)),
             Background=Brush(color,model.B("replaceBar")?(byte)255:(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
@@ -99,12 +118,15 @@ internal sealed partial class MainWindow
         var carried=dockDraftOnTabChange; dockDraftOnTabChange=null;
         var draft=carried??active?.Copy()??new Obj {{"id",Access.Id()},{"name",L("Dock","شريط التطبيقات")},{"type","dock"},{"enabled",true},
             {"side","bottom"},{"style","modern"},{"icon",44},{"spacing",12},{"radius",18},{"edge",12},{"opacity",92}};
+        // New and legacy floating docks stay on the desktop by default.
+        if(draft.B("desktopOnly",true))draft["replaceBar"]=false;
         if(empty)foreach(var path in LocalShortcuts())draft.A("items").Add(path);
         int index=active==null?-1:S.A("docks").IndexOf(active);
         Task CommitDock()
         {
             selectedId=draft.S("id");
             return Mutate(a=>{
+                if(draft.B("desktopOnly",true))draft["replaceBar"]=false;
                 if(draft.B("replaceBar")){
                     foreach(var d in a.OfType<Obj>())d.Remove("replaceBar");
                 }
@@ -120,11 +142,24 @@ internal sealed partial class MainWindow
             await CommitDock();
         }));
         var replacementOnly=Stack(6);
-        Toggle(top,L("Use Ouzen instead of the main Windows taskbar","استخدام أوزن بدل شريط مهام ويندوز الرئيسي"),draft.B("replaceBar"),v=>{
-            draft["replaceBar"]=v;
+        top.Children.Add(Hint(L("Floating dock keeps the Windows taskbar unchanged. Replacement is optional and only applied with your changes.",
+            "الشريط العائم يترك شريط مهام ويندوز كما هو. الاستبدال اختياري ويعمل فقط عند تطبيق التعديلات.")));
+        ToggleSwitch? replacementToggle=null;
+        var desktopToggle=Toggle(top,L("Desktop only (never above apps)","سطح المكتب فقط (لا يظهر فوق التطبيقات)"),draft.B("desktopOnly",true),v=>{
+            draft["desktopOnly"]=v;
+            if(v){draft["replaceBar"]=false;if(replacementToggle!=null)replacementToggle.IsOn=false;}
+            if(replacementToggle!=null)replacementToggle.IsEnabled=!v;
+            RenderPreview();
+        });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(desktopToggle,"Ouzen.Dock.DesktopOnly");
+        replacementToggle=Toggle(top,L("Replace the main Windows taskbar (optional)","استبدال شريط مهام ويندوز الرئيسي (اختياري)"),draft.B("replaceBar"),v=>{
+            draft["replaceBar"]=v&&!draft.B("desktopOnly",true);
             if(v && !draft.ContainsKey("running"))draft["running"]=true;
             RenderPreview();
         });
+        replacementToggle.IsEnabled=!draft.B("desktopOnly",true);
+        top.Children.Add(Hint(L("Desktop-only restores the original Windows taskbar. Turn it off to intentionally opt into overlay/adaptive mode or replacement. Right-click your own dock to customize or remove an icon; drag a normal local app shortcut to pin it.",
+            "سطح المكتب فقط يُبقي شريط ويندوز الأصلي. أوقفه لاختيار الظهور فوق التطبيقات أو التكيّف أو الاستبدال صراحةً. انقر بالزر الأيمن على شريط أوزن للتخصيص أو إزالة أيقونة واسحب اختصار تطبيق محلي لتثبيته.")));
         Bool(replacementOnly,L("Bring compatible Windows taskbar pins","إظهار اختصارات شريط ويندوز المتوافقة"),draft,"importWindowsPins",true);
         replacementOnly.Children.Add(Hint(L("Ouzen Start searches installed apps. The Windows key stays with Windows. Only the visible main bottom taskbar can be replaced; secondary taskbars, system tray and notifications are not copied. Use Restore on the bar to switch back.","قائمة أوزن تبحث في التطبيقات المثبتة. مفتاح ويندوز يضل يفتح قائمة ويندوز. الاستبدال للشريط الرئيسي الظاهر أسفل الشاشة فقط؛ أشرطة الشاشات الثانية ومنطقة الساعة والإشعارات ما بتنتقل. اضغط استعادة على الشريط للرجوع.")));
         replacementOnly.Children.Add(Hint(L("Compatible shortcut files are read when the dock loads. Some Microsoft Store, system and policy pins are not exposed by Windows; the original pins and ordering are never changed.","بيقرأ الشريط الاختصارات المتوافقة وقت التحميل. ويندوز ما بيوفّر بعض اختصارات المتجر والنظام والسياسات، وترتيب اختصاراتك الأصلية ما بيتغيّر.")));
@@ -225,8 +260,13 @@ internal sealed partial class MainWindow
             FloatingOption(floating); b.Children.Add(floating);
             Bool(floating,L("Auto-hide","إخفاء تلقائي"),draft,"autohide");
             if(tab=="behavior")AdaptiveDockOptions(floating,draft);
-            Bool(b,L("Magnify on hover","تكبير عند المرور"),draft,"zoom",true);
+            Toggle(b,L("Smooth icon magnification on hover","تكبير وتصغير الأيقونات بسلاسة عند المرور"),draft.B("zoom",true),v=>{draft["zoom"]=v;RenderPreview();});
+            b.Children.Add(Hint(L("Animation follows your performance and reduced-motion preferences. Hover over the preview icons to try it.",
+                "الحركة تتبع إعدادات الأداء وتقليل الحركة. مرّر المؤشر فوق أيقونات المعاينة لتجربتها.")));
             Bool(b,L("Running indicators","مؤشرات التطبيقات المفتوحة"),draft,"indicator",true);
+            var clockPanel=Stack(0);b.Children.Add(clockPanel);FloatingOption(clockPanel);
+            Toggle(clockPanel,L("Show dock clock","إظهار ساعة الشريط"),draft.B("showClock"),v=>{draft["showClock"]=v;RenderPreview();});
+            Toggle(b,L("12-hour clock","الساعة بنظام ١٢ ساعة"),draft.B("clock12"),v=>{draft["clock12"]=v;RenderPreview();});
             Bool(b,L("Show application names","إظهار أسماء التطبيقات"),draft,"labels");
         }
         items.Children.Add(Across(new[]{Box(a,18),Box(b,18)},WidthAvailable>730?2:1,14));

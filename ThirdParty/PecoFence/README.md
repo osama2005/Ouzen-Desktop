@@ -8,6 +8,15 @@ The adjacent embedded.patch records the Ouzen modifications to that exact source
 The complete source can be reconstructed by running `git apply --unidiff-zero embedded.patch` on that exact commit.
 The upstream LICENSE, NOTICE, and third-party notices accompany each engine binary.
 
+Enable Desktop Organization to open the bundled, original PecoFence settings
+window on the desktop. The "Open original PecoFence settings" action reopens that
+same native window. Its original pages, themes, search, organization rules,
+snapshot tools, native desktop fences, tray and right-click menus are used
+directly rather than duplicated in Ouzen; the monitor map is a separate Ouzen
+tool. The embedded copy can use the Arabic or English native interface and keeps
+its own saved language, appearance and other configuration. The lifecycle
+exceptions below deliberately preserve safe integration with Ouzen.
+
 The changes isolate settings and logs, use an Ouzen-only IPC pipe, retain the
 original mutual exclusion with standalone PecoFence, require the owning Ouzen
 core process, and stop gracefully when Ouzen stops. PecoFence's independent

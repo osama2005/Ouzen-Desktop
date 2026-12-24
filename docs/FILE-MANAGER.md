@@ -1,30 +1,39 @@
-# مدير ملفات أوزن / Ouzen File Manager
+# مدير ملفات أوزن 1.10.0 / Ouzen File Manager
 
-قسم مستقل داخل التطبيق مستوحى من أسلوب [rustyfiles](https://www.rustyfiles.com/) الحديث في تصفّح الملفات، وليس نسخة من برنامجه أو شعاره. لا يحتوي هذا القسم على سورس rustyfiles أو موارده أو ملفه التنفيذي، ولا يغيّر مستكشف ويندوز الافتراضي أو سجل النظام.
+[الرئيسية](../README.md) · [الدليل العربي](../README.ar.md) · [معرض الصور](screens/v1.10.0/README.md)
 
-- تبويبات مستقلة (حتى ثمانية لكل جزء) وعرض مجلدين في وقت واحد، وأماكن مثبتة تُحفظ محليًا.
-- مسار قابل للكتابة، تنقّل بالمجلدات السابقة/التالية والمجلد الأعلى، تصفية أسماء الملفات، وفرز الاسم والتاريخ والحجم.
-- قوائم WinUI افتراضية العناصر مع حد 4,000 نتيجة و30,000 اسم في المجلد الواحد. القراءة تعمل في الخلفية ويمكن إلغاء طلب العرض؛ التصفية ضمن الأسماء الثلاثين ألفًا فقط؛ استخدم مستكشف ويندوز للمجلدات الأكبر.
-- معاينة النصوص UTF-8 (256 KiB)، الصور الشائعة (16 MiB)، والصفحة الأولى من PDF (24 MiB). لا تُنفّذ الملفات في المعاينة.
-- نسخ ملفات ومجلدات محلية دون استبدال، ونقل وإعادة تسمية داخل القرص نفسه دون استبدال. نسخ المجلد محدود بـ30,000 عنصر ويُحضّر نسخة مرحلية قبل إظهار الوجهة؛ قد تبقى نسخة مرحلية إذا أُغلق التطبيق بالقوة.
-- يمكن التراجع عن آخر نقل/تسمية لملف لا يتجاوز 64 MiB إذا كانت هويته في ويندوز ووقت تعديله ومحتواه الرئيسي ما تزال مطابقة والموقع القديم فارغًا. لا يوجد تراجع مزعوم لنسخ المجلدات أو حذفها.
-- إرسال ملف عادي على قرص ثابت إلى سلة محذوفات ويندوز عبر واجهة النظام. لا يوجد أمر حذف نهائي؛ ألغِ تحذير ويندوز إذا تعذّر إرسال الملف للسلة.
+قسم مستقل داخل أوزن مستوحى من فكرة تصفّح الملفات الحديثة في rustyfiles، دون نقل مكوناته أو موارده أو شعاره. لا يغيّر مستكشف ويندوز الافتراضي أو سجل النظام. ترتيب 1.10 يجمع الأوامر والتنقل، ويوضح التبويب والجزء النشط والعنصر المحدد والتحميل والنتائج الفارغة، بأحجام ملفات مقروءة بوحدات B/KiB/MiB/GiB; المسار يبقى LTR حتى في العربية. عرض الجزءين يتجاور في النوافذ الواسعة ويرتب عموديًا عند الحاجة.
 
-يدعم القسم الأقراص المحلية فقط ولا يتبع وصلات NTFS أو المجلدات السحابية الوهمية. لا يشمل هذا الإصدار الشبكات، أرشيفات التصفح، فهرسة الجهاز بالكامل، تحويل الملفات، تبادل الملفات بين الأجهزة، أو إضافة نظام تشغيل مستقل. لا توجد ادعاءات بأن أداءه يطابق تطبيق rustyfiles؛ يلزم اختبار كل عملية على ويندوز.
+![مدير الملفات بجزء واحد · AR](screens/v1.10.0/Files-single-AR.png)
+![مدير الملفات بجزأين · AR](screens/v1.10.0/Files-dual-AR.png)
+
+1. اختر مجلدًا محليًا أو مكانًا سريعًا، أو اكتب المسار. افتح «الأقراص والمجلدات المثبتة» للمثبتات (حتى 32)، والتبويبات (حتى 8 لكل جزء) للانتقال المستقل.
+2. استخدم جزءًا أو جزأين وحدّد الجزء النشط قبل إجراء النسخ أو النقل. استخدم الرجوع/التقدم/الأعلى. زر فتح في مستكشف ويندوز للمجلدات الأكبر.
+3. فرز وتصفية أسماء ونوع/حد حجم/تاريخ تعديل؛ قراءة محلية غير متزامنة قابلة للإلغاء، حتى 4,000 نتيجة و30,000 اسم في المجلد. لا تفهرس الجهاز.
+4. معاينة نصوص UTF-8 (256 KiB)، صور شائعة (16 MiB)، والصفحة الأولى من PDF (24 MiB)، لا تشغّل الملفات في المعاينة. فتح ملف تنفيذي أو اختصار يحتاج تأكيدًا.
+5. نسخ محلي دون استبدال ومجلدات حتى 30,000 عنصر بنسخة مرحلية، ونقل/تسمية في القرص نفسه دون استبدال. الإلغاء لا يعكس المكتمل، والإغلاق القسري قد يترك النسخة المرحلية.
+6. تراجع عن نقل/تسمية ملف حتى 64 MiB عند تطابق هويته ومحتواه ووقت تعديله وخلو الموقع القديم. سلة محذوفات ويندوز للملفات العادية على الأقراص الثابتة فقط؛ لا حذف نهائي، ألغ تحذير ويندوز إن لم يستطع الإرسال للسلة.
+
+**إعادة التسمية الجماعية:** حدد ملفات محلية عادية ظاهرة، عاين قاعدة البادئة/اللاحقة/الاستبدال/الترقيم ثم اعتمد. حتى 64 ملفًا، 64 MiB لكل ملف، 128 MiB إجمالًا؛ يرفض التعارضات والتبديل وتغيير حالة الأحرف وحدها. التراجع في الجلسة محروس، ولا يكتب فوق ملف لاحق. احتفظ بنسخ الملفات المهمة.
+
+![معاينة إعادة التسمية الجماعية · AR](screens/v1.10.0/batch-preview-AR.png)
+
+الأقراص المحلية فقط؛ لا يتبع وصلات NTFS أو ملفات سحابية وهمية. لا شبكات أو نقل عبر أقراص أو تصفّح أرشيفات أو فهرسة شاملة أو تحويل/تبادل ملفات. لا ادعاء بأن الأداء يطابق تطبيقًا آخر.
 
 ## English
 
-A standalone, local-first file-management page within Ouzen. The idea is inspired by rustyfiles; no third-party source, assets, binary or branding is incorporated. It does not change Windows Explorer defaults, registry or shell. It provides bounded virtualized asynchronous folder lists, tabs, dual panes, local pins, breadcrumb/path navigation, name filtering and sorting, bounded text/images/first-page PDF previews, staged no-overwrite copies, same-volume moves/renames and limited verified undo. Native Windows Recycle Bin is offered for regular files on fixed local drives; no permanent delete command. Links, cloud placeholders, network shares, cross-drive move, bulk actions, archive browsing, full-device search and transfer add-ons are outside the current scope.
+The local file workspace is inspired by the idea of modern file navigation, with no third-party rustyfiles code/assets/branding and no changes to Explorer defaults or registry. Its refreshed commands, tabs, active pane/selected item, loading/empty states, readable sizes and LTR paths are reorganized without expanded file permissions.
 
-## بوابات التحقق قبل نشر 1.7.0 / Release gates
+Use up to 8 tabs per pane, 32 pins, single/dual panes and local name/type/size/date filtering. Cancellable virtualized lists are bounded to 4,000 matches / 30,000 scanned names; no full-device index. Text preview UTF-8 256 KiB, common images 16 MiB, first PDF page 24 MiB; files not executed in preview. Local staged copies no overwrite and directory cap 30,000 entries; same-volume moves/renames only. Cancellation does not undo completed operations. Guarded move/rename undo for unchanged regular files up to 64 MiB with empty original destination. Native Windows Recycle Bin only for regular files on fixed local disks; cancel permanent-delete warnings. Links/cloud placeholders, network locations, cross-drive moves, archives, whole-device search and transfer add-ons are out of scope.
 
-1. Build the exact reviewed commit on Windows x64, run the existing 1.6 regression suites and `dotnet run --project Ouzen.Desktop.Tests/FileManagerFixtures -c Release` (local filesystem fixtures, no real user data).
-2. On separate fresh interactive Windows-hosted runners, extract the same exact candidate portable ZIP, verify its SHA-256, then run `powershell.exe -NoProfile -File Ouzen.Desktop.Tests/FileManagerExternalCheck.ps1 -App <extracted app> -Language en` and again with `-Language ar` on a **different** fresh runner/profile. The probe uses normal app UIA controls and only temporary synthetic files. Before actual file actions it verifies both completed folder paths, and accepts only exact synthetic source/destination confirmation text. The recycle gate checks actual native bin membership; never accept a permanent-delete warning.
-3. In another fresh PowerShell 7 hosted Windows runner run `Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1 -App <extracted app>` for the independent app UI screenshot harness, English/Arabic single/dual panes and native service fixture.
-4. Confirm normal install and upgrade from public 1.6.0 preserve prior user preferences and original data, installer/portable checksums, and the existing PecoFence lifecycle; verify the actual RTL mirrored layout and responsive scrolling. Hosted Windows Server results must not be presented as a physical Windows 10/11 test. No final publication until these pass; keep 1.6.0 the download link until then.
+Batch rename selected visible regular local files, preview prefix/suffix/replacement/numbering before explicit apply. Up to 64 files, 64 MiB each, 128 MiB total; collisions/swaps/case-only changes rejected. Guarded session undo refuses changed files or occupied destinations. Keep backups.
 
+![Single-pane File Manager · EN](screens/v1.10.0/Files-single-EN.png)
+![Dual-pane File Manager · EN](screens/v1.10.0/Files-dual-EN.png)
+![Batch rename preview · EN](screens/v1.10.0/batch-preview-EN.png)
 
-## إعادة التسمية الجماعية · Batch rename (1.9.0)
-حدد ملفات محلية عادية ظاهرة، اختر قاعدة البادئة/اللاحقة والتبديل أو الترقيم، ثم عاين الأسماء قبل اعتمادها. الحد الأقصى 64 ملفًا، و64 MiB لكل ملف، و128 MiB إجمالًا. يرفض التعارضات والتبديل بين الأسماء وتغيير حالة الأحرف وحدها. التراجع خلال الجلسة مشروط ببقاء الملفات بلا تغييرات؛ لا يكتب فوق ملف لاحق. احتفظ بنسخة من ملفاتك المهمة.
+## التحقق / Verification
 
-Select visible local regular files, choose prefix/suffix, replacement or numbering, and preview targets before applying. Up to 64 files, 64 MiB each, 128 MiB total. Rejects collisions, swaps and case-only renames. Session undo is conditional on unchanged files; it does not overwrite a later file. Back up important data.
+نجحت اختبارات تشغيل مدير الملفات الفعلي باللغتين على ويندوز المستضاف من نفس بايتات 1.10.0، وشملت عرض جزء/جزأين ولقطات التنقل وعمليات محلية محروسة، ومعاينة إعادة التسمية الجماعية والتطبيق والتراجع ضمن حدود الملفات الاصطناعية. هذه ليست تجربة لكل الملفات أو الأجهزة أو مواقع الشبكة.
+
+The exact 1.10.0 bytes passed the hosted Arabic and English file-manager, real capture and batch-rename fixtures, including guarded local operations on disposable synthetic files. This is not exhaustive testing of arbitrary real files, hardware, or network locations. [Actual runtime evidence](https://github.com/osama2005/Ouzen-Desktop/actions/runs/51584702331).

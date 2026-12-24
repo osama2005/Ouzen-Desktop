@@ -143,7 +143,7 @@ inline bool prepare(HWND anchor,bool(*restore)()) {
     SendMessageW(edit,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"Search installed apps",L"ابحث في التطبيقات المثبتة"));
     return true;
 }
-inline bool show() {
+inline bool show(bool animate=false) {
     if(!popup || !IsWindow(from))return false;
     if(IsWindowVisible(popup)){dismiss();return true;}
     // Re-enumerate on opening, not on the dock timer. Only installed app IDs are invoked.
@@ -156,7 +156,10 @@ inline bool show() {
     if(!GetMonitorInfoW(MonitorFromWindow(from,MONITOR_DEFAULTTONEAREST),&mon) ||
        mon.rcMonitor.right-mon.rcMonitor.left<width || anchor.top-mon.rcMonitor.top<height)return false;
     int x=ar?anchor.right-width:anchor.left;
-    if(!SetWindowPos(popup,HWND_TOPMOST,x,anchor.top-height,width,height,SWP_SHOWWINDOW))return false;
+    if(!SetWindowPos(popup,HWND_TOPMOST,x,anchor.top-height,width,height,SWP_NOACTIVATE))return false;
+    // Native popup fade is brief and optional; all controls keep their actual
+    // Win32 focus, keyboard and accessibility semantics.
+    if(!animate||!AnimateWindow(popup,120,AW_BLEND|AW_ACTIVATE))ShowWindow(popup,SW_SHOW);
     SetForegroundWindow(popup);SetFocus(edit);
     return IsWindowVisible(popup) && GetForegroundWindow()==popup;
 }

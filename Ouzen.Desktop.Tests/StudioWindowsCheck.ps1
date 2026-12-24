@@ -34,7 +34,7 @@ public static class StudioQaNative {
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
- [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int command);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int count);
  [DllImport("user32.dll",SetLastError=true)] static extern bool PostMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
  [StructLayout(LayoutKind.Sequential)] public struct Rect {public int Left,Top,Right,Bottom;public int Width{get{return Right-Left;}}public int Height{get{return Bottom-Top;}}}
@@ -48,6 +48,18 @@ public static class StudioQaNative {
   if(matches.Count!=1||!PostMessage(matches[0],0x0010,IntPtr.Zero,IntPtr.Zero))throw new InvalidOperationException("Exact owned engine normal close unavailable");
  }
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll",SetLastError=true)] static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+ // Physical fallback is allowed only for a point the real UIA Button
+ // reports clickable (checked again immediately before mouse down).
+ public static void ClickOwned(uint pid,int x,int y){
+  if(pid==0||Pid(WindowFromPoint(new Point(x,y)))!=pid||!SetCursorPos(x,y))
+    throw new InvalidOperationException("Refusing a click outside exact owned UI");
+  if(Pid(WindowFromPoint(new Point(x,y)))!=pid)
+    throw new InvalidOperationException("Click point changed ownership");
+  mouse_event(2,0,0,0,UIntPtr.Zero);
+  mouse_event(4,0,0,0,UIntPtr.Zero);
+ }
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
  public static uint Pid(IntPtr h){uint p;GetWindowThreadProcessId(h,out p);return p;}
  public static IntPtr[] Owned(uint pid){var list=new List<IntPtr>();EnumWindows((h,d)=>{if(Pid(h)==pid&&IsWindowVisible(h))list.Add(h);return true;},IntPtr.Zero);return list.ToArray();}
@@ -101,10 +113,18 @@ function Reveal-Owned($element){
  for($i=0;$parent -and $i -lt 15;$i++){
   if($parent.Current.ProcessId-ne$p.Id){break}
   $scroll=$null
-  if($parent.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll) -and $scroll.Current.VerticallyScrollable){
-   foreach($percent in @(0,20,40,60,80,100)){
-    $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,[double]$percent);Start-Sleep -Milliseconds 150
-    if(!$element.Current.IsOffscreen){return $true}
+  if($parent.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll)){
+   if($scroll.Current.VerticallyScrollable){
+    foreach($percent in @(0,20,40,60,80,100)){
+     $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,[double]$percent);Start-Sleep -Milliseconds 150
+     if(!$element.Current.IsOffscreen){return $true}
+    }
+   }
+   if($scroll.Current.HorizontallyScrollable){
+    foreach($percent in @(0,25,50,75,100)){
+     $scroll.SetScrollPercent([double]$percent,[System.Windows.Automation.ScrollPattern]::NoScroll);Start-Sleep -Milliseconds 150
+     if(!$element.Current.IsOffscreen){return $true}
+    }
    }
   }
   $parent=$walker.GetParent($parent)
@@ -137,9 +157,80 @@ function Invoke-Button([string]$name,[bool]$id=$false){
   if(!$usable.Count){return $false};if($usable.Count -ne 1){throw "Ambiguous enabled button $name"}
   $script:qap=$usable[0].Pattern;return $true
  } "No enabled actual owned InvokePattern: $name"
- $script:qap.Invoke();Start-Sleep -Milliseconds 350
+ try{$script:qap.Invoke()}catch{throw "Actual Invoke failed for ${name}: $($_.Exception.Message)"};Start-Sleep -Milliseconds 350
 }
 function Exists([string]$name,[bool]$id=$false,[string]$type=''){return @(Find-Owned $name $id $type).Count -gt 0}
+function Find-ExistingEditorButton([string]$label){
+ # Gallery action is a glyph+text Button without AutomationId. Exact label
+ # search must also consider composed accessible names and child Text peers.
+ $p=Exact-Proc 'Ouzen.Desktop.UI';if(!$p){return}
+ $buttonKind=[System.Windows.Automation.ControlType]::Button
+ $buttonCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,$buttonKind)
+ $textCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$label)
+ $walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
+ $seen=[Collections.Generic.HashSet[string]]::new()
+ foreach($h in [StudioQaNative]::Owned([uint32]$p.Id)){
+  try{
+   $root=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+   foreach($b in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$buttonCondition)){
+    if($b.Current.ProcessId -ne $p.Id){continue}
+    $named=$b.Current.Name -clike ('*'+$label+'*')
+    if(!$named){$named=$null -ne $b.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$textCondition)}
+    if($named -and $seen.Add(($b.GetRuntimeId() -join ':'))){$b}
+   }
+   foreach($text in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$textCondition)){
+    $b=$text
+    for($i=0;$b -and $i -lt 12;$i++){
+     if($b.Current.ProcessId -ne $p.Id){break}
+     if($b.Current.ControlType -eq $buttonKind){
+      if($seen.Add(($b.GetRuntimeId() -join ':'))){$b};break
+     }
+     $b=$walker.GetParent($b)
+    }
+   }
+  }catch{}
+ }
+}
+function Open-RestartRoute([string]$sourceId,[string]$destinationId,[string]$destinationType){
+ # Only idempotent route transitions qualify; never retry save/edit/cancel.
+ if(Exists $destinationId $true $destinationType){return}
+ try{Invoke-Button $sourceId $true}
+ catch{
+  Write-Warning "Restart route UIA Invoke failed for ${sourceId}: $($_.Exception.Message)"
+  # Invoke may have dispatched despite the error. Observe the destination first.
+  Start-Sleep -Milliseconds 850
+  if(!(Exists $destinationId $true $destinationType)){
+   $u=Exact-Proc 'Ouzen.Desktop.UI';if(!$u){throw 'Exact restarted UI vanished'}
+   $u.Refresh();[StudioQaNative]::Focus($u.MainWindowHandle)
+   $e=Get-One $sourceId $true 'Button'
+   if($e.Current.ProcessId-ne $u.Id -or !$e.Current.IsEnabled -or $e.Current.IsOffscreen){throw 'Restart route button not usable'}
+   $point=[System.Windows.Point]::new()
+   if(!$e.TryGetClickablePoint([ref]$point)){throw 'Restart route has no real clickable point'}
+   $hit=[System.Windows.Automation.AutomationElement]::FromPoint($point)
+   $walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
+   $match=$false
+   for($i=0;$hit -and $i-lt 12;$i++){
+    if($hit.Current.ProcessId-ne $u.Id){break}
+    if(($hit.GetRuntimeId() -join ':') -ceq ($e.GetRuntimeId() -join ':')){$match=$true;break}
+    $hit=$walker.GetParent($hit)
+   }
+   if(!$match){throw 'Clickable point does not resolve to exact restart route button'}
+   [StudioQaNative]::ClickOwned([uint32]$u.Id,[int]$point.X,[int]$point.Y)
+   Write-Host "Actual owned physical fallback for restart route $sourceId"
+  }
+ }
+ Wait-For {Exists $destinationId $true $destinationType} "Actual restart route $sourceId did not open $destinationId"
+}
+function Open-PersistedEditor {
+ $u=Exact-Proc 'Ouzen.Desktop.UI';if(!$u){throw 'Restarted UI absent'}
+ $u.Refresh();[StudioQaNative]::Focus($u.MainWindowHandle)
+ if(!(Exists 'Ouzen.Widgets.ActivePanel' $true 'ComboBox')){
+  if(!(Exists 'Ouzen.Widgets.Installed' $true 'Button')){Open-RestartRoute 'Ouzen.Nav.widgets' 'Ouzen.Widgets.Installed' 'Button'}
+  Open-RestartRoute 'Ouzen.Widgets.Installed' 'Ouzen.Widgets.ActivePanel' 'ComboBox'
+ }
+ Get-One 'Ouzen.Widgets.ActivePanel' $true 'ComboBox'|Out-Null
+ Write-Host 'PASS actual persisted editor route opened'
+}
 function Set-Name([string]$text){
  $e=Get-One 'Ouzen.Studio.Name' $true 'Edit';$p=$null
  if(!$e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$p)){throw 'No owned widget name ValuePattern'}
@@ -163,6 +254,42 @@ function Toggle-Part([string]$part,[bool]$enabled){
    return $next.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$nextPattern)-and $nextPattern.Current.ToggleState -eq $wanted
   }catch{return $false}
  } "Component selection not confirmed: $part"
+}
+function Assert-Part([string]$part,[bool]$enabled){
+ $key="Ouzen.Studio.Part.$part"
+ $e=Get-One $key $true 'CheckBox';$p=$null
+ if(!$e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$p)){throw "No owned component TogglePattern $part"}
+ $wanted=if($enabled){[System.Windows.Automation.ToggleState]::On}else{[System.Windows.Automation.ToggleState]::Off}
+ if($p.Current.ToggleState -ne $wanted){throw "Restart editor lost actual component state: $part"}
+}
+function Select-PersistedWidget([string]$name){
+ # An exact unique owned selector and real named ListItem, never a coordinate or
+ # synthesized state update. UIA sometimes normalizes whitespace around the dot.
+ $combo=Get-One 'Ouzen.Widgets.ActivePanel' $true 'ComboBox'
+ $expand=$null
+ if(!$combo.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$expand)){throw 'No widget selector expand pattern'}
+ $expand.Expand()
+ $pattern='^\s*2\s*·\s*'+[regex]::Escape($name)+'\s*$'
+ $script:selectedStudioItem=$null
+ Wait-For {
+  $p=Exact-Proc 'Ouzen.Desktop.UI';if(!$p){return $false}
+  $want=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+  $seen=[Collections.Generic.HashSet[string]]::new()
+  $items=@(foreach($h in [StudioQaNative]::Owned([uint32]$p.Id)){
+   try{
+    $root=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+    foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$want)){
+     if($e.Current.ProcessId -eq $p.Id -and !$e.Current.IsOffscreen -and $e.Current.Name -match $pattern -and $seen.Add(($e.GetRuntimeId() -join ':'))){$e}
+    }
+   }catch{}
+  })
+  if($items.Count -gt 1){throw 'Ambiguous actual matching widget list items'}
+  if($items.Count -eq 1){$script:selectedStudioItem=$items[0];return $true}
+  return $false
+ } 'Actual persisted composition option unavailable'
+ $selection=$null
+ if(!$script:selectedStudioItem.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selection)){throw 'No matching selection item'}
+ $selection.Select();Start-Sleep -Milliseconds 500
 }
 function State{
  return Get-Content -LiteralPath $settings -Raw|ConvertFrom-Json -AsHashtable
@@ -274,21 +401,66 @@ try{
  Native-Instance $false
  $again=Composition
  if($again.id-ne $identity-or $again.name-ne $changed.name-or $again.studioParts-ne 'clock,media,weather'-or $again.studioLayout-ne 'grid'){throw 'Composition failed cold restart'}
- Invoke-Button 'Ouzen.Nav.widgets' $true
- Invoke-Button (L 'Edit widgets' 'تعديل الويدجت')
+ try{Open-PersistedEditor}
+ catch{
+  $u=Exact-Proc 'Ouzen.Desktop.UI'
+  if($u){$u.Refresh();try{Capture-Owned 'Studio-Restart-Route-Diagnostic' $u.MainWindowHandle ([uint32]$u.Id)}catch{}}
+  throw
+ }
  # The disabled fixture clock is first in the editor by design. Select the
  # persisted composition through the normal desktop preview card/selector.
- $combo=@(Find-Owned 'Ouzen.Widgets.ActivePanel' $true 'ComboBox')
- if($combo.Count-ne 1){throw 'Actual widget selector not exposed for restart verification'}
- $expand=$null
- if(!$combo[0].TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$expand)){throw 'No widget selector expand pattern'}
- $expand.Expand()
- $item=Get-One ("2  ·  "+$changed.name) $false 'ListItem';$selection=$null
- if(!$item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selection)){throw 'No matching selection item'}
- $selection.Select();Start-Sleep -Milliseconds 500
+ # Capture the actual installed list in the exact candidate-owned window.
+ $u=Exact-Proc 'Ouzen.Desktop.UI';$u.Refresh()
+ try{Capture-Owned 'Studio-Widgets-Installed' $u.MainWindowHandle ([uint32]$u.Id)}
+ catch{
+  if($_.Exception.Message -notmatch 'Actual capture obscured by another window'){throw}
+  Write-Warning "Installed-list screenshot obscured; functional checks continue."
+ }
+ # Exercise the actual dedicated section, including a hidden widget already in the profile.
+ $search=Get-One 'Ouzen.Widgets.InstalledSearch' $true 'Edit';$searchVal=$null
+ if(!$search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$searchVal)){throw 'Installed widget search unavailable'}
+ $searchVal.SetValue('Synthetic legacy fixture')
+ Wait-For {Exists ("Ouzen.Widgets.Instance."+$legacy.id) $true 'Button'} 'Hidden widget absent in installed search'
+ if(Exists ("Ouzen.Widgets.Instance."+$changed.id) $true 'Button'){throw 'Installed search did not filter other instance'}
+ Invoke-Button ("Ouzen.Widgets.Instance."+$legacy.id) $true
+ $beforeEdit=State
+ $name=Get-One 'Ouzen.Widgets.InstanceName' $true 'Edit';$nameVal=$null
+ if(!$name.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$nameVal)){throw 'Actual instance name not editable'}
+ $editedTitle=L 'My edited clock' 'ساعتي المعدلة'
+ $nameVal.SetValue($editedTitle)
+ $design=Get-One 'Ouzen.Widgets.InstanceDesign' $true 'ComboBox';$designExpand=$null
+ if(!$design.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$designExpand)){throw 'Actual face selector cannot expand'}
+ $designExpand.Expand()
+ $designItem=Get-One (L 'Dots' 'منقّط') $false 'ListItem';$designSelection=$null
+ if(!$designItem.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$designSelection)){throw 'Actual face option cannot select'}
+ $designSelection.Select()
+ Wait-For {try{(Get-One 'Ouzen.Widgets.InstancePreviewName' $true 'Text').Current.Name -eq $editedTitle}catch{$false}} 'Draft preview did not update'
+ $untouched=@((State).widgets|Where-Object {$_.id-eq $legacy.id})[0]
+ if($untouched.name-ne $legacy.name-or $untouched.face-ne $legacy.face){throw 'Draft was persisted before Apply'}
+ # Capture the real draft preview prior to saving; the core profile still
+ # contains the old name and face as asserted above.
+ $u=Exact-Proc 'Ouzen.Desktop.UI';$u.Refresh()
+ try{Capture-Owned 'Studio-Widget-Instance-Editor' $u.MainWindowHandle ([uint32]$u.Id)}
+ catch{
+  if($_.Exception.Message -notmatch 'Actual capture obscured by another window'){throw}
+  Write-Warning "Instance-editor screenshot obscured; functional checks continue."
+ }
+ Invoke-Button 'Ouzen.Widgets.ApplyInstance' $true
+ Wait-For {
+  $current=@((State).widgets|Where-Object {$_.id-eq $legacy.id})
+  $current.Count-eq 1-and $current[0].name-eq $editedTitle-and $current[0].face-eq 'dots'
+ } 'Existing hidden widget edit not saved'
+ $edited=@((State).widgets|Where-Object {$_.id-eq $legacy.id})[0]
+ if($edited.enabled -or $edited.x-ne $legacy.x -or $edited.width-ne $legacy.width -or @((State).widgets).Count-ne @($beforeEdit.widgets).Count){throw 'Existing widget identity, placement, hidden status, or count changed'}
+ if((Composition).studioParts-ne $changed.studioParts-or (Composition).id-ne $changed.id-or (Composition).name-ne $changed.name){throw 'Other widget was altered'}
+ $search=Get-One 'Ouzen.Widgets.InstalledSearch' $true 'Edit';$searchVal=$null
+ if(!$search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$searchVal)){throw 'Installed search lost after edit'}
+ $searchVal.SetValue('')
+ Write-Host 'PASS installed-widget search, live draft indication, face edit, exact saved identity and no duplication'
+ Select-PersistedWidget $changed.name
  Open-Studio $true
  if((Read-Name)-ne $changed.name){throw 'Restart editor lost saved name'}
- Toggle-Part 'clock' $true;Toggle-Part 'media' $true;Toggle-Part 'weather' $true;Toggle-Part 'battery' $false
+ Assert-Part 'clock' $true;Assert-Part 'media' $true;Assert-Part 'weather' $true;Assert-Part 'battery' $false
  $u=Exact-Proc 'Ouzen.Desktop.UI';$u.Refresh()
  Capture-Owned 'Studio-Restart' $u.MainWindowHandle ([uint32]$u.Id)
  Invoke-Button (L 'Cancel' 'إلغاء')

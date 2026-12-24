@@ -88,11 +88,16 @@ internal sealed partial class MainWindow
         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
             Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
     }
-    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false)
+    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false,string[]? automationIds=null)
     {
         var strip=Strip(names.Select((name,i)=>{
             var button=Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,name);
+            if(automationIds!=null&&i<automationIds.Length)
+            {
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button,automationIds[i]);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,active==i?L("Selected","محدد"):"");
+            }
             if(prominent)
             {
                 button.MinHeight=45;
@@ -163,9 +168,10 @@ internal sealed partial class MainWindow
     {
         var menu=Find<StackPanel>("Subnav");
         var panel=Find<ScrollViewer>("Subrail");
+        var automationIds=ids.Select(id=>(vm.Page=="settings"?"Ouzen.Settings.Tab.":"Ouzen.Section."+vm.Page+".")+id).ToArray();
         if(root.ActualWidth-RailWidth<710)
         {
-            heading.Children.Add(FilterBar(names,Array.IndexOf(ids,tab),i=>{tab=ids[i];JumpTop();}));
+            heading.Children.Add(FilterBar(names,Array.IndexOf(ids,tab),i=>{tab=ids[i];JumpTop();},automationIds:automationIds));
             return;
         }
         panel.Background=Brush(surface);
@@ -178,6 +184,8 @@ internal sealed partial class MainWindow
             b.HorizontalContentAlignment=HorizontalAlignment.Left;
             b.HorizontalAlignment=HorizontalAlignment.Stretch;
             b.Height=44;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,automationIds[i]);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,id==tab?L("Selected","محدد"):"");
             if(id!=tab){ b.BorderThickness=new Thickness(0); b.Background=Brush(surface); }
             menu.Children.Add(b);
         }

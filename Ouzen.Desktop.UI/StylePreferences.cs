@@ -6,11 +6,15 @@ namespace Ouzen;
 internal sealed partial class MainWindow
 {
     readonly record struct WorkspacePalette(string Background,string Rail,string Surface,string Elevated,string Border,string Text,string Muted,string Accent);
+    // Old explicit/partial records still fall back to graphite. Fresh and
+    // implicit-default profiles receive the new lime palette in the engine.
     const string DefaultWorkspacePalette = "graphite";
     string PaletteId => AppearanceStyle.S("workspacePalette",DefaultWorkspacePalette);
     WorkspacePalette Palette => (PaletteId, light) switch
     {
         ("theme",_) => PaletteFromTheme(),
+        (LimeTheme.Palette,true) => new("#E8E7DF","#25292A","#F7F6F0","#E9EAE0","#C4C8B9","#222722","#535C45","#556800"),
+        (LimeTheme.Palette,false) => new(LimeTheme.Background,"#181B1D","#232628","#2D3033","#45494C",LimeTheme.Foreground,"#BCC1BE",LimeTheme.Accent),
         ("graphite",true) => new("#E7E4DD","#292A2D","#F5F3EF","#ECEAE5","#C8C4BB","#202322","#53564F","#526100"),
         ("graphite",false) => new("#1B1D1B","#30332F","#262A25","#343932","#4B5346","#F5F7EC","#BBC5AF","#E9FF53"),
         ("garnet",true) => new("#F8ECEE","#35151D","#FFF9FA","#F3DFE5","#DEC1CC","#35222C","#624552","#A33359"),
@@ -57,7 +61,7 @@ internal sealed partial class MainWindow
             text=light?"#211722":"#FFF4FA";
         var muted=Tint(text,baseColor,.21);
         if(new[]{baseColor,surface,elevated}.Any(bg=>Contrast(muted,bg)<4.5))muted=text;
-        return new(baseColor,rail,surface,elevated,Tint(baseColor,text,.28),text,muted,accent);
+        return new(baseColor,rail,surface,elevated,Tint(baseColor,text,.28),text,muted,AccentPreference);
     }
     string WorkspaceDensity => AppearanceStyle.S("workspaceDensity","comfortable") switch {"compact"=>"compact","wide"=>"wide",_=>"comfortable"};
     string WorkspaceIconColor => AppearanceStyle.S("workspaceIconColor","theme") switch {"accent"=>"accent","monochrome"=>"monochrome",_=>"theme"};
@@ -88,7 +92,7 @@ internal sealed partial class MainWindow
         fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(tint,alpha)});
         return fill;
     }
-    static readonly string[] PaletteIds = ["graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"];
+    static readonly string[] PaletteIds = [LimeTheme.Palette,"graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"];
     static readonly string[] ArabicFontIds = ["harmattan","segoe","naskh","ruqah","thuluth"];
     static readonly Lazy<HashSet<string>> FontRegistryNames=new(() =>
     {
@@ -155,14 +159,23 @@ internal sealed partial class MainWindow
     }
     void WorkspacePaletteOptions(StackPanel panel, Obj draft)
     {
-        var names=Ar?new[]{"جرافيت وليموني","عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Graphite & Lime","Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
+        var names=Ar?new[]{"أوزن ليموني","جرافيت وليموني","عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Ouzen Lime","Graphite & Lime","Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
         var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette",DefaultWorkspacePalette)),i=>
         {
-            draft["workspacePalette"]=PaletteIds[i];
+            var prior=draft.S("workspacePalette",DefaultWorkspacePalette);
+            var selected=PaletteIds[i];
+            var priorAccent=draft.S("accent",LimeTheme.FollowPalette);
+            var selectedAccent=LimeTheme.AccentOnPalette(prior,selected,priorAccent);
+            draft["workspacePalette"]=selected;
+            if(!string.Equals(priorAccent,selectedAccent,StringComparison.Ordinal))
+            {
+                draft["accent"]=selectedAccent;
+                appearanceHexInput=selectedAccent;
+            }
             QueueAppearancePreview();
         });
         var samples=Row(6);
-        foreach(var color in new[]{"#E9FF53","#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
+        foreach(var color in new[]{LimeTheme.Accent,"#E9FF53","#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
             samples.Children.Add(new Border{ Width=18,Height=8,CornerRadius=new(4),Background=Brush(color) });
         panel.Children.Add(samples);
         AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
@@ -204,14 +217,20 @@ internal sealed partial class MainWindow
         panel.Children.Add(Box(preview,10));
         panel.Children.Add(status);
     }
-    void WorkspaceDetailOptions(StackPanel panel,Obj draft)
+    void WorkspaceGlassOption(StackPanel panel,Obj draft)
     {
-        panel.Children.Add(Hint(L("Glass is simulated translucency between local cards and the workspace, not transparency through to Windows.", "الزجاجية طبقة شفافة داخل الواجهة وليست تمويهًا أو شفافية لسطح ويندوز خلفها.")));
-        var glass=Select(panel,L("Glass opacity","عتامة البطاقات الزجاجية"),new[]{"80%","88%","96%","100%"},
+        var glass=Select(panel,L("Interface glass","زجاجية الواجهة"),Ar?
+            new[]{"زجاجية واضحة · 80%","زجاجية متوازنة · 88%","زجاجية خفيفة · 96%","عادية · 100%"}:
+            new[]{"More glass · 80%","Balanced glass · 88%","Soft glass · 96%","Solid · 100%"},
             Array.IndexOf(new[]{80,88,96,100},draft.I("workspaceGlass",96)),i=>{
                 draft["workspaceGlass"]=new[]{80,88,96,100}[i];QueueAppearancePreview();
             });
         AutomationProperties.SetAutomationId(glass,"Ouzen.Appearance.Glass");
+        panel.Children.Add(Hint(L("Glass changes card translucency inside the app only, not the Windows desktop behind it.",
+            "الزجاجية تغيّر شفافية البطاقات داخل التطبيق فقط، وليس سطح ويندوز خلفه.")));
+    }
+    void WorkspaceDetailOptions(StackPanel panel,Obj draft)
+    {
         var density=Select(panel,L("Layout density","كثافة الواجهة"),Ar?new[]{"مضغوط","مريح","واسع"}:new[]{"Compact","Comfortable","Wide"},
             Array.IndexOf(new[]{"compact","comfortable","wide"},draft.S("workspaceDensity","comfortable")),i=>{
                 draft["workspaceDensity"]=new[]{"compact","comfortable","wide"}[i];QueueAppearancePreview();

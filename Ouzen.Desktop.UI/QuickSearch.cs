@@ -309,7 +309,7 @@ internal sealed partial class MainWindow
         if(target.Kind==QuickKind.CatalogWidget)
         {
             if(!Widgets.Concat(LiveDesigns).Any(w=>w.id==target.Value))return;
-            Go("widgets"); widgetEditor=false;liveMode=LiveDesign(target.Value);tab="";
+            Go("widgets"); widgetEditor=false;liveMode=LiveDesign(target.Value);arabicMode=ArabicDesign(target.Value);collectionMode=CollectionWidgetDesigns.Is(target.Value);collectionGroup=0;tab="";
             vm.Query=target.Value;search.Text=target.Value;JumpTop();return;
         }
         if(target.Kind==QuickKind.OrganizerSearch)

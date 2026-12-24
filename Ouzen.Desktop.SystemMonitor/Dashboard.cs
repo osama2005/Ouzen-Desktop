@@ -22,25 +22,61 @@ internal sealed partial class MainWindow
         refreshing = true;
         try
         {
-            if (vm.Page == "walls" && !S.B("history"))
+            if (vm.Page=="groups")
             {
+                // The native child may become ready after the UI connected;
+                // that has no persisted revision. Watch only lifecycle changes
+                // while displaying organization. A stable inactive page is not
+                // redrawn for standalone mutex/availability changes, preserving
+                // a user's uncommitted legacy group edits.
+                var status=await Pipe.Ask(new Obj{{"cmd","status"},{"includeOrganizer",true}});
+                if(closed||busy||modal||vm.Page!="groups")return;
+                bool LifecycleChanged(Obj next)=>next.Count>0&&new[]{"active","ready","stopping","pid"}
+                    .Any(key=>next.S(key)!=vm.Organizer.S(key));
+                if(LifecycleChanged(status.O("organizer")))
+                {
+                    var full=await Pipe.Ask(new Obj{{"cmd","get"}});
+                    if(closed||busy||modal||vm.Page!="groups")return;
+                    // Recheck the actual full reply, not the earlier status,
+                    // in case a very short transition ended before we read it.
+                    if(LifecycleChanged(full.O("organizer")))
+                    {
+                        vm.Accept(full);
+                        Draw();
+                        Program.Log("Organizer native lifecycle status updated");
+                        return;
+                    }
+                }
+                // Keep the user's opt-in history sampler at its existing rate.
+                if(!S.B("history"))return;
+            }
+            if ((vm.Page is "walls" or "widgets") && !S.B("history"))
+            {
+                // Status-only polling exposes delayed native application
+                // results without collecting metrics or requiring F5.
+                string page=vm.Page;
                 var data = await Pipe.Ask(new Obj { { "cmd", "status" } });
-                if (closed || busy || modal || vm.Page != "walls")
+                if (closed || busy || modal || vm.Page != page)
                     return;
-                if (data.I("revision") != vm.Revision)
+                // Do not redraw an active widget editor over uncommitted
+                // control changes when another desktop surface saves settings.
+                if (data.I("revision") != vm.Revision && !(page=="widgets"&&widgetEditor))
                 {
                     var full = await Pipe.Ask(new() { { "cmd", "get" } });
-                    if (closed || busy || modal || vm.Page != "walls")
+                    if (closed || busy || modal || vm.Page != page)
                         return;
                     vm.Accept(full);
                     optionsId = "";
                     Draw();
                 }
-                if (data.S("warning") != lastWarning)
-                {
-                    lastWarning = data.S("warning");
-                    if (lastWarning != "")
-                        Warn(lastWarning);
+                string warning=data.S("warning");
+                string previousWarning=vm.Warning;
+                vm.Warning=warning;
+                if(warning!=lastWarning || warning!=previousWarning){
+                    lastWarning=warning;
+                    if(warning.Length>0)Warn(warning);
+                    else if(previousWarning.Length>0&&banner.IsOpen&&banner.Message==previousWarning)
+                        Warn("");
                 }
                 return;
             }
@@ -141,9 +177,11 @@ internal sealed partial class MainWindow
         var container=new Grid {Padding=new Thickness(0,4,0,4)};
         container.Children.Add(graph);
         pane.Children.Add(container);
+        var historyHint=Hint(L("Gathering readings…","جارٍ جمع القراءات…"));
+        pane.Children.Add(historyHint);
         void Render()
         {
-            if(graph.ActualWidth<40)return;
+            if(graph.ActualWidth<82)return;
             double width=graph.ActualWidth-48, height=graph.Height-24;
             graph.Children.Clear();
             for(int i=0;i<=4;i++)
@@ -156,6 +194,10 @@ internal sealed partial class MainWindow
             }
             var values=S.B("history")?db.History().Select(v=>key=="cpu"?v.cpu:v.ram).ToList():
                 recent.Select(m=>m[key]==null?(int?)null:m.I(key)).ToList();
+            int observed=values.Count(v=>v is int n && n>=0);
+            historyHint.Text=observed==0?L("No available reading yet","لا توجد قراءة متاحة بعد"):
+                S.B("history")?L("Local saved readings","القراءات المحلية المحفوظة"):
+                L("Current session readings","قراءات الجلسة الحالية");
             Polyline? line=null;
             double x=0,yPoint=0;
             for(int i=0;i<values.Count;i++)
@@ -182,30 +224,44 @@ internal sealed partial class MainWindow
     }
     void Monitor()
     {
-        LocalSystemOverview();
         var cards=new List<UIElement>();
         foreach(var (key,name,icon,info) in new[]{
             ("cpu",L("Processor","المعالج"),"\uE950","frequency"),("ram",L("Memory","الذاكرة"),"\uE964","ramShort"),
             ("gpu",L("Graphics","بطاقة الرسوميات"),"\uE7F4","gpuShort"),("disk",L("Storage","القرص"),"\uEDA2","diskShort")})
         {
-            var p=Stack(10);
-            p.Children.Add(Pair(Txt(name,15,true),Symbol(icon,23,MetricColor(key))));
-            p.Children.Add(Live(key,26));
-            var infoLabel=Live(info,13);infoLabel.Foreground=Brush(muted);
+            var p=Stack(8);
+            p.Children.Add(SectionHeader(name,icon,15));
+            var metricValue=Live(key,28);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(metricValue,"Ouzen.Monitor.Metric."+key);
+            p.Children.Add(metricValue);
+            var usage=new ProgressBar{Minimum=0,Maximum=100,Value=0,Height=6,
+                Foreground=Brush(WorkspaceAccent),Background=Brush(border),
+                FlowDirection=FlowDirection.LeftToRight,Visibility=Visibility.Collapsed};
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(usage,name+" "+L("usage","الاستخدام"));
+            p.Children.Add(usage);
+            var infoLabel=Live(info,12,true);infoLabel.Foreground=Brush(muted);
+            infoLabel.MaxLines=2;infoLabel.TextTrimming=TextTrimming.CharacterEllipsis;
             p.Children.Add(infoLabel);
-            cards.Add(Box(p,18));
+            liveDraw.Add(m=>{
+                int n=m.I(key,-1);
+                usage.Visibility=n>=0&&n<=100?Visibility.Visible:Visibility.Collapsed;
+                if(n>=0&&n<=100)usage.Value=n;
+            });
+            cards.Add(Box(p,15));
         }
-        items.Children.Add(Across(cards,WidthAvailable>730?4:2,14));
-        items.Children.Add(Across(new[]{HistoryChart("cpu",L("CPU usage","استخدام المعالج")),HistoryChart("ram",L("Memory usage","استخدام الذاكرة"))},WidthAvailable>675?2:1,14));
+        items.Children.Add(Across(cards,SectionColumns(WidthAvailable,175,4),12));
+        items.Children.Add(Txt(L("Performance history","سجل الأداء"),17,true,fg,true));
+        items.Children.Add(Across(new[]{HistoryChart("cpu",L("CPU usage","استخدام المعالج")),HistoryChart("ram",L("Memory usage","استخدام الذاكرة"))},SectionColumns(WidthAvailable,300,2),12));
+        LocalSystemOverview();
         var more=new List<UIElement>();
         foreach(var (id,title,icon,c) in new[]{("network",L("Network","الشبكة"),"\uE968",accent),("power",L("Battery","البطارية"),"\uE850","#36B37E"),("io",L("Disk I/O","نشاط القرص"),"\uE958","#F2AC40")})
         {
-            var card=Stack(10);
-            card.Children.Add(Pair(Txt(title,15,true),Symbol(icon,22,c)));
+            var card=Stack(8);
+            card.Children.Add(SectionHeader(title,icon,15));
             card.Children.Add(Live(id,14,true));
-            more.Add(Box(card));
+            more.Add(Box(card,14));
         }
-        items.Children.Add(Across(more,WidthAvailable>640?3:1,14));
+        items.Children.Add(Across(more,SectionColumns(WidthAvailable,185,3),12));
         var widgetCosts=Section(L("Widget rendering","رسم الويدجت"),
             L("Measure actual render time for visible widgets for 10 seconds. Shared engine costs, CPU and RAM are not attributed to individual widgets.", "قياس زمن الرسم الفعلي للويدجت الظاهرة لمدة ١٠ ثوانٍ. لا يُنسب استهلاك المحرك المشترك أو CPU أو RAM لكل ويدجت."));
         ButtonFull(widgetCosts,L("Compare widget render costs","مقارنة تكلفة رسم الويدجت"),
@@ -214,119 +270,358 @@ internal sealed partial class MainWindow
         Toggle(pHistory,L("Save readings locally for seven days while the window is open","حفظ القراءات محليًا لسبعة أيام أثناء فتح النافذة"),S.B("history"),v=>Run(async()=>{S["history"]=v;await Save();}));
         items.Children.Add(Box(pHistory,12));
         var section = Section(L("Hardware and activity", "العتاد والنشاط"), L("A dash means Windows did not return a value. GPU shows the busiest graphics engine. CPU frequency is nominal.", "الشرطة تعني أن ويندوز لم يوفّر قراءة. يعرض GPU أنشط محرك رسومي وتردد المعالج اسمي."));
+        var hardware=new List<UIElement>();
         foreach (var (id, en, ar) in new[] { ("processor", "CPU", "المعالج"), ("graphics", "Graphics adapter", "بطاقة الرسوميات"), ("memory", "Memory", "الذاكرة"), ("power", "Power", "الطاقة"), ("network", "Network speed", "سرعة الشبكة"), ("adapter", "Interface totals", "إجمالي الواجهات"), ("drives", "Storage", "الأقراص"), ("io", "Disk I/O", "قراءة وكتابة"), ("engine", "Ouzen memory · Core / UI", "ذاكرة المحرك والواجهة") })
         {
             if(id is "power" or "network" or "io")continue;
-            section.Children.Add(Txt(L(en, ar), 13, false, muted));
-            section.Children.Add(Live(id, 14, true));
-            Line(section);
+            var card=Stack(5);
+            card.Children.Add(Txt(L(en, ar), 13, true, muted,true));
+            card.Children.Add(Live(id, 14, true));
+            hardware.Add(new Border{Child=card,Background=Brush(elevated),BorderBrush=Brush(border),
+                BorderThickness=new(1),CornerRadius=new(WorkspaceTileRadius*.75),Padding=new(12)});
         }
+        section.Children.Add(Across(hardware,SectionColumns(WidthAvailable-42,260,2),10));
         section.Children.Add(Hint(L("CPU/GPU temperatures, GPU clock and game FPS are unavailable without a supported source.", "حرارة المعالج وبطاقة الرسوميات وتردد البطاقة وإطارات الألعاب غير متاحة دون مصدر مدعوم.")));
+    }
+    // Home follows the reference composition. All figures come from the
+    // existing engine poll and every navigation tile opens a real route.
+    Border HomeIcon(string glyph,double size=44)
+    {
+        var bg=Tint(elevated,WorkspaceAccent,light?.05:.10);
+        var ink=Contrast(WorkspaceAccent,bg)>=3?WorkspaceAccent:fg;
+        return new Border{Width=size,Height=size,CornerRadius=new(13),VerticalAlignment=VerticalAlignment.Center,
+            Background=Brush(bg),BorderBrush=Brush(border),BorderThickness=new(1),
+            Child=Symbol(glyph,size*.43,ink)};
+    }
+    Button HomeAction(string id,string title,string subtitle,string glyph,Action open)
+    {
+        var label=Stack(3);
+        label.VerticalAlignment=VerticalAlignment.Center;
+        label.Children.Add(Txt(title,18,true,fg,true));
+        label.Children.Add(Txt(subtitle,13,false,muted,true));
+        var grid=new Grid{FlowDirection=Reading,ColumnSpacing=12};
+        grid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        grid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var icon=HomeIcon(glyph,48);grid.Children.Add(icon);
+        grid.Children.Add(label);Grid.SetColumn(label,1);
+        var next=Symbol(Ar?"\uE76B":"\uE76C",17,muted);grid.Children.Add(next);Grid.SetColumn(next,2);
+        var tile=Tile(title,grid,open,false,13);
+        tile.MinHeight=88;
+        tile.BorderThickness=new(1);
+        tile.Background=WorkspaceGradients?WorkspaceVeil(elevated,surface):Brush(surface);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Home."+id);
+        return tile;
+    }
+    FrameworkElement HomePreviewBackdrop()
+    {
+        // Decorative placeholder only when no Ouzen wallpaper is available.
+        // It is not silently installed as a desktop wallpaper.
+        var art=new Canvas{Width=600,Height=300,Background=WorkspaceVeil(Palette.Background,Tint(Palette.Background,"#000000",.34)),
+            FlowDirection=FlowDirection.LeftToRight,IsHitTestVisible=false};
+        void Wave(Point start,Point a,Point b,Point end,Point c,Point d,Point tail,string top,string bottom)
+        {
+            var figure=new PathFigure{StartPoint=start,IsClosed=true,Segments=new PathSegmentCollection()};
+            figure.Segments.Add(new BezierSegment{Point1=a,Point2=b,Point3=end});
+            figure.Segments.Add(new BezierSegment{Point1=c,Point2=d,Point3=tail});
+            figure.Segments.Add(new LineSegment{Point=new Point(600,300)});
+            figure.Segments.Add(new LineSegment{Point=new Point(0,300)});
+            var geometry=new PathGeometry{Figures=new PathFigureCollection()};geometry.Figures.Add(figure);
+            art.Children.Add(new Microsoft.UI.Xaml.Shapes.Path{Data=geometry,Fill=WorkspaceVeil(top,bottom),
+                Stroke=Brush(border,150),StrokeThickness=.7});
+        }
+        Wave(new Point(0,59),new Point(138,4),new Point(192,245),new Point(360,213),
+            new Point(452,193),new Point(528,47),new Point(600,86),
+            Tint(Palette.Background,WorkspaceAccent,.19),Tint(Palette.Background,WorkspaceAccent,.66));
+        Wave(new Point(0,162),new Point(110,100),new Point(215,323),new Point(338,237),
+            new Point(417,174),new Point(482,119),new Point(600,153),
+            Tint(surface,WorkspaceAccent,.16),Tint(Palette.Background,"#000000",.56));
+        Wave(new Point(0,225),new Point(144,246),new Point(194,312),new Point(320,273),
+            new Point(436,213),new Point(493,200),new Point(600,231),
+            Tint(surface,"#FFFFFF",.03),Tint(Palette.Background,"#000000",.40));
+        return new Viewbox{Child=art,Stretch=Stretch.Fill,IsHitTestVisible=false};
+    }
+
+    bool HomePanelVisible(Obj panel,Obj? display,string kind)
+    {
+        if(display==null||vm.Safe||vm.Active=="gaming"||(kind=="widgets"&&S.B("pauseWidgets"))||
+            (kind=="docks"&&S.B("hideDock")))return false;
+        return panel.B("enabled",true)&&(panel.S("screen")==""||panel.S("screen")==display.S("id"))&&
+            (panel.S("profile")==""||panel.S("profile")==vm.Active);
+    }
+
+    FrameworkElement HomePreview(double height,out bool photo,out bool hasWidgets)
+    {
+        var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"))??vm.Displays.OfType<Obj>().FirstOrDefault();
+        var imagePath=DesktopImage(display);
+        photo=imagePath.Length>0;
+        hasWidgets=S.A("widgets").OfType<Obj>().Any(w=>HomePanelVisible(w,display,"widgets"));
+        var preview=new Grid{Height=height-35,Background=Brush(Palette.Background),CornerRadius=new(14,14,0,0),
+            FlowDirection=FlowDirection.LeftToRight};
+        if(photo)
+            preview.Children.Add(Picture(imagePath,preview.Height));
+        else
+            preview.Children.Add(HomePreviewBackdrop());
+        preview.Children.Add(new Border{Background=Brush("#000000",22)});
+        // Existing desktop panel projections show only matching, enabled,
+        // profile-visible items on the selected display. This is an approximate
+        // layout preview, not a screenshot or manufactured desktop state.
+        DesktopPanels(preview,display);
+        bool clockPresent=S.A("widgets").OfType<Obj>().Any(w=>HomePanelVisible(w,display,"widgets")&&w.S("type")=="clock");
+        if(!clockPresent&&!hasWidgets)
+        {
+            var clock=Stack(2);
+            var culture=new CultureInfo(Ar?"ar-EG":"en-US");
+            var time=CenterLabel(DateTime.Now.ToString("HH:mm"),30,true,"#FFFFFF");
+            var date=CenterLabel(DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",culture),11,false,"#F0F0F0");
+            date.TextWrapping=TextWrapping.Wrap;
+            clock.Children.Add(time);clock.Children.Add(date);
+            var badge=new Border{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
+                Margin=new Thickness(11),MaxWidth=156,Padding=new Thickness(12,6,12,6),CornerRadius=new(14),
+                Background=Brush("#101416",190),BorderBrush=Brush("#FFFFFF",61),BorderThickness=new(1),Child=clock,
+                IsHitTestVisible=false};
+            preview.Children.Add(badge);
+            liveDraw.Add(_=>{time.Text=DateTime.Now.ToString("HH:mm");
+                date.Text=DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",culture);});
+        }
+        var previewTag=Txt(photo?L("Wallpaper layout preview","معاينة تخطيط الخلفية"):
+            L("No wallpaper selected in Ouzen","لم تُحدّد خلفية في أوزن"),11,false,"#FFFFFF",true);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(previewTag,"Ouzen.Home.PreviewLabel");
+        var tag=new Border{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,
+            CornerRadius=new(9),Padding=new Thickness(9,4,9,4),Margin=new(7),Background=Brush("#101416",206),Child=previewTag};
+        preview.Children.Add(tag);
+
+        var foot=new Grid{Height=35,Padding=new Thickness(10,0,10,0),ColumnSpacing=8,
+            Background=Brush(elevated),FlowDirection=Reading};
+        foot.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        foot.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var soon=Row(6);
+        soon.Children.Add(Symbol("\uE7F4",15,muted));
+        var size=display?.I("width",0)>0&&display?.I("height",0)>0?
+            $" · {display.I("width")} × {display.I("height")}":"";
+        var info=Txt(L("Desktop preview","معاينة سطح المكتب")+size,11,true,fg);
+        soon.Children.Add(info);
+        var clockText=Txt(DateTime.Now.ToString("HH:mm"),12,false,fg);
+        foot.Children.Add(soon);foot.Children.Add(clockText);Grid.SetColumn(clockText,1);
+        liveDraw.Add(_=>clockText.Text=DateTime.Now.ToString("HH:mm"));
+        var body=Stack(0);body.Children.Add(preview);body.Children.Add(foot);
+        var frame=new Border{Background=Brush(surface),BorderBrush=Brush(border),BorderThickness=new(1),
+            CornerRadius=new(15),Child=body};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(frame,"Ouzen.Home.DesktopPreview");
+        return frame;
+    }
+
+    FrameworkElement HomeSparkline()
+    {
+        var plot=new Canvas{Height=37,MinWidth=72,FlowDirection=FlowDirection.LeftToRight};
+        void Render()
+        {
+            double w=plot.ActualWidth,h=plot.Height;if(w<15)return;
+            plot.Children.Clear();
+            var points=DashboardMetricLogic.Recent(recent,"cpu");
+            var segment=new List<Point>();
+            void Flush()
+            {
+                if(segment.Count<2){segment.Clear();return;}
+                var area=new Polygon{Points=new PointCollection(),Fill=WorkspaceVeil(Tint(surface,WorkspaceAccent,.28),surface)};
+                area.Points.Add(new Point(segment[0].X,h));
+                foreach(var p in segment)area.Points.Add(p);
+                area.Points.Add(new Point(segment[^1].X,h));
+                plot.Children.Add(area);
+                var line=new Polyline{Points=new PointCollection(),Stroke=Brush(WorkspaceAccent),StrokeThickness=1.8,StrokeLineJoin=PenLineJoin.Round};
+                foreach(var p in segment)line.Points.Add(p);
+                plot.Children.Add(line);segment.Clear();
+            }
+            for(int i=0;i<points.Length;i++)
+            {
+                if(points[i] is not double p){Flush();continue;}
+                segment.Add(new Point(2+(w-4)*i/Math.Max(1,points.Length-1),2+(h-4)*(1-p/100)));
+            }
+            Flush();
+        }
+        plot.SizeChanged+=(_,_)=>Render();
+        liveDraw.Add(_=>Render());
+        return plot;
+    }
+    void HomeBind(Action<Obj> update)
+    {
+        liveDraw.Add(update);
+        if(recent.LastOrDefault() is Obj actual)update(actual);
+    }
+    Button HomeMetricTile(string id,string title,string glyph,FrameworkElement body,Action action,TextBlock? titleLabel=null)
+    {
+        var p=Stack(9);
+        var top=Pair(titleLabel??Txt(title,16,true,fg,true),HomeIcon(glyph,37),7);top.FlowDirection=Reading;
+        p.Children.Add(top);p.Children.Add(body);
+        var tile=Tile(title,p,action,false,13);
+        tile.MinHeight=114;tile.Background=WorkspaceGradients?WorkspaceVeil(elevated,surface):Brush(surface);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Home."+id);
+        return tile;
+    }
+    FrameworkElement HomeCpu()
+    {
+        var value=Txt("—",26,true);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(value,"Ouzen.Home.CpuReading");
+        var body=new Grid{ColumnSpacing=8,FlowDirection=FlowDirection.LeftToRight};
+        body.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        body.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        var graph=HomeSparkline();body.Children.Add(value);body.Children.Add(graph);Grid.SetColumn(graph,1);
+        HomeBind(m=>value.Text=DashboardMetricLogic.Percent(m,"cpu") is double actual?$"{actual:0}%":"—");
+        return HomeMetricTile("CPU",L("CPU usage","المعالج (CPU)"),"\uE950",body,()=>Go("monitor"));
+    }
+    FrameworkElement HomeCapacity(bool memory)
+    {
+        var body=Stack(6);
+        var value=Txt("—",16,true,fg,true);
+        string title=memory?L("Memory (RAM)","الذاكرة (RAM)"):L("Storage","التخزين");
+        var titleLabel=Txt(title,16,true,fg,true);
+        var meter=new ProgressBar{Minimum=0,Maximum=100,Value=0,Height=7,Foreground=Brush(WorkspaceAccent),
+            Background=Brush(Tint(border,elevated,.42)),IsIndeterminate=false,Opacity=.55,FlowDirection=FlowDirection.LeftToRight};
+        string key=memory?"Ram":"Disk";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(value,"Ouzen.Home."+key+"Reading");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(meter,"Ouzen.Home."+key+"Meter");
+        body.Children.Add(value);body.Children.Add(meter);
+
+        string preferred=Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.System))??"";
+        HomeBind(m=>{
+            var data=memory?DashboardMetricLogic.Memory(m):DashboardMetricLogic.Storage(m,preferred);
+            if(data is DashboardMetricLogic.Capacity c)
+            {
+                value.Text=$"{c.Used:N1} / {c.Total:N1} GiB";
+                meter.Value=c.Percent;meter.Opacity=1;
+                if(!memory)titleLabel.Text=title+" ("+c.Name.TrimEnd('\\','/')+")";
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(meter,$"{c.Percent:0}%");
+            }
+            else
+            {
+                value.Text="—";meter.Value=0;meter.Opacity=.55;titleLabel.Text=title;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(meter,L("Reading unavailable","القراءة غير متوفّرة"));
+            }
+        });
+        return HomeMetricTile(memory?"RAM":"Storage",title,
+            memory?"\uE964":"\uEDA2",body,()=>Go("monitor"),titleLabel);
+    }
+    FrameworkElement HomeTheme()
+    {
+        var content=Stack(3);
+        var name=PaletteId switch {
+            "lime"=>L("Ouzen Lime","أوزن ليموني"),
+            "graphite"=>L("Graphite & lime","جرافيت وليموني"),
+            "garnet"=>L("Garnet","عنّابي"),"cocoa"=>L("Cocoa","كاكاو"),
+            "indigo"=>L("Indigo","نيلي"),"lagoon"=>L("Lagoon","فيروزي"),
+            "clay"=>L("Clay","طيني"),"ink"=>L("Ink","حبري"),
+            _=>AppearanceStyle.S("theme",L("Custom palette","ألوان مخصصة"))
+        };
+        content.Children.Add(Txt(name,16,true,fg,true));
+        content.Children.Add(Txt(light?L("Light appearance","مظهر فاتح"):L("Dark appearance","مظهر داكن"),12,false,muted,true));
+        return HomeMetricTile("Theme",L("System appearance","مظهر النظام"),"\uE790",content,()=>Go("themes"));
+    }
+
+    void HomeCalendar()
+    {
+        // Earlier home-calendar navigation is retained without crowding the
+        // primary desktop preview. Expand it when needed.
+        var culture=new CultureInfo(Ar?"ar-EG":"en-US");
+        var week=Stack(6);var today=DateTime.Today;int shift=0;
+        void Show()
+        {
+            week.Children.Clear();
+            var start=today.AddDays(shift*7-(int)today.DayOfWeek);
+            var fill=WorkspacePrimaryFill;
+            var days=Enumerable.Range(0,7).Select(i=>{
+                var day=start.AddDays(i);
+                bool current=day==today;
+                var item=Stack(3);
+                item.Children.Add(CenterLabel(day.ToString("ddd",culture),11,false,current?OnFill(fill):muted));
+                item.Children.Add(CenterLabel(day.Day.ToString(),15,true,current?OnFill(fill):fg));
+                return new Border{CornerRadius=new(12),Padding=new Thickness(2,6,2,6),Child=item,Background=Brush(current?fill:elevated)};
+            });
+            week.Children.Add(Across(days,7,4));
+            var nav=Row(6);nav.HorizontalAlignment=HorizontalAlignment.Center;
+            nav.Children.Add(IconBtn("\uE76B",L("Previous week","الأسبوع السابق"),()=>{if(shift>-520)shift--;Show();}));
+            nav.Children.Add(Act(shift==0?L("This week","هذا الأسبوع"):start.ToString("MMM yyyy",culture),()=>{shift=0;Show();}));
+            nav.Children.Add(IconBtn("\uE76C",L("Next week","الأسبوع التالي"),()=>{if(shift<520)shift++;Show();}));
+            week.Children.Add(nav);
+        }
+        Show();liveDraw.Add(_=>{if(today!=DateTime.Today){today=DateTime.Today;Show();}});
+        var expander=new Expander{Header=Txt(L("Calendar","التقويم"),17,true),Content=week,
+            IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+        items.Children.Add(Box(expander,12));
     }
     void Dashboard()
     {
-        double height=Math.Clamp(root.ActualHeight*.424,240,445);
-        var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"));
-        var preview=new Grid{Height=height,Background=Brush(surface),CornerRadius=new(13),FlowDirection=FlowDirection.LeftToRight};
-        string imagePath=DesktopImage(display);
-        bool photo=imagePath.Length>0;
-        if(photo)
+        double available=WidthAvailable;
+        bool wide=available>=Math.Max(780,760*zoom);
+        double minHeight=wide?320*Math.Max(1,zoom):245;
+        double height=Math.Clamp(root.ActualHeight*.42,minHeight,Math.Max(420,minHeight));
+        var preview=HomePreview(height,out _,out _);
+        var actions=new[]{
+            HomeAction("AddWidget",L("Add widget","إضافة ويدجت"),L("Add useful tools to your desktop.","أضف عناصر مفيدة إلى سطح المكتب."),"\uECA5",()=>Go("widgets")),
+            HomeAction("ChangeWallpaper",L("Change wallpaper","تغيير الخلفية"),L("Choose a new background or use your library.","اختر خلفية جديدة أو استخدم خلفياتك."),"\uEB9F",()=>Go("walls")),
+            HomeAction("Organize",L("Desktop organization","تنظيم سطح المكتب"),L("Arrange desktop items manually or automatically.","رتّب أيقونات سطح المكتب تلقائيًا أو يدويًا."),"\uE81E",()=>Go("groups"))
+        };
+        if(wide)
         {
-            preview.Children.Add(Picture(imagePath,height));
-            preview.Children.Add(new Border {Background=Brush("#061023",75)});
-        }
-        else preview.CornerRadius=new(24);
-        var clock=Stack(3);
-        clock.HorizontalAlignment=HorizontalAlignment.Center;
-        clock.VerticalAlignment=VerticalAlignment.Center;
-        var time=CenterLabel(DateTime.Now.ToString("HH:mm"),Math.Clamp(height*.14,35,58),false,photo?"#FFFFFF":fg);
-        var date=CenterLabel(DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US")),16,false,photo?"#F4F6FE":muted);
-        clock.Children.Add(time);
-        clock.Children.Add(date);
-        if(!photo && !S.A("widgets").OfType<Obj>().Any(w=>w.B("enabled",true)) && WidthAvailable>=510)
-        {
-            var week=Stack(6);
-            week.Margin=new Thickness(0,12,0,0);
-            week.Width=Math.Clamp(WidthAvailable*.51,327,510);
-            var culture=new CultureInfo(Ar?"ar-EG":"en-US");
-            var today=DateTime.Today;
-            int shift=0;
-            void ShowWeek()
+            var quick=new Grid{Height=height,RowSpacing=10,FlowDirection=Reading};
+            for(int i=0;i<actions.Length;i++)
             {
-                week.Children.Clear();
-                var start=today.AddDays(shift*7-(int)today.DayOfWeek);
-                var days=Enumerable.Range(0,7).Select(i=>{
-                    var day=start.AddDays(i);
-                    bool active=day==today;
-                    var col=Stack(3);
-                    col.Children.Add(CenterLabel(day.ToString("ddd",culture),12,false,active?"#FFFFFF":muted));
-                    col.Children.Add(CenterLabel(day.Day.ToString(),17,true,active?"#FFFFFF":fg));
-                    return new Border{CornerRadius=new(22),Padding=new(0,7,0,7),Child=col,Background=Brush(active?accent:light?"#F2F5FB":"#222D40")};
-                });
-                week.Children.Add(Across(days,7,5));
-                var nav=Row(8);
-                nav.HorizontalAlignment=HorizontalAlignment.Center;
-                nav.Children.Add(IconBtn("",L("Previous week","الأسبوع السابق"),()=>{if(shift> -520)shift--;ShowWeek();}));
-                nav.Children.Add(Act(shift==0?L("This week","هذا الأسبوع"):start.ToString("MMM yyyy",culture)+" · "+L("Today","اليوم"),()=>{shift=0;ShowWeek();}));
-                nav.Children.Add(IconBtn("",L("Next week","الأسبوع التالي"),()=>{if(shift<520)shift++;ShowWeek();}));
-                week.Children.Add(nav);
+                quick.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
+                quick.Children.Add(actions[i]);Grid.SetRow(actions[i],i);
             }
-            ShowWeek();
-            liveDraw.Add(_=>{if(today!=DateTime.Today){today=DateTime.Today;ShowWeek();}});
-            clock.Children.Add(week);
+            // Physical preview left, action column right in both languages.
+            items.Children.Add(SplitViewColumns(preview,quick,.62,16));
         }
-        if(!S.A("widgets").OfType<Obj>().Any(w=>w.B("enabled",true) && w.S("type")=="clock"))preview.Children.Add(clock);
-        liveDraw.Add(_=>{time.Text=DateTime.Now.ToString("HH:mm"); date.Text=DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",new CultureInfo(Ar?"ar-EG":"en-US"));});
-        DesktopPanels(preview,display);
-        var change=IconBtn("\uEB9F",L("Change wallpaper","تغيير الخلفية"),()=>Go("walls"));
-        change.HorizontalAlignment=HorizontalAlignment.Left;change.VerticalAlignment=VerticalAlignment.Bottom;
-        change.Margin=new Thickness(12);change.Foreground=Brush("#FFFFFF");
-        change.Background=photo?Brush("#091424",158):Brush(accent);
-        preview.Children.Add(change);
-        var right=Stack(12);
-        right.FlowDirection=Reading;
-        var overview=Stack(10);
-        overview.Children.Add(Pair(Txt(L("System overview","نظرة على النظام"),16,true),IconBtn("\uE9D9",L("Monitor","المراقبة"),()=>Go("monitor"))));
-        overview.Children.Add(Across(new[]{Gauge("cpu"),Gauge("ram"),Gauge("gpu")},3,4));
-        overview.Children.Add(CenterLabel(L("Network speed","سرعة الشبكة"),12,false,muted));
-        var network=Live("network",13,true);
-        network.HorizontalAlignment=HorizontalAlignment.Center;
-        overview.Children.Add(network);
-        right.Children.Add(Box(overview,15));
-        var profile=Stack(7);
-        profile.Children.Add(Pair(Txt(L("Current profile","الوضع الحالي"),14,true),Live("profile",14)));
-        QuickProfile(profile);
-        right.Children.Add(Box(profile,15));
-        var left=Stack(14);
-        left.Children.Add(preview);
-        var recentWalls=vm.Walls.Where(w=>File.Exists(w.Cover)).Take(4).ToList();
-        if(recentWalls.Count>0)
+        else
         {
-            left.Children.Add(Pair(Txt(recentWalls.Any(x=>x.Used>0)?L("Recent wallpapers","الخلفيات الأخيرة"):L("Wallpapers","الخلفيات"),17,true),
-                Act(L("View all","عرض الكل"),()=>Go("walls"))));
-            left.Children.Add(Across(recentWalls.Select(w=>Tile(w.Name,Round(Picture(w.Cover,Math.Clamp(height*.24,70,108))),()=>{
-                vm.Filter="all"; vm.Selected=w; Go("walls");
-            },false,1)),4,10));
+            items.Children.Add(preview);
+            var mobile=Stack(8);foreach(var action in actions)mobile.Children.Add(action);
+            items.Children.Add(mobile);
         }
-        if(WidthAvailable>=780)items.Children.Add(SplitViewColumns(left,right,.65));
-        else {items.Children.Add(left);items.Children.Add(right);}
-        LocalSystemOverview();
-        items.Children.Add(Txt(L("Quick actions","إجراءات سريعة"),17,true));
+
+        var cards=Across(new[]{HomeCpu(),HomeCapacity(true),HomeCapacity(false),HomeTheme()},
+            available>=880?4:available>=460?2:1,10);
+        cards.FlowDirection=Reading;
+        items.Children.Add(cards);
+
+        // Preserve the earlier quick desktop controls and profile settings.
+        var quickSection=Section(L("More shortcuts","اختصارات أخرى"));
         var tools=new List<UIElement>();
-        void Add(string icon,string name,Action clicked,bool current=false)
+        void Add(string icon,string label,Action clicked,bool selected=false)
         {
-            var col=Stack(8);
-            col.Children.Add(Symbol(icon,22,current?accent:fg));
-            col.Children.Add(CenterLabel(name,13,true));
-            tools.Add(Tile(name,col,clicked,current,13));
+            var p=Stack(5);p.Children.Add(Symbol(icon,22,selected?WorkspaceAccent:fg));
+            p.Children.Add(CenterLabel(label,13,true));
+            tools.Add(Tile(label,p,clicked,selected,11));
         }
-        Add("\uEB9F",L("Change wallpaper","تغيير الخلفية"),()=>Go("walls"));
-        Add("\uECA5",L("Add widget","إضافة ويدجت"),()=>Go("widgets"));
         Add("\uE7F4",L("Edit dock","تعديل الشريط"),()=>Go("dock"));
         Add("\uE790",L("Apply theme","تطبيق ثيم"),()=>Go("themes"));
-        Add("\uE890",S.B("hideIcons")?L("Show icons","إظهار الأيقونات"):L("Hide icons","إخفاء الأيقونات"),()=>Run(async()=>{S["hideIcons"]=!S.B("hideIcons");await Save();}),S.B("hideIcons"));
-        Add("\uE7FC",L("Gaming mode","وضع الألعاب"),()=>Run(async()=>{S["profile"]=vm.Active=="gaming"?"desktop":"gaming";S["automatic"]=false;await Save();}),vm.Active=="gaming");
-        items.Children.Add(Across(tools,WidthAvailable>880?6:3));
-        items.Children.Add(Pair(Hint(L("Theme","الثيم")+"  ·  "+S.S("theme","Ouzen Blue")),Btn(S.B("pause")?L("Resume effects","استئناف المؤثرات"):L("Pause effects","إيقاف المؤثرات"),async()=>{var pause=!S.B("pause");S["pause"]=pause;S["pauseWidgets"]=pause;await Save();})));
+        Add("\uE890",S.B("hideIcons")?L("Show icons","إظهار الأيقونات"):L("Hide icons","إخفاء الأيقونات"),
+            ()=>Run(async()=>{S["hideIcons"]=!S.B("hideIcons");await Save();}),S.B("hideIcons"));
+        Add("\uE7FC",L("Gaming mode","وضع الألعاب"),
+            ()=>Run(async()=>{S["profile"]=vm.Active=="gaming"?"desktop":"gaming";S["automatic"]=false;await Save();}),vm.Active=="gaming");
+        quickSection.Children.Add(Across(tools,available>=690?4:2,7));
+        ButtonFull(quickSection,S.B("pause")?L("Resume effects","استئناف المؤثرات"):L("Pause effects","إيقاف المؤثرات"),
+            async()=>{var pause=!S.B("pause");S["pause"]=pause;S["pauseWidgets"]=pause;await Save();});
+
+        var profile=Section(L("Current profile","الوضع الحالي"));
+        var active=Live("profile",16);active.Text=ProfileName(vm.Active);
+        profile.Children.Add(active);QuickProfile(profile);
+        var graphics=Stack(5);
+        graphics.Children.Add(Pair(Txt(L("Graphics (GPU)","بطاقة الرسوميات (GPU)"),16,true),
+            IconBtn("\uE9D9",L("Monitor","المراقبة"),()=>Go("monitor"))));
+        graphics.Children.Add(Live("gpu",22));
+        graphics.Children.Add(Live("gpuShort",12,true));
+        items.Children.Add(Box(graphics,13));
+
+        var walls=vm.Walls.Where(w=>File.Exists(w.Cover)).Take(4).ToList();
+        if(walls.Count>0)
+        {
+            var section=Section(walls.Any(x=>x.Used>0)?L("Recent wallpapers","الخلفيات الأخيرة"):L("Wallpapers","الخلفيات"));
+            section.Children.Add(Across(walls.Select(w=>Tile(w.Name,Round(Picture(w.Cover,100)),()=>{
+                vm.Filter="all";vm.Selected=w;Go("walls");
+            },false,2)),available>=690?4:2,8));
+            section.Children.Add(Act(L("View all","عرض الكل"),()=>Go("walls")));
+        }
+        HomeCalendar();
+        LocalSystemOverview();
     }
 }

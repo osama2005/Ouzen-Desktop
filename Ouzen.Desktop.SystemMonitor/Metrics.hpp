@@ -180,7 +180,7 @@ struct Metrics {
         if (GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof(pm)))
             stats["engineMB"] = pm.WorkingSetSize / 1048576;
         stats["uptime"] = now / 1000;
-        if (detail || metricWant("network") || metricWant("stream")) {
+        if (detail || metricWant("network") || metricWant("stream") || metricWant("ref_net_grid")) {
             MIB_IF_TABLE2 *table = nullptr;
             bool networkAvailable=false;
             if (!GetIfTable2(&table) && table) {
@@ -267,8 +267,8 @@ struct Metrics {
         } else
             close();
         if(now-last>15000)traces.clear();
-        if(detail||metricWant("trace")||metricWant("terminaltrace")){remember("cpu");remember("ram");}
-        if(detail||metricWant("stream")){remember("up");remember("down");}
+        if(detail||metricWant("trace")||metricWant("terminaltrace")||metricWant("ref_island_cpu")){remember("cpu");remember("ram");}
+        if(detail||metricWant("stream")||metricWant("ref_net_grid")){remember("up");remember("down");}
         last = now;
         sampledDetails = detail;
     }

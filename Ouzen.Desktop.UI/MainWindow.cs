@@ -36,14 +36,14 @@ internal sealed partial class MainWindow : Window
     bool widgetEditor;
     bool ready, busy, rendering, closed, refreshing, light, collapsed, modal, willExit;
     bool minimized, requestedMetrics;
-    const double AutoSidebarWidth = 1040;
+    const double AutoSidebarWidth = 850;
     static bool SidebarCollapsed(double width, bool compact, bool allowNarrowExpansion)
         => compact || (width < AutoSidebarWidth && !allowNarrowExpansion);
     bool SidebarCollapsed(double width) => SidebarCollapsed(width,AppearanceStyle.B("compact"),AppearanceStyle.B("expandSidebarOnNarrow"));
     readonly Stack<string> backStack = new();
     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     int bucket = -1;
-    string accent = "#287EFF", surface = "#171F2E", border = "#2A3549", muted = "#ADBBD0", fg = "#F4F5F7", elevated = "#202A3B";
+    string accent = LimeTheme.Accent, surface = "#171F2E", border = "#2A3549", muted = "#ADBBD0", fg = "#F4F5F7", elevated = "#202A3B";
     string tab = ""; double zoom = 1;
     double WidthAvailable => CanvasWidth;
     T Find<T>(string name) where T : class => shell.FindName(name) as T ?? throw new InvalidOperationException("Control not found: " + name);
@@ -58,7 +58,7 @@ internal sealed partial class MainWindow : Window
         vm.Page = page;
         shell = new Shell();
         root = Find<Grid>("Root");
-        Content = shell;
+        Content = CreateWindowChrome(shell);
         rail = Find<Grid>("Rail");
         brand = Find<Grid>("Brand");
         body = Find<Grid>("Body");
@@ -94,6 +94,11 @@ internal sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(() => Go(Program.Pages[(int)w]));
                 return 0;
             }
+            // Supported broadcasts for the native contrast-monitor fallback.
+            // WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED: do not
+            // intercept or alter normal Windows handling of these messages.
+            if (m is 0x001A or 0x0015 or 0x031A)
+                CaptionSystemColorsChanged();
             if (m == 5 && minimized != (w == 1))
             {
                 minimized = w == 1;
@@ -101,7 +106,7 @@ internal sealed partial class MainWindow : Window
             }
             return DefSubclassProc(h, m, w, l);
         };
-        SetWindowSubclass(hwnd, handler, 1, 0);
+        captionContrastMessageAvailable=SetWindowSubclass(hwnd, handler, 1, 0);
         try
         {
             AppWindow.SetIcon(Path.Combine(Library.Assets, "Ouzen.ico"));
@@ -126,15 +131,8 @@ internal sealed partial class MainWindow : Window
             }
         }
         catch (Exception ex) { Program.Log("Window sizing " + ex.Message); }
-        try
-        {
-            // Let Windows own the entire non-client title bar. This keeps caption
-            // commands, snapping, system menu, keyboard accessibility and per-DPI
-            // dragging native; the workspace toolbar is now ordinary client content.
-            ExtendsContentIntoTitleBar = false;
-        }
-        catch (Exception e) { Program.Log("Native title bar " + e.Message); }
-        vm.Redraw += () => { delay.Stop(); search.Text = ""; tab = ""; widgetEditor=false; wallDetail=false; selectedId = ""; undo.Clear(); redo.Clear(); scroll.ChangeView(null, 0, null, true); Draw(); };
+        InitializeWindowChrome();
+        vm.Redraw += () => { ResetWindowsAccentIntent(); delay.Stop(); search.Text = ""; tab = ""; widgetEditor=false; wallDetail=false; selectedId = ""; undo.Clear(); redo.Clear(); scroll.ChangeView(null, 0, null, true); Draw(); };
         search.TextChanged += (_, _) => { if (ready && !rendering) { delay.Stop(); delay.Start(); } };
         delay.Tick += (_, _) =>
         {
@@ -154,7 +152,7 @@ internal sealed partial class MainWindow : Window
         root.SizeChanged += (_, e) =>
         {
             var newBucket = HashCode.Combine((int)e.NewSize.Width / 20, (int)e.NewSize.Height / 20, e.NewSize.Width < 1350);
-            if (ready && bucket != newBucket && (vm.Page is "walls" or "widgets" or "dock" or "home" or "profiles" or "groups" or "themes" or "monitor" or "files" || collapsed != SidebarCollapsed(e.NewSize.Width)))
+            if (ready && bucket != newBucket)
             {
                 bucket = newBucket;
                 layoutDelay.Stop();
@@ -193,7 +191,7 @@ internal sealed partial class MainWindow : Window
             {
                 if (!S.B("tray", true))
                 {
-                    if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen and restore Windows settings?", "الخروج واستعادة إعدادات ويندوز؟")))
+                    if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen? Still wallpapers will remain. Live wallpapers and temporary desktop changes will stop.", "الخروج من أوزن؟ ستبقى الخلفيات الثابتة، وتتوقف الخلفيات المتحركة وتُستعاد تغييرات سطح المكتب المؤقتة.")))
                         await ExitAll();
                     return;
                 }
@@ -209,8 +207,8 @@ internal sealed partial class MainWindow : Window
         };
         RegisterShortcuts();
         root.Loaded += Start;
-        root.Background = Brush("#0D131F");
-        rail.Background = Brush("#141C2A");
+        root.Background = Brush(LimeTheme.Background);
+        rail.Background = Brush("#25292A");
         inspector.Visibility = Visibility.Collapsed;
         items.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40, Margin = new Thickness(20) });
     }
@@ -235,7 +233,7 @@ internal sealed partial class MainWindow : Window
             if (closed)
                 return;
             Program.Log("Library ready, " + vm.Walls.Count + " entries");
-            _ = ReleaseNotice(false);
+            _ = ReleaseNotice(false,true);
             if (CheckLibrary && Environment.GetEnvironmentVariable("OUZEN_CHECK_WORKSPACE")=="1") await CheckWorkspaceAsync();
             else if (CheckLibrary) await CheckLibraryAsync();
             if (db.Recovery != null)
@@ -293,9 +291,12 @@ internal sealed partial class MainWindow : Window
         bool monitor = vm.Page is "home" or "monitor" || S.B("history");
         if (closed || minimized || !monitor)
             ReleaseMetrics();
-        if (closed || (minimized && !S.B("history")) || (!monitor && vm.Page != "walls"))
+        if (closed || (minimized && !S.B("history")) || (!monitor && vm.Page is not ("walls" or "widgets" or "groups")))
             return;
-        polling.Interval = TimeSpan.FromSeconds(monitor ? Math.Clamp(S.I("rate", 2), 1, 30) : 8);
+        // Starting/stopping the native organizer is asynchronous and does not
+        // change persisted settings. Update its controls without metric demand,
+        // manual refresh or a global settings-revision bump.
+        polling.Interval = TimeSpan.FromSeconds(monitor ? Math.Clamp(S.I("rate", 2), 1, 30) : vm.Page=="groups" ? 2 : 8);
         polling.Start();
         if (immediate && monitor)
             _ = Poll();
@@ -321,9 +322,9 @@ internal sealed partial class MainWindow : Window
         banner.Severity = success ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         banner.IsOpen = !string.IsNullOrEmpty(text);
     }
-    async Task Save(Obj? change = null, bool redraw = true)
+    async Task Save(Obj? change = null, bool redraw = true,bool applyWallpaper=false)
     {
-        await vm.Change("save", change);
+        await vm.Change("save", change,applyWallpaper:applyWallpaper);
         if (redraw)
             Draw();
         if (vm.Warning.Length > 0)
@@ -361,9 +362,8 @@ internal sealed partial class MainWindow : Window
             collapsed = SidebarCollapsed(root.ActualWidth);
             light = AppearanceStyle.S("appearance","light") == "light" || AppearanceStyle.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
             zoom = Math.Clamp(AppearanceStyle.I("scale", 100), 85, 135) / 100d;
-            accent = ValidColor(AppearanceStyle.S("accent")) ? AppearanceStyle.S("accent") : "#287EFF";
-            if(accent=="#287EFF")accent="#2155E8";
             var palette=Palette;
+            accent=LimeTheme.FollowsPalette(PaletteId,AccentPreference)?palette.Accent:AccentPreference;
             (surface,border,muted,fg,elevated)=(palette.Surface,palette.Border,palette.Muted,palette.Text,palette.Elevated);
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
             root.FlowDirection = FlowDirection.LeftToRight;

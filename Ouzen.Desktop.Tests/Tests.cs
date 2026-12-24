@@ -143,6 +143,21 @@ try
     Verify(PersonalizationPreviewLogic.StageTheme(rawAppearance,previewTheme)==null,"preview rejects invalid palette color");
     previewTheme["accent"]="#AABBCC";previewTheme["appearance"]=new JsonArray();
     Verify(PersonalizationPreviewLogic.StageTheme(rawAppearance,previewTheme)==null,"preview rejects malformed mode type");
+    var lime=new JsonObject{{"name",LimeTheme.Name},{"appearance",LimeTheme.Mode},
+        {"accent",LimeTheme.Accent},{"bg",LimeTheme.Background},{"fg",LimeTheme.Foreground}};
+    var limeStage=PersonalizationPreviewLogic.StageTheme(rawAppearance,lime)!;
+    Verify(LimeTheme.IsPreset(lime)&&limeStage["workspacePalette"]!.GetValue<string>()==LimeTheme.Palette&&
+        limeStage["appearance"]!.GetValue<string>()=="dark"&&limeStage["accent"]!.GetValue<string>()=="#E8FF39",
+        "actual logo-lime theme stages the matching dark dedicated palette");
+    Verify(!limeStage.ContainsKey("widgets")&&rawBefore==rawAppearance.ToJsonString(),"logo theme does not mutate widget or prior state");
+    var limeSaved=AppearancePresetLogic.Capture(limeStage)!;
+    Verify(AppearancePresetLogic.Read(limeSaved)!["workspacePalette"]!.GetValue<string>()==LimeTheme.Palette,"named appearance accepts and restores the new palette");
+    lime["bg"]="#010101";
+    Verify(!LimeTheme.IsPreset(lime)&&PersonalizationPreviewLogic.StageTheme(rawAppearance,lime)!["workspacePalette"]!.GetValue<string>()=="theme",
+        "a modified theme with the same name retains its own colors");
+    Verify(LimeTheme.AccentOnPalette("lime","garnet",LimeTheme.Accent)==LimeTheme.FollowPalette&&
+        LimeTheme.AccentOnPalette("garnet","lime",LimeTheme.FollowPalette)==LimeTheme.Accent&&
+        LimeTheme.AccentOnPalette("lime","ink","#AA1122")=="#AA1122","palette changes preserve explicit custom accents");
     var named=AppearancePresetLogic.Capture(rawAppearance)!;
     var namedValues=AppearancePresetLogic.Read(named)!;
     Verify(namedValues.Count==13 && !namedValues.ContainsKey("widgets")&&!namedValues.ContainsKey("clipboard")&&

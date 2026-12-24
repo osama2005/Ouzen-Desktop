@@ -4,19 +4,31 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    bool checkingRelease;
+    bool checkingRelease,queuedReleaseRefresh,queuedReleaseManual,queuedReleaseStartup;
     CancellationTokenSource? downloadCancellation;
     string shownRelease="";
     InfoBar Notice => Find<InfoBar>("UpdateNotice");
 
-    async Task ReleaseNotice(bool manual)
+    async Task ReleaseNotice(bool manual,bool startup=false)
     {
-        if (closed || checkingRelease || downloadCancellation != null || (!manual && (!S.B("githubUpdates",true) || vm.Safe))) return;
+        if(closed || downloadCancellation != null)return;
+        if(!manual && (!S.B("githubUpdates",true) || vm.Safe))
+        {
+            Notice.IsOpen=false;shownRelease="";
+            return;
+        }
+        if(checkingRelease)
+        {
+            queuedReleaseRefresh=true;
+            queuedReleaseManual|=manual;
+            queuedReleaseStartup|=startup;
+            return;
+        }
         checkingRelease=true;
         try
         {
             if(manual) Warn(L("Checking GitHub for updates…","جارٍ البحث عن تحديثات على GitHub…"),true);
-            var reply=await Pipe.Ask(new Obj{{"cmd","release"},{"check",manual}});
+            var reply=await Pipe.Ask(new Obj{{"cmd","release"},{"check",manual},{"open",startup}});
             for(int n=0;manual && !closed && reply.B("checking") && n<37;n++)
             {
                 await Task.Delay(480);
@@ -37,14 +49,24 @@ internal sealed partial class MainWindow
                 ShowUpdateAction(release);
                 Notice.IsOpen=true;
             }
-            else if(manual)
+            else if(manual||reply.B("confirmed"))
             {
                 Notice.IsOpen=false;
-                Warn(L("You have the latest version.","أنت تستخدم أحدث إصدار."),true);
+                shownRelease="";
+                if(manual)Warn(L("You have the latest version.","أنت تستخدم أحدث إصدار."),true);
             }
         }
         catch(Exception) { if(manual && !closed) Warn(L("Could not check GitHub. Check your connection and try again later.","تعذّر الاتصال بـ GitHub. تحقّق من الاتصال وحاول لاحقًا.")); }
-        finally {checkingRelease=false;}
+        finally
+        {
+            checkingRelease=false;
+            if(queuedReleaseRefresh)
+            {
+                bool againManual=queuedReleaseManual,againStartup=queuedReleaseStartup;
+                queuedReleaseRefresh=queuedReleaseManual=queuedReleaseStartup=false;
+                if(!closed)DispatcherQueue.TryEnqueue(()=>{_=ReleaseNotice(againManual,againStartup);});
+            }
+        }
     }
 
     bool RegisteredInstaller()
@@ -121,7 +143,7 @@ internal sealed partial class MainWindow
             if (!await Dialog("Ouzen Desktop " + candidate.Version, content, L("Open installer", "فتح المُثبّت"))
                 || closed || !RegisteredInstaller()) return;
             // WinUI returns control to Program.Main only after its own window has closed.
-            // The engine's existing authenticated exit command restores Windows appearance.
+            // The engine's authenticated exit leaves still wallpapers and restores temporary Windows appearance.
             var installer = file;
             var staging = directory;
             var failure = L("The installer could not start. Reopen Ouzen to retry.", "تعذّر فتح المُثبّت. أعد فتح أوزن وحاول مجددًا.");

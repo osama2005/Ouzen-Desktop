@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.9.0";
+            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.10.0";
             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
@@ -118,8 +118,8 @@ internal sealed partial class MainWindow
         await Press(L("Live","حيّة"));
         foreach(bool night in new[]{true,false}){
             if(!night)await Press(L("White","فاتح"));
-            int left=110;
-            while(LiveDesigns.Any(face=>!thumbs.ContainsKey((face.id,night,Ar)))&&--left>0)await Task.Delay(100);
+            int left=300;
+            while(LiveDesigns.Any(face=>!ArabicDesign(face.id)&&!CollectionWidgetDesigns.Is(face.id)&&!thumbs.ContainsKey((face.id,night,Ar)))&&--left>0)await Task.Delay(100);
             if(!liveMode||left==0)throw new InvalidOperationException("Live previews "+thumbs.Count);
             await Capture(night?"Live-Dark":"Live");
             if(Environment.GetEnvironmentVariable("OUZEN_CHECK_REFERENCES")=="1")
@@ -142,6 +142,22 @@ internal sealed partial class MainWindow
                 await Task.Delay(300);
             }
         }
+        await Press(L("Arabic","عربية"));
+        foreach(bool night in new[]{true,false}){
+            await Press(night?L("Dark","داكن"):L("White","فاتح"));
+            int left=300;
+            while(LiveDesigns.Any(face=>ArabicDesign(face.id)&&!thumbs.ContainsKey((face.id,night,Ar)))&&--left>0)await Task.Delay(100);
+            if(left==0||!arabicMode)throw new InvalidOperationException("Arabic live previews");
+        }
+        await Press(L("Collections","المجموعات"));
+        foreach(bool night in new[]{true,false}){
+            await Press(night?L("Dark","داكن"):L("White","فاتح"));
+            int left=400;
+            while(CollectionWidgetDesigns.Definitions.Any(face=>!thumbs.ContainsKey((face.id,night,Ar)))&&--left>0)await Task.Delay(100);
+            if(left==0||!collectionMode)throw new InvalidOperationException("Collection live previews");
+        }
+        if(S.A("widgets").ToJsonString()!=previous)throw new InvalidOperationException("Collection previews changed saved widgets");
+        await Press(L("Live","حيّة"));
         await Press(L("Activity rings","حلقات الأداء"));await Task.Delay(540);
         if(!widgetEditor||S.A("widgets").Count!=widgets+1||CurrentPanel()?.S("type")!="rings")
             throw new InvalidOperationException("Add activity rings");

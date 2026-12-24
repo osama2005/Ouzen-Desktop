@@ -2,6 +2,7 @@
 #include "../Ouzen.Desktop.Core/Common.hpp"
 #include "WindowsPins.hpp"
 #include "DockIntelligence.hpp"
+#include "DesktopDockWindows.hpp"
 
 namespace ouzen {
 inline wstring localAppTarget(const wstring& file){
@@ -125,7 +126,10 @@ inline bool populate(Links& links,const J& cfg,bool dock,bool replacement=false,
         }
         favorites.push_back({file,label,std::move(match),index,false,{}});
     }
+    const auto& excluded=get(cfg,"excludedApps");
+    auto hidden=[&](const wstring& file){return desktop_dock::hasPath(excluded,utf(file),desktop_dock::equal);};
     if(replacement&&pins)for(const auto& pin:*pins){
+        if(hidden(pin.shortcut)||hidden(pin.matchExe))continue;
         const bool duplicate=std::any_of(favorites.begin(),favorites.end(),[&](const Slot& slot){
             return !_wcsicmp(slot.file.c_str(),pin.shortcut.c_str())||
                 (!pin.matchExe.empty()&&!_wcsicmp(slot.matchExe.c_str(),pin.matchExe.c_str()));
@@ -156,6 +160,11 @@ inline bool populate(Links& links,const J& cfg,bool dock,bool replacement=false,
             return TRUE;
         },reinterpret_cast<LPARAM>(&args));
     }
+    if(dock)windows.erase(std::remove_if(windows.begin(),windows.end(),[&](const auto& w){
+        if(!hidden(w.exe))return false;
+        // An independently saved favorite for this exact app stays usable.
+        return std::none_of(favorites.begin(),favorites.end(),[&](const auto& f){return dock_intelligence::same(f.matchExe,w.exe);});
+    }),windows.end());
     auto slots=dock_intelligence::makeSlots(std::move(favorites),std::move(windows),dock&&running,flag(cfg,"groupRunning",true));
     for(const auto& slot:slots){
         auto found=cache.find(slot.file);

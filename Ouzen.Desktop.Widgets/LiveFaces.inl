@@ -1,11 +1,13 @@
 // Live collection. All coordinates below are proportional to the current panel.
 #include "ArabicFaces.inl"
+#include "CollectionDraw.inl"
 uint64_t easeUntil = 0;
 std::array<float, 3> prior{}, latest{};
 bool primed = false;
 int unitIndex = 0;
 std::pair<int, int> faceSize() const {
     if(arabic_faces::kind(type)!=arabic_faces::Kind::none)return arabic_faces::dimensions(type);
+    if(auto d=collection_faces::find(type);d.kind!=collection_faces::Kind::none)return {d.width,d.height};
     if (reference_faces::wide(type) || type == "flip" || type == "trace" || type == "stream" || type == "player" || type == "solar")
         return {320, 136};
     return {208, 208};
@@ -17,6 +19,20 @@ float reading(int i) const {
     return latest[i] + float(rest * rest * rest) * (prior[i] - latest[i]);
 }
 void sampleLive() {
+    using Collection=collection_faces::Kind;
+    if(auto face=collection_faces::kind(type);face!=Collection::none){
+        if(collection_faces::fixed(face))return;
+        SYSTEMTIME tm{};GetLocalTime(&tm);
+        auto key=to_wstring(tm.wYear)+L":"+two(tm.wMonth)+L":"+two(tm.wDay);
+        if(collection_faces::clock(face))key+=two(tm.wHour)+two(tm.wMinute)+
+            (face==Collection::blockDial||face==Collection::monoModular?two(tm.wSecond):L"");
+        if(collection_faces::timer(face)||collection_faces::stopwatch(face))key=to_wstring(clocks[id].ms()/1000);
+        if(face==Collection::islandCpu||face==Collection::netGrid){paint();return;}
+        if(face==Collection::ramGrid)key=value("ram")+L"/"+value("used")+L"/"+value("total");
+        if(face==Collection::batteryIsland)key=value("battery")+L"/"+value("seconds")+L"/"+value("powerSource")+L"/"+value("batteryPresence");
+        if(key!=previousText){previousText=key;paint();}
+        return;
+    }
     if(auto arabicKind=arabic_faces::kind(type);arabicKind!=arabic_faces::Kind::none){
         SYSTEMTIME tm{};GetLocalTime(&tm);
         auto key=to_wstring(tm.wYear)+L":"+two(tm.wMonth)+L":"+two(tm.wDay);
@@ -61,6 +77,28 @@ void sampleLive() {
     paint();
 }
 void liveClick(int xPos, int yPos) {
+    using Collection=collection_faces::Kind;
+    if(auto face=collection_faces::kind(type);face!=Collection::none){
+        if(w<=0||h<=0||xPos<0||xPos>=w||yPos<0||yPos>=h)return;
+        const int action=collection_faces::action(face,float(xPos)/w,float(yPos)/h);
+        if(collection_faces::timer(face)||collection_faces::stopwatch(face)){
+            auto& timer=clocks[id];
+            if(action==1)timer={};
+            else if(action==0){
+                if(collection_faces::timer(face)&&collection_faces::timerView(timer.ms(),num(item,"minutes",collection_faces::defaultMinutes(face),1,180)).complete)timer={};
+                timer.toggle();
+            }
+        }else if(face==Collection::waterColor&&action>=0){
+            int ml=num(item,"amount",0,0,20000);
+            item["amount"]=std::clamp(ml+(action==0?-250:250),0,20000);persist();
+        }else if(collection_faces::audio(type)&&action>=0){
+            J media={{"type","media"}};press(media,action,0);
+        }else if(face==Collection::weekRibbon)shift=0;
+        else if(face==Collection::ramGrid||face==Collection::netGrid)launchUI(L"--full monitor");
+        else if(face==Collection::weatherColor)launchUI(L"--full widgets");
+        else if(collection_faces::clock(face)||face==Collection::monoDate||face==Collection::islandCpu||face==Collection::batteryIsland)alternate=!alternate;
+        return;
+    }
     if(auto kind=arabic_faces::kind(type);kind!=arabic_faces::Kind::none){
         if(kind==arabic_faces::Kind::month)shift=std::clamp(xPos<w/3?shift+1:xPos>w*2/3?shift-1:0,-1200,1200);
         else if(arabic_faces::clock(kind))alternate=!alternate;
@@ -107,6 +145,7 @@ void drawLive(Canvas &c, int ink, int bg, int accent, bool preview) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     if(arabic_faces::kind(type)!=arabic_faces::Kind::none){drawArabic(c,ink,bg,accent,now);return;}
+    if(collection_faces::kind(type)!=collection_faces::Kind::none){drawCollection(c,ink,bg,accent,preview,now);return;}
     auto [baseW, baseH] = faceSize();
     float W = w, H = h, S = std::min(W, H), z = std::min(W / baseW, H / baseH);
     bool dark = widgetDark(true);

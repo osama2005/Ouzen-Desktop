@@ -1,5 +1,6 @@
 #pragma once
 #include "../Ouzen.Desktop.Core/Common.hpp"
+#include "AppearanceDefaults.hpp"
 namespace ouzen {
 inline J readJson(const fs::path &path) {
     try {
@@ -37,8 +38,9 @@ inline void writeJson(const fs::path &target, const J &contents, bool backup = f
 inline J initial() {
     return J{
         {"schema", 1},           {"lang", PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC ? "ar" : "en"},
-        {"profile", "desktop"},  {"accent", "#287EFF"},
-        {"theme", "Ouzen Blue"}, {"walls", J::object()},
+        {"profile", "desktop"},  {"accent", appearance_defaults::accent},
+        {"theme", appearance_defaults::theme}, {"appearance", appearance_defaults::mode},
+        {"workspacePalette", appearance_defaults::palette}, {"walls", J::object()},
         {"widgets", J::array()}, {"groups", J::array()},
         {"docks", J::array()},   {"rules", J::array()}};
 }
@@ -63,6 +65,10 @@ inline void loadState() {
         if (!valid(state))
             state = initial();
     }
+    // New defaults are adopted in-memory before the first UI state request.
+    // Settings persist through the existing atomic commit path; explicit saved
+    // appearance, user widgets and all other fields are untouched.
+    appearance_defaults::upgradeImplicit(state);
     ar = str(state, "lang") == "ar";
 }
 inline void saveState() {

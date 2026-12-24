@@ -5,10 +5,10 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    double RailWidth => collapsed ? 64 : Math.Clamp(Math.Round(root.ActualWidth * .158), Ar ? 158 : 174, 220);
+    double RailWidth => 0; // Top navigation takes height, not content width.
     string RailBase => Contrast(Palette.Rail,"#FFFFFF")>=7 ? Palette.Rail : Tint(Palette.Rail,"#101311",.84);
-    string RailHighlight => PaletteId=="graphite" && accent=="#2155E8"
-        ? "#E9FF53" : Contrast(WorkspaceAccent,RailBase)>=4.5 ? WorkspaceAccent : Tint(WorkspaceAccent,"#FFFFFF",.63);
+    string RailHighlight => LimeTheme.FollowsPalette(PaletteId,AccentPreference) && (PaletteId is "graphite" or LimeTheme.Palette)
+        ? WorkspacePrimaryFill : Contrast(WorkspaceAccent,RailBase)>=4.5 ? WorkspaceAccent : Tint(WorkspaceAccent,"#FFFFFF",.63);
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
         (inspector.Visibility == Visibility.Visible ? PanelWidth + 13 : 0) - (ContentInset*2+14));
@@ -32,12 +32,13 @@ internal sealed partial class MainWindow
     // page IDs remain reachable; explicit labels can be added to this table.
     readonly record struct RailRoute(string Page,string English,string Arabic,string Glyph,bool Pinned=false);
     static readonly RailRoute[] ReferenceRoutes=[
-        new("home","Home","الرئيسية","\uE80F"),new("dock","Dock","شريط التطبيقات","\uE7F4"),
-        new("groups","Desktop Organization","تنظيم سطح المكتب","\uE81E"),new("themes","Themes","الثيمات","\uE790"),
-        new("personal","Personalization","التخصيص","\uE771"),new("walls","Wallpapers","الخلفيات","\uEB9F"),
-        new("widgets","Widgets","الويدجت","\uECA5"),new("files","File Manager","مدير الملفات","\uE8B7"),
-        new("profiles","Smart Profiles","الأوضاع الذكية","\uE945"),new("monitor","System Monitor","مراقبة النظام","\uE9D9"),
-        new("settings","Settings","الإعدادات","\uE713",true),new("about","About","حول البرنامج","\uE946",true)];
+        new("home","Home","الرئيسية","\uE80F"),new("walls","Wallpapers","الخلفيات","\uEB9F"),
+        new("widgets","Widgets","الويدجت","\uECA5"),new("dock","Dock","شريط التطبيقات","\uE952"),
+        new("groups","Desktop Organization","تنظيم سطح المكتب","\uE7F4"),new("files","File Manager","مدير الملفات","\uE8B7"),
+        new("settings","Settings","الإعدادات","\uE713"),
+        new("themes","Themes","الثيمات","\uE790",true),new("personal","Personalization","التخصيص","\uE771",true),
+        new("profiles","Smart Profiles","الأوضاع الذكية","\uE945",true),new("monitor","System Monitor","مراقبة النظام","\uE9D9",true),
+        new("about","About","حول البرنامج","\uE946",true)];
     static IEnumerable<RailRoute> AllRailRoutes()
     {
         // Keep any new route integrated in Program.Pages, even before its
@@ -45,7 +46,7 @@ internal sealed partial class MainWindow
         var known=ReferenceRoutes.Where(x=>Program.Pages.Contains(x.Page)).ToArray();
         foreach(var route in known.Where(x=>!x.Pinned))yield return route;
         foreach(var page in Program.Pages.Where(p=>!known.Any(x=>x.Page==p)))
-            yield return new RailRoute(page,page,page,"\uE8A5");
+            yield return new RailRoute(page,page,page,"\uE8A5",true);
         foreach(var route in known.Where(x=>x.Pinned))yield return route;
     }
     string RouteCaption(string page) {
@@ -54,7 +55,22 @@ internal sealed partial class MainWindow
     }
     string railSignature="";
     string lastFocusedRailPage="";
-    Border RailDivider()=>new(){Height=1,Margin=new Thickness(7,4,7,4),Background=Brush("#FFFFFF",39),IsHitTestVisible=false};
+    Button? navMore;
+    readonly Dictionary<string,MenuFlyoutItem> overflowRoutes=new(StringComparer.Ordinal);
+    void OpenNavRoute(string page)
+    {
+        if(busy||closed||modal||!ready)return;
+        if(page=="widgets"&&vm.Page==page){widgetEditor=false;Draw();}else Go(page);
+    }
+    string ShortRouteCaption(RailRoute r)=>r.Page switch
+    {
+        "groups"=>L("Organize","تنظيم السطح"),
+        "files"=>L("Files","الملفات"),
+        "profiles"=>L("Profiles","الأوضاع"),
+        "monitor"=>L("Monitor","المراقبة"),
+        "dock"=>L("Dock","الشريط"),
+        _=>L(r.English,r.Arabic)
+    };
     void DrawNavigation()
     {
         bool library = vm.Page == "walls";
@@ -85,147 +101,153 @@ internal sealed partial class MainWindow
         inspector.Background = Brush(surface);
         details.Spacing = compact ? 8 : 11;
         var workspace = Find<Grid>("WorkspacePanel");
-        // Keep the root grid physically LTR (native caption and viewport layout
-        // are not mirrored); swap positions and widths explicitly on language change.
-        int railColumn = Ar ? 1 : 0;
-        int workspaceColumn = 1 - railColumn;
-        Grid.SetColumn(rail, railColumn);
-        Grid.SetColumn(workspace, workspaceColumn);
-        root.ColumnDefinitions[railColumn].Width = new GridLength(RailWidth);
-        root.ColumnDefinitions[workspaceColumn].Width = new GridLength(1, GridUnitType.Star);
-        double outside = WorkspaceDensity == "compact" ? 6 : 8;
-        rail.Margin = Ar ? new Thickness(2,3,5,6) : new Thickness(5,3,2,6);
-        workspace.Margin = Ar ? new Thickness(outside,5,2,outside) : new Thickness(2,5,outside,outside);
-        var toolbar = Find<Grid>("Toolbar");
-        toolbar.FlowDirection = Reading;
-        toolbar.BorderBrush = Brush(border);
-        UpdateRailMotion();
-        // The rail is a continuous chassis, not a separate chevron-shaped
-        // widget. Scroll the middle section and keep Settings/About reachable.
-        brand.Height = 48;
-        brand.Padding = new Thickness(3,4,3,5);
-        rail.CornerRadius = new CornerRadius(0);
-        rail.BorderThickness = new Thickness(0);
-        nav.Spacing = WorkspaceDensity=="compact" ? 2 : 4;
-        foot.Spacing = 2;
+        // Horizontal primary order exactly follows the approved workspace
+        // design. Language controls physical reading order; captions remain
+        // Windows-owned and are entirely outside this client navigation row.
+        double outside=WorkspaceDensity=="compact"?6:8;
+        rail.Margin=new(outside,4,outside,0);
+        workspace.Margin=new(outside,0,outside,outside);
+        var toolbar=Find<Grid>("Toolbar");
+        toolbar.FlowDirection=Reading;toolbar.BorderBrush=Brush(border);
+        rail.Height=collapsed?54:62;
+        rail.CornerRadius=new(15,15,0,0);
+        rail.BorderThickness=new(0);
+        rail.Background=Brush(Tint(RailBase,"#000000",.12));
+        nav.FlowDirection=Reading;
+        nav.Spacing=WorkspaceDensity=="compact"?5:8;
         var routes=AllRailRoutes().ToArray();
-        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{root.ActualHeight>=660}|{string.Join(",",routes.Select(r=>r.Page))}";
+        var primary=routes.Where(x=>!x.Pinned).ToArray();
+        var secondary=routes.Where(x=>x.Pinned).ToArray();
+        // Normal windows show all seven names. Icons-only mode, requested
+        // narrow expansion, scrolling, and More never make routes unreachable.
+        double widthPer=collapsed?46:Math.Floor(Math.Clamp(
+            (width-2*outside-24-nav.Spacing*primary.Length)/(primary.Length+1),94,171));
+        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{widthPer}|{string.Join(",",routes.Select(r=>r.Page))}";
         if(railSignature!=signature)
         {
-            nav.Children.Clear();foot.Children.Clear();brand.Children.Clear();railButtons.Clear();
-            var brandRow = new Grid {ColumnSpacing=7,VerticalAlignment=VerticalAlignment.Center,
-                FlowDirection=Reading,HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch};
-            brandRow.ColumnDefinitions.Add(new() {Width=GridLength.Auto});
-            if(!collapsed)
+            nav.Children.Clear();railButtons.Clear();overflowRoutes.Clear();
+            FrameworkElement Inner(string iconText,string label)
             {
-                brandRow.ColumnDefinitions.Add(new() {Width=new(1,GridUnitType.Star)});
-                brandRow.ColumnDefinitions.Add(new() {Width=GridLength.Auto});
-            }
-            var badge=Picture(Path.Combine(Library.Assets,"Ouzen.png"),24,24);
-            badge.Stretch=Stretch.Uniform;
-            badge.IsHitTestVisible=false;
-            brandRow.Children.Add(badge);
-            if(!collapsed)
-            {
-                var name=Txt("Ouzen Desktop",11,true,"#F5F6F1");
-                name.FontSize=Math.Clamp(13*zoom,12,16);
-                name.LineHeight=20;name.HorizontalAlignment=HorizontalAlignment.Left;
-                Grid.SetColumn(name,1);brandRow.Children.Add(name);
-                bool arrowRight=Ar;
-                var foldGlyph=Symbol(arrowRight?"\uE76C":"\uE76B",12,"#E8EBE5");
-                foldGlyph.FlowDirection=FlowDirection.LeftToRight;
-                Grid.SetColumn(foldGlyph,2);brandRow.Children.Add(foldGlyph);
-            }
-            var collapse=Act("",()=>Run(async()=>
-            {
-                if(appearanceDraft!=null&&OnAppearancePage)
-                {
-                    SetSidebarPreference(appearanceDraft,!collapsed);QueueAppearancePreview();return;
-                }
-                var draft=S.Copy();SetSidebarPreference(draft,!collapsed);await Save(draft);
-            }));
-            collapse.MinHeight=36;collapse.Padding=new Thickness(4);
-            collapse.Background=Brush("#000000",0);collapse.BorderThickness=new Thickness(0);
-            collapse.CornerRadius=new CornerRadius(10);
-            collapse.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
-            collapse.HorizontalContentAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
-            collapse.Content=brandRow;
-            Tip(collapse,collapsed?L("Expand sidebar","توسيع القائمة"):L("Collapse sidebar","طي القائمة"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(collapse,"Ouzen.Nav.Toggle");
-            brand.Children.Add(collapse);
-            brand.Children.Add(RailDivider());
-            // Reference order first: Home, Dock, Desktop Organization,
-            // Themes, Personalization. All other routes stay scrollable.
-            foot.Children.Add(RailDivider());
-            foreach(var route in routes)
-            {
-                string page=route.Page;
-                string caption=L(route.English,route.Arabic);
-                var b=Act("",()=>{if(page=="widgets"&&vm.Page==page){widgetEditor=false;Draw();}else Go(page);});
-                var inner=new Grid{ColumnSpacing=7,VerticalAlignment=VerticalAlignment.Center,FlowDirection=Reading};
-                inner.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-                if(!collapsed)inner.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
-                var icon=Glyph(route.Glyph,17);icon.HorizontalAlignment=HorizontalAlignment.Center;
-                inner.Children.Add(icon);
+                var inner=Row(8);inner.FlowDirection=Reading;
+                inner.Children.Add(Glyph(iconText,18));
                 if(!collapsed)
                 {
-                    var label=Txt(caption,11,false,"#F5F6F1",true);
-                    label.FontSize=Math.Clamp(13*zoom,12,17);
-                    label.LineHeight=Math.Clamp(17*zoom,16,22);
-                    label.MaxLines=2;
-                    Grid.SetColumn(label,1);inner.Children.Add(label);
+                    var text=Txt(label,14,false,"#F5F6F1");
+                    text.FontSize=Math.Clamp(14*zoom,12,17);
+                    text.MaxLines=1;text.TextTrimming=TextTrimming.CharacterEllipsis;
+                    text.MaxWidth=Math.Max(48,widthPer-48);
+                    inner.Children.Add(text);
                 }
-                b.Content=inner;
-                b.MinHeight=0;
-                b.Padding=collapsed?new Thickness(5):new Thickness(8,3,8,3);
-                b.HorizontalAlignment=HorizontalAlignment.Stretch;
-                b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-                inner.HorizontalAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Stretch;
-                b.BorderThickness=new Thickness(0);
-                // The full pill selection remains a pill even when the optional
-                // gallery/card button style is changed.
-                b.CornerRadius=new CornerRadius(15);
-                Tip(b,caption);
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,"Ouzen.Nav."+page);
-                railButtons[route.Page]=b;
-                (route.Pinned?foot:nav).Children.Add(b);
+                return inner;
             }
-            if(!collapsed && root.ActualHeight>=660)
+            void Shape(Button b)
             {
-                var version=typeof(MainWindow).Assembly.GetName().Version;
-                var number=Txt(version==null?"Ouzen Desktop":"v"+version.ToString(3),10,false,"#BAC0B8");
-                number.Margin=new Thickness(9,2,9,0);
-                foot.Children.Add(number);
+                b.Width=widthPer;b.Height=collapsed?37:42;b.MinHeight=0;b.Padding=collapsed?new(5):new(8,3,8,3);
+                b.CornerRadius=new(23);
+                b.HorizontalContentAlignment=HorizontalAlignment.Center;
+                b.VerticalContentAlignment=VerticalAlignment.Center;
+                b.BorderThickness=new(1);
             }
+            foreach(var route in primary)
+            {
+                string page=route.Page;
+                var b=Act("",()=>OpenNavRoute(page));
+                b.Content=Inner(route.Glyph,ShortRouteCaption(route));Shape(b);
+                Tip(b,L(route.English,route.Arabic));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,"Ouzen.Nav."+page);
+                railButtons[page]=b;
+                nav.Children.Add(b);
+            }
+            var more=Act("",()=>{});
+            more.Content=Inner("\uE712",L("More","المزيد"));Shape(more);
+            Tip(more,L("More pages","المزيد من الصفحات"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more,"Ouzen.Nav.More");
+            var overflow=new MenuFlyout();
+            foreach(var route in secondary)
+            {
+                string page=route.Page;
+                var choice=new MenuFlyoutItem{Text=L(route.English,route.Arabic),
+                    Icon=new FontIcon{Glyph=route.Glyph,FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets")}};
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(choice,"Ouzen.Nav."+page);
+                choice.Click+=(_,_)=>OpenNavRoute(page);
+                overflowRoutes[page]=choice;
+                overflow.Items.Add(choice);
+            }
+            // All routes are also available from More if an expanded narrow
+            // strip needs horizontal scroll, not only the secondary five.
+            overflow.Items.Add(new MenuFlyoutSeparator());
+            foreach(var route in primary)
+            {
+                string page=route.Page;
+                var choice=new MenuFlyoutItem{Text=L(route.English,route.Arabic),
+                    Icon=new FontIcon{Glyph=route.Glyph,FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets")}};
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(choice,"Ouzen.Nav.Overflow."+page);
+                choice.Click+=(_,_)=>OpenNavRoute(page);overflow.Items.Add(choice);
+            }
+            overflow.Items.Add(new MenuFlyoutSeparator());
+            var labelToggle=new MenuFlyoutItem{Text=collapsed?L("Show navigation labels","إظهار أسماء القوائم"):L("Show icons only","عرض الأيقونات فقط")};
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(labelToggle,"Ouzen.Nav.Toggle");
+            labelToggle.Click+=(_,_)=>Run(async()=>
+            {
+                if(appearanceDraft!=null&&OnAppearancePage)
+                {SetSidebarPreference(appearanceDraft,!collapsed);QueueAppearancePreview();return;}
+                var draft=S.Copy();SetSidebarPreference(draft,!collapsed);await Save(draft);
+            });
+            overflow.Items.Add(labelToggle);
+            more.Flyout=overflow;navMore=more;nav.Children.Add(more);
             railSignature=signature;
+            lastFocusedRailPage="";
         }
-        foreach(var route in routes)
+        void Paint(Button b,bool active)
         {
-            var b=railButtons[route.Page];bool active=vm.Page==route.Page;
-            b.Height=route.Pinned?36:Math.Clamp(Math.Floor((root.ActualHeight-167)/Math.Max(1,routes.Count(x=>!x.Pinned))),36,44);
-            b.Background=active?RailSelection(Ar):Brush("#000000",0);
-            b.BorderThickness=new Thickness(active&&WorkspaceGlow?1:0);
-            b.BorderBrush=Brush(active?RailHighlight:"#000000",active&&WorkspaceGlow?(byte)200:(byte)0);
+            b.Background=active?RailSelection(Ar):Brush(Tint(RailBase,"#FFFFFF",.095));
+            b.BorderThickness=new Thickness(1);
+            b.BorderBrush=Brush(active?RailHighlight:"#FFFFFF",active&&WorkspaceGlow?(byte)220:(byte)43);
             b.Foreground=Brush(active?OnFill(RailHighlight):"#F5F6F1");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
-            foreach(var child in ((Grid)b.Content).Children)
+            foreach(var child in ((StackPanel)b.Content).Children)
             {
                 if(child is TextBlock label){label.Foreground=b.Foreground;label.FontWeight=active?Microsoft.UI.Text.FontWeights.SemiBold:Microsoft.UI.Text.FontWeights.Normal;}
                 if(child is FontIcon icon)icon.Foreground=active?b.Foreground:Brush(RailIconInk);
             }
         }
-        // If a shortcut opens a route below the visible rail, make its selected
-        // button reachable without changing the user’s saved navigation state.
-        if(vm.Page is not ("settings" or "about") && railButtons.TryGetValue(vm.Page,out var selected) && lastFocusedRailPage!=vm.Page)
+        foreach(var route in primary)Paint(railButtons[route.Page],vm.Page==route.Page);
+        var currentExtra=secondary.FirstOrDefault(r=>r.Page==vm.Page);
+        bool extra=currentExtra.Page!=null;
+        if(navMore!=null)
         {
-            lastFocusedRailPage=vm.Page;
-            DispatcherQueue.TryEnqueue(()=>{if(!closed&&railButtons.TryGetValue(vm.Page,out var current)&&ReferenceEquals(current,selected))
-                selected.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=IsMotionAllowed,VerticalAlignmentRatio=.5});});
+            var content=(StackPanel)navMore.Content;
+            ((FontIcon)content.Children[0]).Glyph=extra?currentExtra.Glyph:"\uE712";
+            if(content.Children.Count>1)((TextBlock)content.Children[1]).Text=extra?ShortRouteCaption(currentExtra):L("More","المزيد");
+            // Keep a stable accessible name so novice users can still open
+            // the overflow even when its active secondary route is shown.
+            Tip(navMore,extra?L("More pages","المزيد من الصفحات")+" — "+RouteCaption(vm.Page):L("More pages","المزيد من الصفحات"));
+            Paint(navMore,extra);
+        }
+        foreach(var pair in overflowRoutes)Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(pair.Value,
+            pair.Key==vm.Page?L("Current page","الصفحة الحالية"):"");
+        UpdateRailMotion();
+        var selected=railButtons.TryGetValue(vm.Page,out var chosen)?chosen:navMore;
+        UpdateNavigationWave(selected);
+        if(selected!=null&&lastFocusedRailPage!=vm.Page)
+        {
+            var requested=vm.Page;
+            lastFocusedRailPage=requested;
+            DispatcherQueue.TryEnqueue(()=>{if(!closed&&vm.Page==requested&&lastFocusedRailPage==requested)
+                selected.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=IsMotionAllowed,HorizontalAlignmentRatio=.5});});
         }
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
         shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);}));
         shortcuts.Children.Add(QuickSearchButton());
+        if(!captionAttached)
+        {
+            var appearanceButton=Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
+            Tip(appearanceButton,L("Interface appearance","مظهر الواجهة"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appearanceButton,"Ouzen.Toolbar.Appearance");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(appearanceButton,L("System title bar toolbar","أدوات شريط عنوان النظام"));
+            shortcuts.Children.Add(appearanceButton);
+        }
         shortcuts.Children.Add(QuickToolsButton());
         if (width>1000)
             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
@@ -249,7 +271,7 @@ internal sealed partial class MainWindow
         Find<FontIcon>("SearchGlyph").Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Find<FontIcon>("SearchGlyph").HorizontalAlignment = Ar ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         // Search width is determined by the star column, with the native
-        // caption buttons no longer occupying client space.
+        // caption buttons occupying only their separate title band.
         if (library)
         {
             foreach (bool isGallery in new[] {false, true})
@@ -284,10 +306,11 @@ internal sealed partial class MainWindow
             return;
         }
         var title = Stack(4);
+        // The heading itself already uses Reading (RTL mirrors logical Left).
         title.HorizontalAlignment=HorizontalAlignment.Left;
         string subtitle=vm.Page switch
         {
-            "home"=>L("Customize your desktop and make it yours.", "تحكّم بسطح مكتبك وخصّصه بطريقتك."),
+            "home"=>L("Customize your Windows desktop your way.","تخصيص مظهر سطح مكتب Windows بالطريقة التي تناسبك."),
             "widgets" when widgetEditor=>L("Drag to move. Resize with the corner handle.", "اسحب الويدجت لتحريكه أو اسحب الزاوية لتغيير حجمه."),
             "widgets"=>L("Add useful tools to your desktop.", "أضف أدوات تفاعلية إلى سطح مكتبك."),
             "dock"=>L("Customize your application dock.", "رتّب تطبيقاتك واضبط شكل الشريط وموقعه."),
@@ -300,7 +323,7 @@ internal sealed partial class MainWindow
             "settings"=>L("Configure Ouzen Desktop.", "خصّص تجربة استخدام البرنامج."),
             _=>"Your Desktop, Your Rules."
         };
-        string pageTitle=vm.Page=="home"?L("Welcome to Ouzen Desktop","مرحبًا بك في Ouzen Desktop"):
+        string pageTitle=vm.Page=="home"?L("Dashboard","لوحة التحكم الرئيسية"):
             vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):RouteCaption(vm.Page);
         title.Children.Add(Txt(pageTitle,compact?23:28,true,fg,true));
         if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted));

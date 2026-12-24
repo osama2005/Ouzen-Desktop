@@ -22,15 +22,15 @@ internal sealed partial class MainWindow
             frame.StopAnimation("Scale");
             frame.Opacity=1;frame.Scale=System.Numerics.Vector3.One;
             if(!IsMotionAllowed)return;
-            // Render-thread only, with the outer rail edge as anchor (right in
-            // Arabic). No timer or repeated layout invalidation.
+            // Render-thread transition for the compact top navigation row.
+            // No timer or repeated layout invalidation.
             var compositor=frame.Compositor;
             var ease=compositor.CreateCubicBezierEasingFunction(new(.18f,.78f),new(.26f,1f));
             var enter=compositor.CreateVector3KeyFrameAnimation();
             enter.Duration=TimeSpan.FromMilliseconds(190);
             enter.InsertKeyFrame(0,new(collapsed ? .97f : .94f,1,1));
             enter.InsertKeyFrame(1,System.Numerics.Vector3.One,ease);
-            frame.CenterPoint=new(Ar ? (float)Math.Max(0,RailWidth-rail.Margin.Left-rail.Margin.Right) : 0,0,0);
+            frame.CenterPoint=new((float)Math.Max(0,rail.ActualWidth/2),0,0);
             frame.StartAnimation("Scale",enter);
             var fade=compositor.CreateScalarKeyFrameAnimation();
             fade.Duration=TimeSpan.FromMilliseconds(145);
@@ -38,7 +38,7 @@ internal sealed partial class MainWindow
             fade.InsertKeyFrame(1,1f,ease);
             frame.StartAnimation("Opacity",fade);
         }
-        catch(Exception e) { Program.Log("Sidebar motion unavailable "+e.Message); }
+        catch(Exception e) { Program.Log("Top menu motion unavailable "+e.Message); }
     }
     void PlayWorkspaceSound()
     {
@@ -68,7 +68,7 @@ internal sealed partial class MainWindow
             }
             CompositionTarget.Rendering+=Frame;
         }
-        // Only animate the new content. The sidebar and all controls stay interactive.
+        // Only animate the new content. The top menu and all controls stay interactive.
         try
         {
             var content=Find<Grid>("ContentArea");

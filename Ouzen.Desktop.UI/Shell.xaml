@@ -7,23 +7,34 @@
         <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF"/>
     </UserControl.Resources>
     <Grid x:Name="Root" Background="#F1F2F6">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="188"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <Grid x:Name="Rail" Background="#F8F8FF" Margin="5,3,2,6" CornerRadius="0" BorderThickness="0" BorderBrush="#CDCFE7">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <Grid x:Name="Brand" Height="48" Padding="3,4,3,5"/>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="Navigation" Padding="3,5" Spacing="4"/>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <!-- Compact reference-inspired horizontal navigation. Its curved
+             selection lives behind the real, focusable route buttons. -->
+        <Grid x:Name="Rail" Grid.Row="0" Height="58" Margin="8,5,8,0"
+              FlowDirection="LeftToRight" Background="#25292A">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="Brand" Visibility="Collapsed"/>
+            <ScrollViewer x:Name="NavigationScroll" Grid.Column="1"
+                          HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Stretch">
+                <Grid x:Name="NavigationTrack" FlowDirection="LeftToRight">
+                    <Canvas x:Name="NavigationWave" IsHitTestVisible="False"/>
+                    <StackPanel x:Name="Navigation" Padding="11,1,11,9" Spacing="7"
+                                Orientation="Horizontal" VerticalAlignment="Center"/>
+                </Grid>
             </ScrollViewer>
-            <StackPanel Grid.Row="2" x:Name="Foot" Padding="3,3,3,6" Spacing="2"/>
+            <StackPanel Grid.Column="2" x:Name="Foot" Orientation="Horizontal"
+                        Padding="0" Visibility="Collapsed"/>
         </Grid>
-        <Grid Grid.Column="1" x:Name="WorkspacePanel" Margin="2,5,8,8" CornerRadius="19" BorderThickness="1">
+        <Grid Grid.Row="1" x:Name="WorkspacePanel" Margin="8,0,8,8" CornerRadius="19" BorderThickness="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="46"/>
                 <RowDefinition Height="Auto"/>

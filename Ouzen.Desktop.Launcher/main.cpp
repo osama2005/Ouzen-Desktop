@@ -98,8 +98,10 @@ void finish() {
     answer.clear();
     update();
 }
-void save(J value) {
-    run({{"cmd", "save"}, {"state", std::move(value)}, {"revision", revisionNow}});
+void save(J value,bool applyWallpaper=false) {
+    J request={{"cmd","save"},{"state",std::move(value)},{"revision",revisionNow}};
+    if(applyWallpaper)request["applyWallpaper"]=true;
+    run(std::move(request));
 }
 bool confirm(const wchar_t *message) {
     return MessageBoxW(host, message, L"Ouzen Desktop",
@@ -109,7 +111,8 @@ void quit() {
     if (busy || waiting)
         return;
     if (flag(state, "confirmExit", true) &&
-        !confirm(tr(L"Exit and restore Windows settings?", L"الخروج واستعادة إعدادات ويندوز؟")))
+        !confirm(tr(L"Exit Ouzen? Still wallpapers will remain. Live wallpapers and temporary desktop changes will stop.",
+                    L"الخروج من أوزن؟ ستبقى الخلفيات الثابتة، وتتوقف الخلفيات المتحركة وتُستعاد تغييرات سطح المكتب المؤقتة.")))
         return;
     exitAfter = true;
     run({{"cmd", "exit"}});
@@ -158,7 +161,7 @@ void chooseWall() {
                      {"volume", 0},
                      {"loop", true}}}};
     s["interval"] = 0;
-    save(std::move(s));
+    save(std::move(s),true);
 }
 void removeWall() {
     if (!confirm(tr(L"Restore the original Windows wallpaper on all displays?",
@@ -324,7 +327,7 @@ void build() {
         add(safe ? tr(L"Leave safe mode", L"مغادرة الوضع الآمن") : tr(L"Enter safe mode", L"تشغيل الوضع الآمن"),
             [] { run({{"cmd", "safe"}, {"value", !safe}, {"revision", revisionNow}}); });
         add(tr(L"Open diagnostic folder", L"فتح مجلد التشخيص"), logs);
-        add(tr(L"Exit and restore Windows", L"خروج واستعادة إعدادات ويندوز"), quit);
+        add(tr(L"Exit Ouzen", L"خروج من أوزن"), quit);
     }
 }
 void fonts() {
@@ -357,8 +360,33 @@ void fonts() {
     bold = make(19, FW_SEMIBOLD);
     title = make(27, FW_SEMIBOLD);
 }
-constexpr COLORREF bg = RGB(25, 28, 36), side = RGB(34, 38, 48), surface = RGB(37, 41, 50),
-                   accent = RGB(40, 126, 255), fg = RGB(244, 245, 247), muted = RGB(169, 175, 186);
+// Quick remains the independent, low-resource native fallback. Its fixed
+// brand palette does not read, write or replace the full editor's saved
+// appearance. This is the same charcoal and actual #E8FF39 logo accent.
+struct QuickColours {
+    COLORREF bg, side, surface, pressedSurface, accent, pressedAccent, fg, muted, controlInk, disabledInk, onAccent, ok, warning;
+};
+constexpr QuickColours logoColours{
+    RGB(23, 26, 27), RGB(24, 27, 29), RGB(46, 49, 51), RGB(64, 68, 70),
+    RGB(232, 255, 57), RGB(205, 229, 46), RGB(245, 246, 241), RGB(188, 193, 190),
+    RGB(245, 246, 241), RGB(188, 193, 190), RGB(21, 24, 20), RGB(54, 179, 126), RGB(240, 180, 76)
+};
+QuickColours quickColours() {
+    // Owner-drawn controls retain their BUTTON roles, keyboard focus and
+    // native high-contrast system colors; styling must never hide a command.
+    HIGHCONTRASTW hc{};
+    hc.cbSize = sizeof(hc);
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON)) {
+        auto window = GetSysColor(COLOR_WINDOW);
+        auto face = GetSysColor(COLOR_BTNFACE);
+        auto text = GetSysColor(COLOR_WINDOWTEXT);
+        auto selected = GetSysColor(COLOR_HIGHLIGHT);
+        auto selectedText = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        return {window, window, face, face, selected, selected, text, text,
+                GetSysColor(COLOR_BTNTEXT), GetSysColor(COLOR_GRAYTEXT), selectedText, text, text};
+    }
+    return logoColours;
+}
 RECT rect(int x, int y, int w, int h) {
     if (ar)
         x = W - x - w;
@@ -381,16 +409,17 @@ void drawText(HDC dc, RECT r, const wstring &text, HFONT font, COLORREF color, b
     SelectObject(dc, old);
 }
 void paint(HDC dc) {
+    const auto colors = quickColours();
     RECT area;
     GetClientRect(host, &area);
-    fill(dc, area, bg);
-    fill(dc, rect(0, 0, 205, H), side);
+    fill(dc, area, colors.bg);
+    fill(dc, rect(0, 0, 205, H), colors.side);
     auto ir = rect(17, 24, 34, 34);
     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
-    drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, fg);
-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.9.0", L"واجهة خفيفة  ·  1.9.0"), regular, muted);
-    drawText(dc, rect(235, 20, 402, 45), label(page), title, fg);
-    auto c = connected ? RGB(54, 179, 126) : RGB(240, 180, 76);
+    drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, colors.fg);
+    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.10.0", L"واجهة خفيفة  ·  1.10.0"), regular, colors.muted);
+    drawText(dc, rect(235, 20, 402, 45), label(page), title, colors.fg);
+    auto c = connected ? colors.ok : colors.warning;
     drawText(dc, rect(622, 26, 142, 34),
              connected ? tr(L"Connected", L"متصل")
              : busy    ? tr(L"Connecting…", L"جارٍ الاتصال")
@@ -404,7 +433,7 @@ void paint(HDC dc) {
         tr(L"Files stay in their original folders.", L"تبقى ملفاتك في مجلداتها الأصلية."),
         tr(L"Select a profile to switch to manual control.", L"اختيار وضع يوقف التبديل التلقائي."),
         tr(L"Language, performance and startup diagnostics", L"اللغة والأداء وتشخيص بدء التشغيل")};
-    drawText(dc, rect(235, 65, 531, 38), captions[page], regular, muted);
+    drawText(dc, rect(235, 65, 531, 38), captions[page], regular, colors.muted);
     wstring hint = waiting ? tr(L"Opening the full interface…", L"جارٍ فتح الواجهة الكاملة…")
                    : busy  ? tr(L"Working…", L"جارٍ التنفيذ…")
                            : notice;
@@ -412,7 +441,7 @@ void paint(HDC dc) {
         hint = tr(L"Use the tray icon to reopen Ouzen or exit completely.",
                   L"يمكنك إعادة الفتح أو الخروج بالكامل من الأيقونة بجوار الساعة.");
     drawText(dc, rect(235, 411, 531, 43), hint, regular,
-             !waiting && !busy && !notice.empty() ? RGB(240, 180, 76) : muted, false, true);
+             !waiting && !busy && !notice.empty() ? colors.warning : colors.muted, false, true);
 }
 void symbol(HDC dc, int id, RECT r, COLORREF color) {
     int x = ar ? r.right - px(33) : px(14), y = (r.bottom - px(20)) / 2;
@@ -477,14 +506,18 @@ void button(DRAWITEMSTRUCT *d) {
     auto r = d->rcItem;
     wchar_t text[300];
     GetWindowTextW(d->hwndItem, text, 300);
+    const auto colors = quickColours();
     bool nav = id < 10, selected = id == page + 1;
-    bool press = d->itemState & ODS_SELECTED;
-    auto color = press      ? RGB(48, 95, 166)
-                 : selected ? RGB(45, 69, 104)
-                 : nav      ? side
-                 : id == 30 ? RGB(31, 100, 201)
-                            : surface;
-    fill(dc, r, nav ? side : bg);
+    bool press = (d->itemState & ODS_SELECTED) != 0;
+    bool disabled = (d->itemState & ODS_DISABLED) != 0;
+    bool highlighted = !disabled && (selected || id == 30);
+    auto color = highlighted ? (press ? colors.pressedAccent : colors.accent)
+                 : press && !disabled ? colors.pressedSurface
+                 : nav ? colors.side : colors.surface;
+    // Logo lime is intentionally bright; every selected/primary label and
+    // selected icon uses dark ink, never white-on-lime.
+    auto ink = highlighted ? colors.onAccent : disabled ? colors.disabledInk : nav ? colors.fg : colors.controlInk;
+    fill(dc, r, nav ? colors.side : colors.bg);
     auto old = SelectObject(dc, GetStockObject(DC_BRUSH));
     auto pen = SelectObject(dc, GetStockObject(NULL_PEN));
     SetDCBrushColor(dc, color);
@@ -499,7 +532,7 @@ void button(DRAWITEMSTRUCT *d) {
             strip.right = px(3);
         strip.top += px(9);
         strip.bottom -= px(9);
-        fill(dc, strip, accent);
+        fill(dc, strip, highlighted ? colors.onAccent : colors.accent);
     }
     if (d->itemState & ODS_FOCUS) {
         RECT k = r;
@@ -507,14 +540,14 @@ void button(DRAWITEMSTRUCT *d) {
         DrawFocusRect(dc, &k);
     }
     if (nav) {
-        symbol(dc, id, r, selected ? RGB(130, 182, 255) : muted);
+        symbol(dc, id, r, highlighted ? colors.onAccent : colors.muted);
         if (ar)
             r.right -= px(32);
         else
             r.left += px(32);
     }
     InflateRect(&r, -px(14), 0);
-    drawText(dc, r, text, selected || id == 30 ? bold : regular, (d->itemState & ODS_DISABLED) ? muted : fg,
+    drawText(dc, r, text, selected || id == 30 ? bold : regular, ink,
              id >= 30);
 }
 void place(int id, const wstring &text, int x, int y, int w, int h, bool enabled) {
@@ -656,6 +689,11 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         switch (m) {
         case WM_ERASEBKGND:
             return 1;
+        case WM_SYSCOLORCHANGE:
+        case WM_SETTINGCHANGE:
+            if (host)
+                RedrawWindow(host, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_NOERASE);
+            break;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             auto dc = BeginPaint(h, &ps);
@@ -806,7 +844,7 @@ int launch() {
     modern = fullOnly || !quickOnly;
     if (modern && route < 0)
         page = 0;
-    record("1.9.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+    record("1.10.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW wc{};
     wc.hInstance = instance;

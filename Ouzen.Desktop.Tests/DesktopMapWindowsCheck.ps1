@@ -61,6 +61,20 @@ public static class MapQaNative {
  }
  public static uint Pid(IntPtr h){uint p;GetWindowThreadProcessId(h,out p);return p;}
  public static IntPtr[] Owned(uint pid){var list=new List<IntPtr>();EnumWindows((h,d)=>{if(Pid(h)==pid&&IsWindowVisible(h))list.Add(h);return true;},IntPtr.Zero);return list.ToArray();}
+ public static IntPtr PecoSettingsWindow(uint pid,bool visibleOnly){
+  IntPtr result=IntPtr.Zero;
+  EnumWindows((h,d)=>{
+   if(Pid(h)!=pid||(visibleOnly&&!IsWindowVisible(h)))return true;
+   var cls=new System.Text.StringBuilder(128);GetClassName(h,cls,cls.Capacity);
+   if(cls.ToString()=="PecoFence.Settings"){result=h;return false;}
+   return true;
+  },IntPtr.Zero);
+  return result;
+ }
+ public static bool ClosePecoSettings(uint pid){
+  var h=PecoSettingsWindow(pid,true);
+  return h!=IntPtr.Zero&&PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
+ }
  public static void Focus(IntPtr h){ShowWindow(h,3);SetForegroundWindow(h);}
 }
 '@
@@ -256,7 +270,7 @@ try{
  $fixtureGroup=@{id='map-group';type='group';name='Map Group';enabled=$true;x=50;y=244;width=205;height=120;items=@();locked=$false}
  $fixtureClock=@{id='map-clock';type='clock';name='Map Clock';enabled=$true;x=340;y=120;width=200;height=110;face='studio';autoGrid=$false}
  $fixtureLocked=@{id='map-locked';type='notes';name='Map Fixed';enabled=$true;x=40;y=40;width=190;height=110;locked=$true;face='studio';text="Synthetic only"}
- $fixtureDock=@{id='map-dock';type='dock';name='Map Dock';enabled=$true;side='bottom';edge=18;icon=32;spacing=12;items=@((Join-Path $env:WINDIR 'explorer.exe'));replaceBar=$false;autohide=$false}
+ $fixtureDock=@{id='map-dock';type='dock';desktopOnly=$false;name='Map Dock';enabled=$true;side='bottom';edge=18;icon=32;spacing=12;items=@((Join-Path $env:WINDIR 'explorer.exe'));replaceBar=$false;autohide=$false}
  $seed=@{schema=1;lang=$Language;profile='desktop';tray=$true;confirmExit=$false;hideIcons=$false;organizerStartup=$false;
   githubUpdates=$false;autoUpdates=$false;startup=$false;automatic=$false;walls=@{};rules=@();widgets=@($fixtureClock,$fixtureLocked);docks=@($fixtureDock);groups=@($fixtureGroup)}
  [IO.File]::WriteAllText($settings,($seed|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
@@ -312,7 +326,19 @@ try{
   Invoke-Button (L 'Enable organizer' 'تفعيل المنظّم')
   Invoke-Button (L 'Continue' 'متابعة')
   Wait-For {Get-Process pecofence -ErrorAction SilentlyContinue} 'Embedded organizer did not start' 40
-  Wait-For {Exists (L 'New fence' 'لوحة جديدة') $false 'Button'} 'Organizer controls not ready' 60
+  Wait-For {@(Find-Owned 'Ouzen.Organizer.OriginalSettings' $true 'Button'|Where-Object {$_.Current.IsEnabled}).Count-eq1} 'Organizer controls not ready' 60
+  $pe=@(Get-Process pecofence -ErrorAction SilentlyContinue)
+  if($pe.Count-ne1-or$pe[0].Path-ine(Join-Path $app 'OrganizerEngine\pecofence.exe')){throw 'Expected exact bundled PecoFence process'}
+  $nativePid=[uint32]$pe[0].Id
+  $nativeLog=Join-Path $env:LOCALAPPDATA 'OuzenOrganizer\pecofence.log'
+  Wait-For {
+   [MapQaNative]::PecoSettingsWindow($nativePid,$true)-ne[IntPtr]::Zero-and
+    (Test-Path -LiteralPath $nativeLog)-and
+    @(Select-String -LiteralPath $nativeLog -SimpleMatch 'settings: page drawn' -ErrorAction SilentlyContinue).Count-gt0
+  } 'Native PecoFence settings did not open and draw on activation' 60
+  if(![MapQaNative]::ClosePecoSettings($nativePid)){throw 'Could not close exact native settings window'}
+  Wait-For {[MapQaNative]::PecoSettingsWindow($nativePid,$false)-eq[IntPtr]::Zero} 'Native settings did not close' 20
+  Write-Host 'PASS original PecoFence settings opened automatically before map operations'
   $title='Ouzen-Map-Fence-'+[Guid]::NewGuid().ToString('N')
   $null=Peco @('fence','create','--title',$title)
   $f=Fence-Live $title

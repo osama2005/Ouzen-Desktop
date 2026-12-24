@@ -7,11 +7,17 @@ internal sealed partial class MainWindow
  ("Minimal White","#215F9F","#FFFFFF","minimal",true),("Graphite","#647788","#2C3036","classic",false),("Midnight","#4058AC","#151930","rounded",false),
  ("Ocean","#027EA0","#0A3345","glass",false),("Forest","#248660","#183D31","modern",false),("Sunset","#C74E31","#3E2230","rounded",false),
  ("Anime","#CE4D92","#271D3C","glass",false),("Gaming","#2969CE","#121722","outline",false),("AMOLED","#008871","#000000","minimal",false),
- ("Purple","#8453C9","#2E2042","rounded",false),("Nordic","#3F708A","#E6EDF1","classic",true),("Classic Windows","#1657AA","#D3D8DB","classic",true)];
+ ("Purple","#8453C9","#2E2042","rounded",false),("Nordic","#3F708A","#E6EDF1","classic",true),("Classic Windows","#1657AA","#D3D8DB","classic",true),
+ (LimeTheme.Name,LimeTheme.Accent,LimeTheme.Background,"modern",false)];
+    static int DefaultThemeIndex => Array.FindIndex(Palettes,x=>x.name==LimeTheme.Name);
+    int ThemeIndex(string name) { int i=Array.FindIndex(Palettes,x=>x.name==name);return i<0?DefaultThemeIndex:i; }
+    string ThemeCaption(Obj theme)=>LimeTheme.IsPreset(theme)?L("Ouzen Lime (Dark)","أوزن ليموني (داكن)"):theme.S("name");
+    string CurrentInterfaceTheme()=>S.S("workspacePalette")==LimeTheme.Palette&&S.S("appearance")==LimeTheme.Mode&&
+        LimeTheme.FollowsPalette(LimeTheme.Palette,S.S("accent",LimeTheme.FollowPalette))?LimeTheme.Name:S.S("theme");
     static Obj BuiltInThemePreset(int i)
     {
         var x = Palettes[i];
-        var value = new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
+        var value = new Obj { { "v", 1 }, { "name", x.name }, { "accent", x.accent }, { "bg", x.bg }, { "fg", x.name==LimeTheme.Name ? LimeTheme.Foreground : x.light ? "#152031" : "#F4F5F7" }, { "appearance", x.light ? "light" : "dark" }, { "style", x.style }, { "limit", i == 10 ? 15 : 60 } };
         return value;
     }
     int themeFilter;
@@ -74,13 +80,16 @@ internal sealed partial class MainWindow
     void Themes()
     {
         var saved = db.Load("themes");
-        chosenTheme ??= saved.GetValueOrDefault(S.S("theme")) ?? BuiltInThemePreset(Math.Max(0, Array.FindIndex(Palettes, x => x.name == S.S("theme"))));
+        var current=CurrentInterfaceTheme();
+        chosenTheme ??= current==LimeTheme.Name&&S.S("workspacePalette")==LimeTheme.Palette
+            ? BuiltInThemePreset(DefaultThemeIndex)
+            : saved.GetValueOrDefault(current)??BuiltInThemePreset(ThemeIndex(current));
         var t = chosenTheme;
-        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(BuiltInThemePreset(0)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Reset", "استعادة"), async () => { chosenTheme = BuiltInThemePreset(0); await ApplyTheme(chosenTheme, true, false, true, true, false, false); })));
+        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(BuiltInThemePreset(DefaultThemeIndex)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Default interface", "المظهر الافتراضي"), async () => { chosenTheme = BuiltInThemePreset(DefaultThemeIndex); await ApplyTheme(chosenTheme, true, false, false, false, false, false); })));
         heading.Children.Add(Btn(L("Create colors from wallpaper","إنشاء ألوان من الخلفية"),ThemeFromWallpaper,false,"\uE790"));
         string[] filters=Ar?["الكل","مدمجة","محفوظة","داكنة","فاتحة"]:["All","Built-in","Saved","Dark","Light"];
         heading.Children.Add(FilterBar(filters,themeFilter,i=>{themeFilter=i;Draw();}));
-        var p = Inspect(t.S("name"));
+        var p = Inspect(ThemeCaption(t));
         bool hasFile = t.S("file") != "";
         if (hasFile)
         {
@@ -113,16 +122,17 @@ internal sealed partial class MainWindow
             await Task.Run(() => Packages.Write(dest.Path, t));
             Warn(L("Theme exported.", "تم تصدير الثيم."), true);
         });
-        if (saved.ContainsKey(t.S("name")))
+        if (saved.TryGetValue(t.S("name"),out var savedChoice)&&Node.DeepEquals(savedChoice,t)&&!LimeTheme.IsPreset(t))
             ButtonFull(p, L("Remove local theme", "إزالة الثيم المحلي"), async () => { if (await Confirm(L("Remove theme?", "إزالة الثيم؟"))) { db.Exec("DELETE FROM saved WHERE kind='themes' AND name=$p0", t.S("name")); chosenTheme = null; Draw(); } });
         var cards = new List<UIElement>();
-        int[] indices=[0,1,2,5,8,9,10,3,6,7,4,11,12,13,14];
-        var catalogue=indices.Select(BuiltInThemePreset).Concat(saved.Values);
-        foreach(var item in catalogue)
+        int[] indices=[DefaultThemeIndex,0,1,2,5,8,9,10,3,6,7,4,11,12,13,14];
+        var catalogue=indices.Select(i=>(item:BuiltInThemePreset(i),custom:false)).Concat(saved.Values.Select(v=>(item:v,custom:true)));
+        foreach(var (item,custom) in catalogue)
         {
             var name=item.S("name");
-            bool custom=saved.ContainsKey(name);
-            if(!name.Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)||
+            string caption=ThemeCaption(item);
+            if(custom && Palettes.Any(p=>p.name==name))caption += L(" (saved)"," (محفوظ)");
+            if(!(name+" "+caption).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)||
                 themeFilter==1&&custom||themeFilter==2&&!custom||themeFilter==3&&item.S("appearance")!="dark"||themeFilter==4&&item.S("appearance")!="light")continue;
             var tile=new Grid {Height=Math.Clamp(WidthAvailable*(WorkspaceDensity=="compact"?.18:.22),126,198),Background=Brush(item.S("bg")),CornerRadius=new(12)};
             var path=item.S("file");
@@ -150,12 +160,12 @@ internal sealed partial class MainWindow
                 demo.Children.Add(new Border{Height=6,Width=72,CornerRadius=new(6),HorizontalAlignment=HorizontalAlignment.Left,Background=Brush(item.S("accent"))});
                 tile.Children.Add(demo);
             }
-            bool selected=name==t.S("name");
+            bool selected=Node.DeepEquals(item,t);
             if(selected)tile.Children.Add(CheckMark());
-            var row=Pair(Txt(name,15,true,fg),new Border{Background=Brush(item.S("accent")),Width=14,Height=14,CornerRadius=new(8)});
+            var row=Pair(Txt(caption,15,true,fg),new Border{Background=Brush(item.S("accent")),Width=14,Height=14,CornerRadius=new(8)});
             row.FlowDirection=Reading;
             tile.Children.Add(new Border {Child=row,Background=WorkspaceSurfaceBrush(),Padding=new Thickness(12,9,12,10),CornerRadius=new(0,0,12,12),VerticalAlignment=VerticalAlignment.Bottom});
-            cards.Add(Tile(name,tile,()=>{chosenTheme=item;Draw();},selected,0));
+            cards.Add(Tile(caption,tile,()=>{chosenTheme=item;Draw();},selected,0));
         }
         if(cards.Count==0)items.Children.Add(Hint(L("No matching themes.","لا توجد ثيمات مطابقة.")));
         else items.Children.Add(Across(cards,WidthAvailable>=591?3:2,13));
@@ -168,7 +178,7 @@ internal sealed partial class MainWindow
         {
             s["appearance"] = t.S("appearance");
             s["accent"] = t.S("accent");
-            s["workspacePalette"] = "theme";
+            s["workspacePalette"] = LimeTheme.IsPreset(t)?LimeTheme.Palette:"theme";
             s["workspaceThemeBackground"] = t.S("bg");
             s["workspaceThemeForeground"] = t.S("fg");
         }
