@@ -7,7 +7,7 @@ Unicode true
 !endif
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
 !define APPNAME "Ouzen Desktop"
-Name "Ouzen Desktop 1.11.0"
+Name "Ouzen Desktop 1.12.0"
 OutFile "${OUTPUT}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
@@ -16,11 +16,11 @@ SetCompressorDictSize 8
 ShowInstDetails show
 ShowUninstDetails show
 ManifestDPIAware true
-VIProductVersion "1.11.0.0"
+VIProductVersion "1.12.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
-VIAddVersionKey /LANG=1033 "ProductVersion" "1.11.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "1.12.0"
 VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.11.0.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "1.12.0.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
 !define MUI_ICON "..\Assets\Ouzen.ico"
 !define MUI_UNICON "..\Assets\Ouzen.ico"
@@ -123,7 +123,7 @@ Section "Ouzen Desktop"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Safe mode.lnk" "$INSTDIR\Ouzen.Desktop.Core.exe" "--safe" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.11.0"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.12.0"
  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

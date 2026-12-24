@@ -71,6 +71,30 @@ internal sealed partial class MainWindow
     int WorkspaceGlass => S.B("accessContrast") ? 100 : Math.Clamp(AppearanceStyle.I("workspaceGlass",96),80,100);
     int WorkspaceIconSize => Math.Clamp(AppearanceStyle.I("workspaceIconSize",100),85,130);
     bool WorkspaceGlow => !S.B("accessContrast") && AppearanceStyle.B("workspaceGlow",true);
+    string WorkspaceNeonColor=>VisualDesignLogic.NeonColor(AppearanceStyle.S("workspaceGlowColor","palette"),WorkspacePrimaryFill);
+    double WorkspaceNeonStrength=>VisualDesignLogic.NeonStrength(WorkspaceGlow,AppearanceStyle.I("workspaceGlowIntensity",50),
+        light,vm.Safe||vm.Active is "gaming" or "battery"||S.S("quality")=="low"||AdaptiveMotionReduced||
+        ReadCaptionHighContrast()!=false);
+    // Use a cached effective value while painting the numerous regular
+    // controls; only the navigation compositor owns a blurred shadow.
+    double neonPolicyStrength;
+    string neonPolicyColor="#E8FF39";
+    string NeonEdge(string normal,double amount=.55)=>neonPolicyStrength>0&&ValidColor(normal)
+        ?Tint(normal,neonPolicyColor,Math.Clamp(neonPolicyStrength*amount,0,1)):normal;
+    void RefreshNeonPolicy(bool position=true)
+    {
+        neonPolicyStrength=WorkspaceNeonStrength;
+        neonPolicyColor=WorkspaceNeonColor;
+        if(position)
+        {
+            PositionNavigationWave();
+            if(navigationSelected!=null)
+                navigationSelected.BorderBrush=Brush(NeonEdge(RailHighlight,.7),
+                    neonPolicyStrength>0?(byte)220:S.B("accessContrast")?(byte)155:(byte)100);
+            if(neonHomeFrame is {IsLoaded:true}&&vm.Page=="home")
+                neonHomeFrame.BorderBrush=Brush(NeonEdge(border,.82));
+        }
+    }
     bool WorkspaceGradients => !S.B("accessContrast") && AppearanceStyle.B("workspaceGradients",true);
     double ContentInset => WorkspaceDensity switch {"compact"=>12,"wide"=>root.ActualWidth>=1200?28:16,_=>root.ActualWidth>=1200?22:16};
     double WorkspaceButtonRadius => WorkspaceButtonShape switch {"pill"=>25,"soft"=>9,_=>14};
@@ -273,6 +297,29 @@ internal sealed partial class MainWindow
         AutomationProperties.SetAutomationId(spacing,"Ouzen.Appearance.CardSpacing");
         var glow=Toggle(panel,L("Subtle selected highlight","توهج خفيف للتحديد"),draft.B("workspaceGlow",true),value=>{if(!rendering){draft["workspaceGlow"]=value;QueueAppearancePreview();}});
         AutomationProperties.SetAutomationId(glow,"Ouzen.Appearance.Glow");
+        string[] neonIds=["palette","lime","blue","violet","teal"];
+        var neonColor=Select(panel,L("Neon glow color","لون إضاءة النيون"),
+            Ar?new[]{"حسب لون الثيم","ليموني","أزرق كهربائي","بنفسجي","فيروزي"}:
+                new[]{"Match theme","Lime","Electric blue","Violet","Teal"},
+            Array.IndexOf(neonIds,draft.S("workspaceGlowColor","palette")),
+            i=>{draft["workspaceGlowColor"]=neonIds[i];QueueAppearancePreview();});
+        AutomationProperties.SetAutomationId(neonColor,"Ouzen.Appearance.Glow.Color");
+        bool adjustingNeon=false;
+        var intensity=RangeControl(panel,L("Neon intensity","شدة إضاءة النيون"),draft,
+            "workspaceGlowIntensity",50,0,100,"%",_=>{if(!adjustingNeon)QueueAppearancePreview();});
+        AutomationProperties.SetAutomationId(intensity,"Ouzen.Appearance.Glow.Intensity");
+        intensity.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>adjustingNeon=true),true);
+        void FinishNeon(){adjustingNeon=false;QueueAppearancePreview();}
+        intensity.AddHandler(UIElement.PointerReleasedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>FinishNeon()),true);
+        intensity.PointerCaptureLost+=(_,_)=>FinishNeon();
+        intensity.LostFocus+=(_,_)=>FinishNeon();
+        intensity.AddHandler(UIElement.KeyUpEvent,new Microsoft.UI.Xaml.Input.KeyEventHandler((_,_)=>FinishNeon()),true);
+        panel.Children.Add(Hint(L("The glow color is independent of your theme accent, Windows and individually customized widgets. Set intensity to zero or turn the highlight off for no glow. High contrast and resource-saving modes suppress the effect.",
+            "لون التوهج مستقل عن لون تمييز الثيم وويندوز والويدجت المخصّصة. اضبط الشدة على صفر أو أوقف التوهج لإلغائه. يُعطّل التأثير في التباين العالي وأوضاع توفير الموارد.")));
+        neonStatus=Hint("");
+        AutomationProperties.SetAutomationId(neonStatus,"Ouzen.Appearance.Glow.State");
+        panel.Children.Add(neonStatus);
+        SyncNeonStatus();
         var gradients=Toggle(panel,L("Quiet gradients","تدرجات هادئة"),draft.B("workspaceGradients",true),value=>{if(!rendering){draft["workspaceGradients"]=value;QueueAppearancePreview();}});
         AutomationProperties.SetAutomationId(gradients,"Ouzen.Appearance.Gradients");
 

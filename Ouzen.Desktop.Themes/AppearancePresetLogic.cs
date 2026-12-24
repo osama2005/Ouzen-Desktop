@@ -15,7 +15,7 @@ internal static class AppearancePresetLogic
         "appearance","workspacePalette","workspaceThemeBackground","workspaceThemeForeground",
         "accent","scale","arabicTypeface","uiSounds","compact","expandSidebarOnNarrow","reduceMotion","reduce",
         "workspaceGlass","workspaceIconSize","workspaceIconColor","workspaceDensity","workspaceGlow","workspaceButtonShape","workspaceGradients",
-        "workspaceAdaptiveGlass","workspaceCardRadius","workspaceSpacing"];
+        "workspaceAdaptiveGlass","workspaceCardRadius","workspaceSpacing","workspaceGlowColor","workspaceGlowIntensity"];
     static readonly HashSet<string> BoolKeys=new(StringComparer.Ordinal){
         "uiSounds","compact","expandSidebarOnNarrow","reduceMotion","reduce","workspaceGlow","workspaceGradients","workspaceAdaptiveGlass"};
     static bool IsChoice(string value,params string[] choices)=>choices.Contains(value,StringComparer.Ordinal);
@@ -42,11 +42,11 @@ internal static class AppearancePresetLogic
     {
         if(node is not JsonValue value)return false;
         if(BoolKeys.Contains(key))return value.TryGetValue<bool>(out _);
-        if(key is "scale" or "workspaceGlass" or "workspaceIconSize")
+        if(key is "scale" or "workspaceGlass" or "workspaceIconSize" or "workspaceGlowIntensity")
         {
             if(!value.TryGetValue<int>(out var n))return false;
             return key switch{"scale"=>n is >=85 and <=135,"workspaceGlass"=>n is 80 or 88 or 96 or 100,
-                "workspaceIconSize"=>n is 85 or 100 or 115 or 130,_=>false};
+                "workspaceIconSize"=>n is 85 or 100 or 115 or 130,"workspaceGlowIntensity"=>n is >=0 and <=100,_=>false};
         }
         if(!value.TryGetValue<string>(out var text)||text is null)return false;
         return key switch
@@ -60,6 +60,7 @@ internal static class AppearancePresetLogic
             "workspaceButtonShape"=>IsChoice(text,"rounded","pill","soft"),
             "workspaceCardRadius"=>IsChoice(text,"inherit","square","rounded","soft"),
             "workspaceSpacing"=>IsChoice(text,"auto","tight","regular","relaxed"),
+            "workspaceGlowColor"=>IsChoice(text,"palette","lime","blue","violet","teal"),
             _=>false
         };
     }

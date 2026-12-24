@@ -316,7 +316,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.11.0  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
+            p.Children.Add(Hint("1.12.0  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -419,7 +419,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.11.0");
+        var p = Section("Ouzen Desktop   1.12.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

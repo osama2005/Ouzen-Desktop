@@ -11,7 +11,7 @@ internal sealed partial class MainWindow
     DesktopMapUndo? desktopMapUndo;
 
     string DesktopMapKind(DesktopMapLogic.Card c)=>c.Kind switch{
-        "widgets"=>L("Widget","ويدجت"),"docks"=>L("Dock","الشريط"),"fence"=>L("Fence","لوحة PecoFence"),_=>L("Panel","مجموعة")};
+        "widgets"=>L("Widget","ويدجت"),"docks"=>L("Dock","الشريط"),"fence"=>L("Fence","لوحة أوزن"),_=>L("Panel","مجموعة")};
     string DesktopMapMode(string id)=>id switch{
         "study"=>L("Study","الدراسة"),"work"=>L("Work","العمل"),"gaming"=>L("Gaming","الألعاب"),
         "minimal"=>L("Minimal","البسيط"),_=>L("Manual layout","ترتيب يدوي")};
@@ -48,8 +48,8 @@ internal sealed partial class MainWindow
         }
         card.Children.Add(Across(choices,WidthAvailable>=670?2:1,8));
         card.Children.Add(Hint(L(
-            "Templates reposition existing Ouzen widgets, floating docks and groups only. They do not delete, hide, launch or create applications or files. PecoFence panels move individually; locked, dynamic, hidden and replacement taskbar items are not moved.",
-            "تعيد القوالب توزيع ويدجت أوزن والأشرطة العائمة والمجموعات الموجودة فقط. لا تحذف أو تخفي أو تشغّل أو تنشئ تطبيقات أو ملفات. تُنقل لوحات PecoFence فرادى؛ لا تتحرك العناصر المقفلة والديناميكية والمخفية وشريط المهام البديل.")));
+            "Templates reposition existing Ouzen widgets, floating docks and groups only. They do not delete, hide, launch or create applications or files. Organizer fences move individually; locked, dynamic, hidden and replacement taskbar items are not moved.",
+            "تعيد القوالب توزيع ويدجت أوزن والأشرطة العائمة والمجموعات الموجودة فقط. لا تحذف أو تخفي أو تشغّل أو تنشئ تطبيقات أو ملفات. تُنقل لوحات أوزن فرادى؛ لا تتحرك العناصر المقفلة والديناميكية والمخفية وشريط المهام البديل.")));
     }
     async Task<DesktopMapLogic.Session> ReadDesktopMap()
     {
@@ -239,8 +239,8 @@ internal sealed partial class MainWindow
         },false,"\uE72C");
         AutomationProperties.SetAutomationId(reset,"Ouzen.DesktopMap.Reset");
         form.Children.Add(reset);
-        form.Children.Add(Hint(L("Floating docks snap to a screen edge. Manual widget placement turns off automatic grid positioning for that card. Existing PecoFence panels can move one at a time; their content is not changed. Fixed items appear faded.",
-            "تلتصق الأشرطة العائمة بحافة الشاشة. يوقف الوضع اليدوي الشبكة التلقائية للبطاقة نفسها. يمكن نقل لوحة PecoFence واحدة في كل مرة دون تغيير محتواها. تظهر العناصر الثابتة بلون باهت.")));
+        form.Children.Add(Hint(L("Floating docks snap to a screen edge. Manual widget placement turns off automatic grid positioning for that card. Existing Organizer fences can move one at a time; their content is not changed. Fixed items appear faded.",
+            "تلتصق الأشرطة العائمة بحافة الشاشة. يوقف الوضع اليدوي الشبكة التلقائية للبطاقة نفسها. يمكن نقل لوحة أوزن واحدة في كل مرة دون تغيير محتواها. تظهر العناصر الثابتة بلون باهت.")));
         dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title=L("Desktop Layout Studio","استوديو ترتيب سطح المكتب")+" · "+DesktopMapMode(template),
             Foreground=Brush(fg),Background=Brush(surface),BorderBrush=Brush(border),FlowDirection=Reading,
             Content=new ScrollViewer{Content=form,MaxHeight=Math.Max(185,root.ActualHeight-245),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,

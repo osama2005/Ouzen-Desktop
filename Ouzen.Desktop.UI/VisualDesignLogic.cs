@@ -17,6 +17,68 @@ internal static class VisualDesignLogic
         candidate=Math.Clamp(candidate,Math.Min(0,target),Math.Max(target,Math.Max(0,trackWidth-width)));
         return (float)candidate;
     }
+    internal readonly record struct NavigationMetrics(double Gap,double ButtonWidth,double LabelWidth);
+    // Account for both rail insets, the track padding and all inter-button gaps.
+    // A wider accessibility scale keeps the minimum readable capsule; the
+    // existing horizontal ScrollViewer keeps every route accessible on narrow screens.
+    internal static NavigationMetrics Navigation(double width,double outside,int slots,bool compactIcons,
+        bool compactDensity,double scale,int iconPercent)
+    {
+        width=double.IsFinite(width)?Math.Max(0,width):0;
+        outside=double.IsFinite(outside)?Math.Clamp(outside,0,32):8;
+        slots=Math.Clamp(slots,1,32);
+        scale=double.IsFinite(scale)?Math.Clamp(scale,.85,1.35):1;
+        iconPercent=Math.Clamp(iconPercent,85,130);
+        double gap=compactDensity?4:width<1080?5:8;
+        double icon=18*iconPercent/100d;
+        if(compactIcons)return new(gap,Math.Clamp(Math.Ceiling(icon+22),44,50),0);
+        double min=Math.Clamp(Math.Ceiling(92+28*(scale-1)+Math.Max(0,iconPercent-100)*.18),88,116);
+        double available=(width-2*outside-22-(slots-1)*gap)/slots;
+        double button=Math.Floor(Math.Clamp(available,min,178));
+        return new(gap,button,Math.Max(24,button-icon-22));
+    }
+    internal static int SettingsGroup(string id)=>id switch
+    {
+        "general" or "appearance" or "accessibility" or "shortcuts"=>0,
+        "performance" or "displays" or "storage" or "advanced"=>1,
+        "updates" or "notifications" or "changelog"=>2,
+        _=>3
+    };
+    internal static int[] SettingsOrder(IReadOnlyList<string> ids)
+    {
+        string[] preferred=["general","appearance","accessibility","shortcuts",
+            "performance","displays","storage","advanced","updates","notifications","changelog"];
+        return Enumerable.Range(0,ids.Count).OrderBy(i=>{
+            int position=Array.IndexOf(preferred,ids[i]);
+            return position<0?preferred.Length+i:position;
+        }).ToArray();
+    }
+    internal static bool UseHorizontalSectionMenu(double availableWidth)
+        => !double.IsFinite(availableWidth)||availableWidth<900;
+
+    // Glow is decorative only. The palette and selected capsule fill never
+    // change when a user chooses an independent illumination color.
+    internal static string NeonColor(string choice,string palette)=>choice switch
+    {
+        "lime"=>"#E8FF39","blue"=>"#45B7FF","violet"=>"#A98CFF","teal"=>"#33E6C4",
+        _=>Hex(palette)?palette:"#E8FF39"
+    };
+    internal static double NeonStrength(bool enabled,int intensity,bool light,bool blocked)
+        => !enabled||blocked?0:Math.Clamp(intensity,0,100)/100d*(light ? .35 : 1);
+    internal readonly record struct WaveLayout(double X,double Width,double Tail);
+    // Single tapered tail in the physical navigation track. Reserve the
+    // outline inset, then shorten the trail rather than crossing an edge.
+    internal static WaveLayout NeonWaveLayout(double left,double width,double track,bool rtl)
+    {
+        if(!double.IsFinite(left)||!double.IsFinite(width)||!double.IsFinite(track)||
+            width<=0||track<=0)return new(0,4,0);
+        left=Math.Clamp(left,0,track);width=Math.Min(width,track-left);
+        var leading=Math.Min(2,left);
+        var trailing=Math.Min(2,Math.Max(0,track-left-width));
+        double free=rtl?left-leading:track-left-width-trailing;
+        double tail=Math.Min(Math.Max(0,free),Math.Clamp(width*.70,28,92));
+        return new(left-leading-(rtl?tail:0),width+leading+trailing+tail,tail);
+    }
     internal static int Spacing(string preference,int fallback)=>preference switch{"tight"=>8,"regular"=>14,"relaxed"=>20,_=>fallback};
     internal static int CardRadius(string preference,int fallback)=>preference switch{"square"=>8,"rounded"=>17,"soft"=>24,_=>fallback};
     static bool Hex(string value)=>value.Length==7&&value[0]=='#'&&value.Skip(1).All(Uri.IsHexDigit);

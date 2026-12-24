@@ -1,8 +1,8 @@
 # Ouzen Desktop — English guide
 
-**Version 1.11.0 · Windows 10 22H2 / 11 (x64)**
+**Version 1.12.0 · Windows 10 22H2 / 11 (x64)**
 
-[Main README](README.md) · [العربية](README.ar.md) · [Screenshots](docs/screens/v1.11.0/README.md)
+[Main README](README.md) · [العربية](README.ar.md) · [Screenshots](docs/screens/v1.12.0/README.md)
 
 Install the EXE or extract the portable ZIP fully. Back up preferences before upgrading. Installed and portable editions share user settings and should not run together. Portable updates are manual.
 
@@ -92,6 +92,6 @@ Local browsing, previews and reviewed explicit file operations. Keep backups; ac
 
 The updater checks stable releases; it does not install without approval. Portable updates are manual.
 
-The exact package was built on hosted Windows Server 2025 and passed all 59 runtime lanes, including clean install and upgrade from 1.10.0 preserving fixture preferences, appearance, widget composition drag, dock, static wallpapers, file manager and embedded original organizer controls/lifecycle. Original overlapping-fence push and desktop-map exclusion were verified; moving an eligible non-overlapping real fence and guarded exact undo passed in both locales. Additional deterministic logic tests passed. Native ordinary-account window movement was unavailable on this hosted runner; elevated-window exclusion and refusal were verified. No physical HP, all multi-monitor setups, or FPS benchmark is asserted. See the per-feature boundaries in the changelog.
+The build passed on hosted Windows Server 2025, and all 61 same-package runtime lanes passed, including clean installation and upgrade from 1.11.0 with settings retained, native organizer controls matching Ouzen colors and typography, changing glow color/intensity, disabling glow, and preference restoration. Actual rendered intermediate tail positions and localized glow were observed in all 16 transitions across Arabic and English, at normal and narrow window widths, including reverse and rapid clicks. The original Windows animation setting was restored. The glow test measured 280 outside-capsule blue-enriched pixels per locale; no FPS measurement is claimed. Desktop, widgets, fixed wallpaper, files and dock were tested within hosted scope. Ordinary-account positive native window placement was unavailable; elevated-window exclusion and refusal were verified. No tests on the user’s HP, all Windows 10/11 devices or multiple physical displays; no FPS, startup-time or hardware performance benchmark.
 
 Hosted Windows verification does not establish performance or compatibility on every physical Windows 10/11 PC.

@@ -62,7 +62,7 @@ internal sealed partial class MainWindow
         b.Padding=new Thickness(pad);
         b.CornerRadius=new(WorkspaceTileRadius);
         b.Background=chosen?Brush(elevated):WorkspaceSurfaceBrush();
-        b.BorderBrush=Brush(chosen ? WorkspaceAccent : border);
+        b.BorderBrush=Brush(chosen ? NeonEdge(WorkspaceAccent,.60) : border);
         b.BorderThickness=new Thickness(chosen?2:1);
         b.Content=content;
         Tip(b,label);
@@ -89,7 +89,7 @@ internal sealed partial class MainWindow
         return new Border {Width=26,Height=26,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
             Margin=new(9),CornerRadius=new(15),Background=Brush(WorkspaceAccent),Child=Symbol("\uE73E",13,OnFill(WorkspaceAccent)),IsHitTestVisible=false};
     }
-    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false,string[]? automationIds=null)
+    FrameworkElement FilterBar(string[] names,int active,Action<int> choose,bool prominent=false,string[]? automationIds=null,bool revealSelection=false)
     {
         var strip=Strip(names.Select((name,i)=>{
             var button=Act(name,()=>{scroll.ChangeView(null,0,null,true);choose(i);},active==i);
@@ -111,7 +111,16 @@ internal sealed partial class MainWindow
             }
             return button;
         }).ToArray());
-        if(prominent)strip.FlowDirection=Reading;
+        strip.FlowDirection=Reading;
+        if(revealSelection&&strip.Content is StackPanel row&&active>=0&&active<row.Children.Count
+            &&row.Children[active] is FrameworkElement selected)
+        {
+            strip.Loaded+=(_,_)=>DispatcherQueue.TryEnqueue(()=>{
+                if(!closed&&strip.IsLoaded&&selected.IsLoaded)
+                    selected.StartBringIntoView(new BringIntoViewOptions{
+                        AnimationDesired=false,HorizontalAlignmentRatio=.5});
+            });
+        }
         return strip;
     }
     Slider RangeControl(StackPanel panel, string title, Obj data, string key, int value, int min, int max, string suffix, Action<int>? update=null)
@@ -169,25 +178,66 @@ internal sealed partial class MainWindow
     {
         var menu=Find<StackPanel>("Subnav");
         var panel=Find<ScrollViewer>("Subrail");
-        var automationIds=ids.Select(id=>(vm.Page=="settings"?"Ouzen.Settings.Tab.":"Ouzen.Section."+vm.Page+".")+id).ToArray();
-        if(root.ActualWidth-RailWidth<710)
+        bool settings=vm.Page=="settings";
+        var automationIds=ids.Select(id=>(settings?"Ouzen.Settings.Tab.":"Ouzen.Section."+vm.Page+".")+id).ToArray();
+        var order=settings?VisualDesignLogic.SettingsOrder(ids):Enumerable.Range(0,ids.Length).ToArray();
+        if(VisualDesignLogic.UseHorizontalSectionMenu(root.ActualWidth-RailWidth))
         {
-            heading.Children.Add(FilterBar(names,Array.IndexOf(ids,tab),i=>{tab=ids[i];JumpTop();},automationIds:automationIds));
+            // Preserve route IDs and reachable controls while the content
+            // receives the full width in a compact or restored window.
+            int selected=Array.FindIndex(order,i=>ids[i]==tab);
+            heading.Children.Add(FilterBar(order.Select(i=>names[i]).ToArray(),selected,
+                n=>{tab=ids[order[n]];JumpTop();},
+                automationIds:order.Select(i=>automationIds[i]).ToArray(),revealSelection:true));
             return;
         }
         panel.Background=Brush(surface);
-        panel.Width=Math.Clamp(root.ActualWidth*.155,180,236);
+        panel.BorderBrush=Brush(border);
+        panel.BorderThickness=new Thickness(1);
+        panel.Width=Math.Clamp(root.ActualWidth*.18,202,258);
         panel.Visibility=Visibility.Visible;
-        for(int i=0;i<ids.Length;i++)
+        menu.FlowDirection=Reading;
+        menu.Spacing=5;
+        menu.Padding=new Thickness(10,12,10,12);
+        int previousGroup=-1;
+        foreach(int i in order)
         {
             string id=ids[i];
-            var b=Act(names[i],()=>{tab=id;JumpTop();},id==tab,glyphs[i]);
+            if(settings)
+            {
+                int group=VisualDesignLogic.SettingsGroup(id);
+                if(group!=previousGroup)
+                {
+                    if(previousGroup>=0)menu.Children.Add(new Border{
+                        Height=1,Margin=new Thickness(4,6,4,4),Background=Brush(border),IsHitTestVisible=false});
+                    string groupLabel=group switch {
+                        0=>L("Your workspace","مساحة عملك"),
+                        1=>L("System and resources","النظام والموارد"),
+                        2=>L("Updates and support","التحديثات والدعم"),
+                        _=>L("More settings","إعدادات أخرى")};
+                    var groupTitle=Txt(groupLabel,11,true,muted,true);
+                    groupTitle.Margin=new Thickness(5,2,5,3);
+                    menu.Children.Add(groupTitle);
+                    previousGroup=group;
+                }
+            }
+            bool current=id==tab;
+            var b=Act(names[i],()=>{tab=id;JumpTop();},current,glyphs[i]);
             b.HorizontalContentAlignment=HorizontalAlignment.Left;
             b.HorizontalAlignment=HorizontalAlignment.Stretch;
-            b.Height=44;
+            b.MinHeight=Math.Max(ControlHeight,42*zoom);
+            b.Padding=new Thickness(10,6,10,6);
+            b.BorderThickness=new Thickness(1);
+            Tip(b,names[i]);
+            if(b.Content is StackPanel content&&content.Children.LastOrDefault() is TextBlock title)
+            {
+                title.MaxWidth=Math.Max(80,panel.Width-20-20-18*WorkspaceIconSize/100d-8-4);
+                title.TextTrimming=TextTrimming.CharacterEllipsis;
+                title.FontWeight=current?Microsoft.UI.Text.FontWeights.SemiBold:Microsoft.UI.Text.FontWeights.Normal;
+            }
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b,automationIds[i]);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,id==tab?L("Selected","محدد"):"");
-            if(id!=tab){ b.BorderThickness=new Thickness(0); b.Background=Brush(surface); }
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,current?L("Selected","محدد"):"");
+            if(!current){b.BorderBrush=Brush(border,S.B("accessContrast")?(byte)200:(byte)70);b.Background=Brush(surface);}
             menu.Children.Add(b);
         }
     }

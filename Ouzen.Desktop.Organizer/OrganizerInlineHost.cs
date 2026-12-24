@@ -14,6 +14,9 @@ internal sealed partial class MainWindow
     const uint ChildStyle=0x40000000,ClipChildren=0x02000000,ClipSiblings=0x04000000;
     const uint NoActivate=0x0010,NoZOrder=0x0004,ShowPos=0x0040,AsyncPos=0x4000;
     [StructLayout(LayoutKind.Sequential)] struct InlineRect { public int Left,Top,Right,Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct InlineThemeData { public nuint Tag; public uint Bytes; public nint Data; }
+    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",SetLastError=true)]
+    static extern nint InlineSendTheme(nint child,uint msg,nint sender,ref InlineThemeData data,uint flags,uint timeout,out nuint result);
     [DllImport("user32.dll",EntryPoint="CreateWindowExW",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern nint InlineCreate(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint instance,nint param);
     [DllImport("user32.dll",EntryPoint="FindWindowExW",CharSet=CharSet.Unicode)]
@@ -38,6 +41,57 @@ internal sealed partial class MainWindow
     DateTime organizerInlineRequestAt;
     (int x,int y,int w,int h) organizerInlineHostBounds;
     readonly Dictionary<nint,(int x,int y,int w,int h)> organizerInlineChildBounds=new();
+    readonly Dictionary<nint,string> organizerInlineSkins=new();
+    readonly Dictionary<nint,DateTime> organizerInlineSkinRetry=new();
+    readonly record struct OrganizerSkinValues(bool Light,string Background,string Surface,string Elevated,string Border,
+        string Text,string Muted,string Accent,string Primary,string OnPrimary,string OnAccent,string Body,string Heading,
+        int Scale,int Radius,bool ReduceMotion,bool Contrast,string GlowColor,int GlowIntensity);
+    OrganizerSkinValues? organizerInlineSkinValues;
+    string organizerInlineSkinJson="";
+    string OrganizerSkinJson()
+    {
+        string id=AppearanceStyle.S("arabicTypeface","harmattan");
+        string family=Ar?(InstalledArabicFamily(id)??"Harmattan"):"Segoe UI";
+        string body=Ar&&(id is "ruqah" or "thuluth")?"Harmattan":family;
+        string primary=WorkspacePrimaryFill;
+        var current=new OrganizerSkinValues(light,Palette.Background,surface,elevated,border,fg,muted,WorkspaceAccent,
+            primary,OnFill(primary),OnFill(WorkspaceAccent),body,family,(int)Math.Round(zoom*100),
+            (int)Math.Round(WorkspaceButtonRadius),!IsMotionAllowed,S.B("accessContrast"),WorkspaceNeonColor,(int)Math.Round(Math.Clamp(WorkspaceNeonStrength,0,1)*100));
+        if(organizerInlineSkinValues==current)return organizerInlineSkinJson;
+        organizerInlineSkinValues=current;
+        organizerInlineSkinJson=new Obj {
+            {"light",current.Light},{"background",current.Background},{"surface",current.Surface},{"elevated",current.Elevated},{"border",current.Border},
+            {"text",current.Text},{"muted",current.Muted},{"accent",current.Accent},{"primary",current.Primary},
+            {"onPrimary",current.OnPrimary},{"onAccent",current.OnAccent},{"bodyFont",current.Body},{"headingFont",current.Heading},
+            {"scale",current.Scale},{"radius",current.Radius},{"reduceMotion",current.ReduceMotion},{"contrast",current.Contrast},
+            {"glowColor",current.GlowColor},{"glowIntensity",current.GlowIntensity}
+        }.ToJsonString();
+        return organizerInlineSkinJson;
+    }
+    void ApplyOrganizerSkin(nint child,uint pid,string skin)
+    {
+        if(child==0||!InlineVisible(child)||InlinePid(child,out uint actual)==0||actual!=pid)return;
+        if(organizerInlineSkins.TryGetValue(child,out string? prior)&&prior==skin)return;
+        if(organizerInlineSkinRetry.TryGetValue(child,out var retry)&&DateTime.UtcNow<retry)return;
+        organizerInlineSkinRetry[child]=DateTime.UtcNow.AddSeconds(1);
+        byte[] payload=System.Text.Encoding.UTF8.GetBytes(skin);
+        if(payload.Length==0||payload.Length>2048)return;
+        var pinned=GCHandle.Alloc(payload,GCHandleType.Pinned);
+        try{
+            var data=new InlineThemeData{Tag=0x4F555A53,Bytes=(uint)payload.Length,Data=pinned.AddrOfPinnedObject()};
+            // A stuck native engine must not hold the UI. The receiver
+            // acknowledges validation and queues browser work asynchronously.
+            if(InlineSendTheme(child,0x004A,organizerInlineHost,ref data,0x0003,100,out nuint result)!=0&&result==1)
+            {
+                organizerInlineSkins[child]=skin;
+                organizerInlineSkinRetry.Remove(child);
+            }
+        }finally{pinned.Free();}
+    }
+    void ClearOrganizerSkinCache()
+    {
+        organizerInlineSkins.Clear();organizerInlineSkinRetry.Clear();
+    }
 
     void InitializeOrganizerInline()
     {
@@ -120,7 +174,7 @@ internal sealed partial class MainWindow
             {
                 organizerInlineHost=InlineCreate(0,"Static",InlineHostName,ChildStyle|ClipChildren|ClipSiblings,0,0,1,1,hwnd,0,0,0);
                 if(organizerInlineHost==0)throw new IOException(L("Could not create the organizer panel.","تعذر إنشاء لوحة التنظيم."));
-                organizerInlineHostBounds=default;organizerInlineChildBounds.Clear();ResetOrganizerInlineRetry();
+                organizerInlineHostBounds=default;organizerInlineChildBounds.Clear();ClearOrganizerSkinCache();ResetOrganizerInlineRetry();
             }
             var bounds=(x,y,right-x,bottom-y);
             if(!organizerInlineShown||organizerInlineHostBounds!=bounds)
@@ -131,8 +185,11 @@ internal sealed partial class MainWindow
             }
             uint pid=InlineEnginePid();
             if(pid==0)return;
-            if(organizerInlineEngine!=pid){organizerInlineEngine=pid;ResetOrganizerInlineRetry();organizerInlineChildBounds.Clear();}
+            if(organizerInlineEngine!=pid){organizerInlineEngine=pid;ResetOrganizerInlineRetry();organizerInlineChildBounds.Clear();ClearOrganizerSkinCache();}
             nint settings=FindInlineChild(InlineSettingsClass,pid),smart=FindInlineChild(InlineSmartClass,pid);
+            foreach(var stale in organizerInlineSkins.Keys.Where(h=>h!=settings&&h!=smart).ToArray())organizerInlineSkins.Remove(stale);
+            foreach(var stale in organizerInlineSkinRetry.Keys.Where(h=>h!=settings&&h!=smart).ToArray())organizerInlineSkinRetry.Remove(stale);
+            string skin=OrganizerSkinJson();
             foreach(var child in new[]{settings,smart})
             {
                 if(child==0)continue;
@@ -142,6 +199,7 @@ internal sealed partial class MainWindow
                     if(InlinePosition(child,0,cb.Item1,cb.Item2,cb.Item3,cb.Item4,NoActivate|NoZOrder|AsyncPos))
                         organizerInlineChildBounds[child]=cb;
                 }
+                ApplyOrganizerSkin(child,pid,skin);
             }
             if(!organizerInlineRequested&&!organizerInlineRequesting&&InlineHostVisible()) _=AttachOrganizerInlineAsync();
             else if(settings==0&&organizerInlineRequestAt!=default&&DateTime.UtcNow-organizerInlineRequestAt>TimeSpan.FromSeconds(18))
@@ -192,6 +250,6 @@ internal sealed partial class MainWindow
     {
         organizerInlineTimer.Stop();HideOrganizerInline();
         if(organizerInlineHost!=0&&InlineIsWindow(organizerInlineHost)) InlineDestroy(organizerInlineHost);
-        organizerInlineHost=0;organizerInlineShown=false;organizerInlineChildBounds.Clear();
+        organizerInlineHost=0;organizerInlineShown=false;organizerInlineChildBounds.Clear();ClearOrganizerSkinCache();
     }
 }

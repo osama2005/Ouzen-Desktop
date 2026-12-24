@@ -353,7 +353,7 @@ internal sealed partial class MainWindow
             figure.Segments.Add(new LineSegment{Point=new Point(0,300)});
             var geometry=new PathGeometry{Figures=new PathFigureCollection()};geometry.Figures.Add(figure);
             art.Children.Add(new Microsoft.UI.Xaml.Shapes.Path{Data=geometry,Fill=WorkspaceVeil(top,bottom),
-                Stroke=Brush(border,150),StrokeThickness=.7});
+                Stroke=Brush(NeonEdge(border,.75),150),StrokeThickness=neonPolicyStrength>0?1.05:.7});
         }
         Wave(new Point(0,59),new Point(138,4),new Point(192,245),new Point(360,213),
             new Point(452,193),new Point(528,47),new Point(600,86),
@@ -430,8 +430,9 @@ internal sealed partial class MainWindow
         foot.Children.Add(soon);foot.Children.Add(clockText);Grid.SetColumn(clockText,1);
         liveDraw.Add(_=>clockText.Text=DateTime.Now.ToString("HH:mm"));
         var body=Stack(0);body.Children.Add(preview);body.Children.Add(foot);
-        var frame=new Border{Background=Brush(surface),BorderBrush=Brush(border),BorderThickness=new(1),
+        var frame=new Border{Background=Brush(surface),BorderBrush=Brush(NeonEdge(border,.82)),BorderThickness=new(1),
             CornerRadius=new(15),Child=body};
+        neonHomeFrame=frame;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(frame,"Ouzen.Home.DesktopPreview");
         return frame;
     }

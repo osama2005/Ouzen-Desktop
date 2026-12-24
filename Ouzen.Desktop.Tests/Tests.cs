@@ -188,6 +188,29 @@ try
     Verify(AppearancePresetLogic.Capture(invalid)==null,"appearance rejects an unsupported size");
     invalid=(JsonObject)rawAppearance.DeepClone();invalid.Remove("workspaceThemeBackground");
     Verify(AppearancePresetLogic.Capture(invalid)==null,"theme preset requires exact color pair");
+    var neonFixture=(JsonObject)rawAppearance.DeepClone();
+    neonFixture["workspaceGlowColor"]="blue";neonFixture["workspaceGlowIntensity"]=73;
+    var neonRecord=AppearancePresetLogic.Capture(neonFixture)!;
+    var neonValues=AppearancePresetLogic.Read(neonRecord)!;
+    Verify(neonValues["workspaceGlowColor"]!.GetValue<string>()=="blue"&&neonValues["workspaceGlowIntensity"]!.GetValue<int>()==73&&
+        neonValues["accent"]!.GetValue<string>()=="#E9FF53"&&!neonValues.ContainsKey("widgets"),
+        "neon named preset preserves independent palette and excludes widget data");
+    var neonSnapshot=WorkspaceSnapshots.Capture(neonFixture);
+    var restoredNeon=WorkspaceSnapshots.Merge(new JsonObject{{"workspaceGlowColor","teal"},{"workspaceGlowIntensity",1}},neonSnapshot);
+    Verify(restoredNeon["workspaceGlowColor"]!.GetValue<string>()=="blue"&&restoredNeon["workspaceGlowIntensity"]!.GetValue<int>()==73,
+        "workspace snapshot retains exact optional neon preferences");
+    var neonTheme=PersonalizationPreviewLogic.StageTheme(neonFixture,lime)!;
+    Verify(neonTheme["workspaceGlowColor"]!.GetValue<string>()=="blue"&&neonTheme["workspaceGlowIntensity"]!.GetValue<int>()==73,
+        "theme preview retains independent glow preferences");
+    foreach(var bad in new JsonNode[]{JsonValue.Create(-1)!,JsonValue.Create(101)!,JsonValue.Create("73")!})
+    {
+        var badNeon=(JsonObject)neonFixture.DeepClone();badNeon["workspaceGlowIntensity"]=bad.DeepClone();
+        Verify(AppearancePresetLogic.Capture(badNeon)==null,"invalid neon intensity rejected in named preset");
+        Reject(()=>WorkspaceSnapshots.Capture(badNeon),"invalid neon intensity rejected in workspace backup");
+    }
+    neonFixture["workspaceGlowColor"]="untrusted";
+    Verify(AppearancePresetLogic.Capture(neonFixture)==null,"unsupported neon color rejected in named preset");
+    Reject(()=>WorkspaceSnapshots.Capture(neonFixture),"unsupported neon color rejected in workspace backup");
     var unknown=(JsonObject)named.DeepClone();unknown["values"]!.AsObject()["widgets"]=new JsonArray();
     Verify(AppearancePresetLogic.Read(unknown)==null,"malformed record cannot stage widget data");
     using(var presets=new Library(temp)){

@@ -174,6 +174,13 @@ internal sealed partial class MainWindow
     {
         p.Children.Add(Txt("Ouzen Desktop "+GitHubInstall.RunningVersion,22,true));
         p.Children.Add(Hint(L("Release notes included with this installation. Online checks only look for official stable releases.", "ملاحظات الإصدار المرفقة بهذه النسخة. يبحث التحقق عبر الإنترنت عن الإصدارات الرسمية المستقرة فقط.")));
+        p.Children.Add(Txt(L("Unified organizer appearance","مظهر تنظيم موحّد"),17,true));
+        p.Children.Add(Hint(L("The original organizer controls are styled inside Ouzen, following the application appearance without replacing the appearance of saved desktop fences.", "إعدادات المنظّم الأصلية تتناسق بصريًا داخل أوزن، دون تغيير مظهر لوحات سطح المكتب المحفوظة.")));
+        p.Children.Add(Txt(L("Clearer controls and navigation","قوائم وأزرار أوضح"),17,true));
+        p.Children.Add(Hint(L("More consistent spacing, button hierarchy and responsive menu layout across the interface, while retaining the existing navigation and motion settings.", "مسافات متناسقة وتسلسل أوضح للأزرار وقوائم تتكيّف مع حجم النافذة، مع الحفاظ على التنقل وإعدادات الحركة.")));
+        p.Children.Add(Txt(L("Neon navigation","إضاءة النيون"),17,true));
+        p.Children.Add(Hint(L("Optional neon glow around the active navigation capsule, a tapered traveling wave, and independent intensity and color controls in Appearance. The integrated Organizer follows Ouzen's presentation and name while retaining the original engine attribution and settings.", "إضاءة نيون اختيارية حول زر القائمة المحدد، وذيل متحرك انسيابي، وتحكم مستقل بالشدة واللون في المظهر. يتبع المنظّم المدمج هوية أوزن واسمه مع الحفاظ على إعدادات المحرّك الأصلي وحقوقه.")));
+        p.Children.Add(Txt("1.11.0",17,true));
         p.Children.Add(Txt(L("Performance and appearance","الأداء والمظهر"),17,true));
         p.Children.Add(Hint(L("Optional adaptive resource and battery policies, bounded local preview cache, softer page transitions, wave navigation, adaptive glass and customizable card spacing.", "سياسات اختيارية للموارد والبطارية، ذاكرة معاينات محلية محدودة، انتقالات أهدأ، موجة للتنقل، زجاجية متكيّفة وتخصيص مسافات البطاقات.")));
         p.Children.Add(Txt(L("Widget tools","أدوات الويدجت"),17,true));

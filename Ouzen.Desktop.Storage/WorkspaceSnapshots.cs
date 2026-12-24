@@ -12,7 +12,7 @@ internal static class WorkspaceSnapshots
         "accent","appearance","theme","workspacePalette","workspaceThemeBackground","workspaceThemeForeground",
         "arabicTypeface","scale","compact","expandSidebarOnNarrow","reduceMotion","uiSounds","reduce",
         "workspaceGlass","workspaceIconSize","workspaceIconColor","workspaceDensity","workspaceGlow","workspaceButtonShape","workspaceGradients",
-        "workspaceAdaptiveGlass","workspaceCardRadius","workspaceSpacing",
+        "workspaceAdaptiveGlass","workspaceCardRadius","workspaceSpacing","workspaceGlowColor","workspaceGlowIntensity",
         "quality","limit","rate","hardware","pauseFull","pauseBattery","pauseLock","pause","pauseWidgets","smartPerformance",
         "hideDock","hideIcons","iconSize","cursor","walls","playlist","interval","mute",
         "widgets","groups","docks","custom","rules","profile","automatic"

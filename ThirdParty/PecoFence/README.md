@@ -8,14 +8,18 @@ The adjacent embedded.patch records the Ouzen modifications to that exact source
 The complete source can be reconstructed by running `git apply --unidiff-zero embedded.patch` on that exact commit.
 The upstream LICENSE, NOTICE, and third-party notices accompany each engine binary.
 
-Enable Desktop Organization to open the bundled, original PecoFence settings
-window on the desktop. The "Open original PecoFence settings" action reopens that
-same native window. Its original pages, themes, search, organization rules,
-snapshot tools, native desktop fences, tray and right-click menus are used
-directly rather than duplicated in Ouzen; the monitor map is a separate Ouzen
-tool. The embedded copy can use the Arabic or English native interface and keeps
-its own saved language, appearance and other configuration. The lifecycle
-exceptions below deliberately preserve safe integration with Ouzen.
+Enable Desktop Organization to show the complete original settings inside the
+Ouzen Organizer page, not a standalone PecoFence application or tray icon.
+The original native WebView2 settings and smart-fence editor are direct child
+windows of the verified Ouzen main window; original settings pages, search,
+fence controls, rules, snapshots and desktop right-click menus are retained.
+The monitor map is a separate Ouzen tool. The original engine’s visible settings, smart editor, native captions and user-facing labels are branded Ouzen Desktop; its original PecoFence attribution, Apache-2.0 license and internal component identities remain intact. The embedded settings' interface
+colors, light/dark mode, current readable/heading font, scale, optional static accent glow and motion follow
+Ouzen's active interface appearance without writing those presentation values
+into the native organizer profile. Native fence appearance and desktop
+organization options remain independently configurable, as before. Arabic
+and English labels retain their native direction, and the original language
+choice remains available. Lifecycle and updates belong to Ouzen.
 
 The changes isolate settings and logs, use an Ouzen-only IPC pipe, retain the
 original mutual exclusion with standalone PecoFence, require the owning Ouzen

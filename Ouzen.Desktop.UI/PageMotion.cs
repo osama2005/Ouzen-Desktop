@@ -16,13 +16,17 @@ internal sealed partial class MainWindow
             adaptivePoll.Tick+=async (_,_)=>{
                 if(closed||minimized||busy||modal||adaptivePollBusy)return;
                 adaptivePollBusy=true;
+                bool wasReduced=AdaptiveMotionReduced;
                 try{
                     var result=await Pipe.Ask(new Obj{{"cmd","status"}});
                     if(closed)return;
                     runtimePressure=result.B("adaptivePressure");
                     runtimeBatterySaver=result.B("autoBatteryActive");
                 }catch{runtimePressure=runtimeBatterySaver=false;}
-                finally{adaptivePollBusy=false;}
+                finally{
+                    adaptivePollBusy=false;
+                    if(!closed&&wasReduced!=AdaptiveMotionReduced)RefreshNeonPolicy();
+                }
             };
             Closed+=(_,_)=>adaptivePoll.Stop();
         }

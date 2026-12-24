@@ -73,6 +73,9 @@ internal sealed partial class MainWindow
     };
     void DrawNavigation()
     {
+        if(!OnAppearancePage)neonStatus=null;
+        if(vm.Page!="home")neonHomeFrame=null;
+        RefreshNeonPolicy(false);
         bool library = vm.Page == "walls";
         double width = root.ActualWidth;
         bool compact = width < 1350;
@@ -109,40 +112,41 @@ internal sealed partial class MainWindow
         workspace.Margin=new(outside,0,outside,outside);
         var toolbar=Find<Grid>("Toolbar");
         toolbar.FlowDirection=Reading;toolbar.BorderBrush=Brush(border);
-        rail.Height=collapsed?54:62;
+        rail.Height=collapsed?56:64;
         rail.CornerRadius=new(15,15,0,0);
         rail.BorderThickness=new(0);
         rail.Background=Brush(Tint(RailBase,"#000000",.12));
         nav.FlowDirection=Reading;
-        nav.Spacing=WorkspaceDensity=="compact"?5:8;
         var routes=AllRailRoutes().ToArray();
         var primary=routes.Where(x=>!x.Pinned).ToArray();
         var secondary=routes.Where(x=>x.Pinned).ToArray();
         // Normal windows show all seven names. Icons-only mode, requested
         // narrow expansion, scrolling, and More never make routes unreachable.
-        double widthPer=collapsed?46:Math.Floor(Math.Clamp(
-            (width-2*outside-24-nav.Spacing*primary.Length)/(primary.Length+1),94,171));
-        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{widthPer}|{string.Join(",",routes.Select(r=>r.Page))}";
+        var metrics=VisualDesignLogic.Navigation(width,outside,primary.Length+1,collapsed,
+            WorkspaceDensity=="compact",zoom,WorkspaceIconSize);
+        nav.Spacing=metrics.Gap;
+        double widthPer=metrics.ButtonWidth;
+        string signature=$"{collapsed}|{Ar}|{light}|{zoom}|{accent}|{PaletteId}|{AppearanceStyle.S("arabicTypeface")}|{WorkspaceDensity}|{WorkspaceIconSize}|{WorkspaceIconColor}|{WorkspaceButtonShape}|{WorkspaceGlow}|{WorkspaceGradients}|{widthPer}|{metrics.LabelWidth}|{string.Join(",",routes.Select(r=>r.Page))}";
         if(railSignature!=signature)
         {
             nav.Children.Clear();railButtons.Clear();overflowRoutes.Clear();
             FrameworkElement Inner(string iconText,string label)
             {
-                var inner=Row(8);inner.FlowDirection=Reading;
+                var inner=Row(6);inner.FlowDirection=Reading;
                 inner.Children.Add(Glyph(iconText,18));
                 if(!collapsed)
                 {
                     var text=Txt(label,14,false,"#F5F6F1");
-                    text.FontSize=Math.Clamp(14*zoom,12,17);
+                    text.FontSize=Math.Clamp(14*zoom,12,19);
                     text.MaxLines=1;text.TextTrimming=TextTrimming.CharacterEllipsis;
-                    text.MaxWidth=Math.Max(48,widthPer-48);
+                    text.MaxWidth=metrics.LabelWidth;
                     inner.Children.Add(text);
                 }
                 return inner;
             }
             void Shape(Button b)
             {
-                b.Width=widthPer;b.Height=collapsed?37:42;b.MinHeight=0;b.Padding=collapsed?new(5):new(8,3,8,3);
+                b.Width=widthPer;b.Height=collapsed?39:44;b.MinHeight=0;b.MinWidth=0;b.Padding=collapsed?new(5):new(7,3,7,3);
                 b.CornerRadius=new(23);
                 b.HorizontalContentAlignment=HorizontalAlignment.Center;
                 b.VerticalContentAlignment=VerticalAlignment.Center;
@@ -200,9 +204,11 @@ internal sealed partial class MainWindow
         }
         void Paint(Button b,bool active)
         {
-            b.Background=active?RailSelection(Ar):Brush(Tint(RailBase,"#FFFFFF",.095));
+            b.Background=active?RailSelection(Ar):Brush(Tint(RailBase,"#FFFFFF",.055));
             b.BorderThickness=new Thickness(1);
-            b.BorderBrush=Brush(active?RailHighlight:"#FFFFFF",active&&WorkspaceGlow?(byte)220:(byte)43);
+            b.BorderBrush=active
+                ?Brush(NeonEdge(RailHighlight,.7),neonPolicyStrength>0?(byte)220:S.B("accessContrast")?(byte)155:(byte)100)
+                :Brush("#FFFFFF",S.B("accessContrast")?(byte)155:(byte)32);
             b.Foreground=Brush(active?OnFill(RailHighlight):"#F5F6F1");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
             foreach(var child in ((StackPanel)b.Content).Children)
@@ -242,7 +248,9 @@ internal sealed partial class MainWindow
         shortcuts.Children.Add(QuickSearchButton());
         if(!captionAttached)
         {
-            var appearanceButton=Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
+            var appearanceButton=width<740
+                ?IconBtn("\uE790",L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter())
+                :Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
             Tip(appearanceButton,L("Interface appearance","مظهر الواجهة"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appearanceButton,"Ouzen.Toolbar.Appearance");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(appearanceButton,L("System title bar toolbar","أدوات شريط عنوان النظام"));
@@ -257,7 +265,7 @@ internal sealed partial class MainWindow
             shortcut.BorderBrush=Brush(border);
             shortcut.BorderThickness=new Thickness(1);
             shortcut.CornerRadius=new CornerRadius(21);
-            shortcut.MinHeight=36;
+            shortcut.MinHeight=ControlHeight;
         }
         search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : vm.Page=="settings" ? L("Search all settings...", "البحث في جميع الإعدادات...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
@@ -326,7 +334,7 @@ internal sealed partial class MainWindow
         string pageTitle=vm.Page=="home"?L("Dashboard","لوحة التحكم الرئيسية"):
             vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):RouteCaption(vm.Page);
         title.Children.Add(Txt(pageTitle,compact?23:28,true,fg,true));
-        if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted));
+        if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted,true));
         foreach(var label in title.Children.OfType<TextBlock>()) label.HorizontalAlignment = HorizontalAlignment.Left;
         heading.Children.Add(title);
     }

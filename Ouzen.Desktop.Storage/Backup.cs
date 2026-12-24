@@ -139,6 +139,13 @@ internal static class Backup
                 }
             }
             else if(key==AppShortcutLogic.Key)ShortcutMap(v);
+            else if(key=="workspaceGlowColor")
+                Require(v is JsonValue glowColor&&glowColor.TryGetValue<string>(out var choice)&&
+                    choice is "palette" or "lime" or "blue" or "violet" or "teal");
+            else if(key=="workspaceGlowIntensity")
+                Require(v is JsonValue glowIntensity&&glowIntensity.TryGetValue<int>(out var intensity)&&intensity is >=0 and <=100);
+            else if(key=="workspaceGlow")
+                Require(v is JsonValue glowEnabled&&glowEnabled.TryGetValue<bool>(out _));
             else if (key == "walls")
             {
                 foreach (var pair in v!.AsObject())
