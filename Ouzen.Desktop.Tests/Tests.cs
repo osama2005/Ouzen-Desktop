@@ -64,6 +64,13 @@ try
     }
     var restored = Backup.Parse("""{"schema":1,"widgets":[{"type":"clipboard","enabled":true}],"startup":true,"autoUpdates":true}"""u8.ToArray());
     Verify(restored["startup"]!.ToString() == "false" && restored["widgets"]![0]!["enabled"]!.ToString() == "false" && !restored.ContainsKey("feed"), "privacy defaults on restore");
+    var advancedBackup=Backup.Parse("""
+        {"schema":1,"widgets":[{"id":"one","type":"appointments","appointments":"2026-12-24 15:30 | موعد","adaptiveWidget":"time","adaptiveGlass":true},{"id":"two","type":"worldcities","cityZones":"UTC\nEastern Standard Time"},{"id":"three","type":"launchergroup","items":["C:\\User\\App.lnk"]}]}
+        """u8.ToArray());
+    Verify(advancedBackup["widgets"]![0]!["appointments"]!.ToString()=="2026-12-24 15:30 | موعد"&&advancedBackup["widgets"]![1]!["cityZones"]!.ToString().Contains("Eastern Standard Time")&&advancedBackup["widgets"]![2]!["items"]!.AsArray().Count==1,"advanced widgets preserve bounded backup values");
+    Reject(()=>Backup.Parse("""{"schema":1,"widgets":[{"type":"launchergroup","items":["https://example.com/app.exe"]}]}"""u8.ToArray()),"grouped launcher refuses remote backup target");
+    Reject(()=>Backup.Parse("""{"schema":1,"widgets":[{"type":"appointments","appointments":"2026-02-30 15:30 | Bad"}]}"""u8.ToArray()),"invalid local appointment backup");
+    Reject(()=>Backup.Parse("""{"schema":1,"widgets":[{"type":"clock","adaptiveWidget":"shell"}]}"""u8.ToArray()),"invalid adaptive widget backup");
     var smartDockBackup=Backup.Parse("""
         {"schema":1,"smartPerformance":true,"docks":[{"adaptiveDock":true,"adaptiveRules":[{"app":"C:\\Demo\\Editor.exe","side":"top","icon":32,"opacity":45,"enabled":true}]}]}
         """u8.ToArray());
@@ -77,6 +84,12 @@ try
     Reject(()=>Backup.Parse("""
         {"schema":1,"docks":[{"adaptiveRules":[{"app":"C:\\app.exe","opacity":200}]}]}
         """u8.ToArray()),"adaptive dock refuses invalid backup value");
+    var groupBackup=Backup.Parse("""{"schema":1,"docks":[{"items":["C:\\Apps\\editor.exe","C:\\Apps\\player.exe"],"appFolders":[{"id":"f1","name":"Tools","items":["C:\\Apps\\editor.exe","C:\\Apps\\player.exe"]}]}],"appShortcuts":{"search":"Ctrl+F","settings.notifications":"Ctrl+Shift+N"},"onboardingPending":true}"""u8.ToArray());
+    Verify(groupBackup["docks"]![0]!["appFolders"]![0]!["name"]!.GetValue<string>()=="Tools"
+        &&groupBackup["appShortcuts"]!["settings.notifications"]!.GetValue<string>()=="Ctrl+Shift+N"
+        &&!groupBackup["onboardingPending"]!.GetValue<bool>(),"safe dock folders and shortcut map round-trip");
+    Reject(()=>Backup.Parse("""{"schema":1,"docks":[{"items":["C:\\Apps\\editor.exe","C:\\Apps\\player.exe"],"appFolders":[{"id":"f1","name":"Tools","items":["C:\\Apps\\editor.exe","C:\\Apps\\unknown.exe"]}]}]}"""u8.ToArray()),"dock folder cannot inject a new target");
+    Reject(()=>Backup.Parse("""{"schema":1,"appShortcuts":{"search":"Ctrl+F","quick":"Ctrl+F"}}"""u8.ToArray()),"duplicate hotkeys rejected on import");
     using (var db = new Library(temp))
     {
         var wallpaper = new Wall("C:\\a.jpg", "صورة ' ; SELECT", "image", "1920 × 1080", "", false, 0, "");

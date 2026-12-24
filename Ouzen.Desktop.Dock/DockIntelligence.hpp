@@ -20,6 +20,9 @@ struct Slot {
     int favoriteIndex=-1;
     bool imported=false;
     std::vector<Running> windows;
+    std::vector<Slot> members{};
+    std::string folderId{};
+    int progress=-1;std::string progressState{};
     bool operator==(const Slot&) const=default;
 };
 inline std::wstring fold(std::wstring s){

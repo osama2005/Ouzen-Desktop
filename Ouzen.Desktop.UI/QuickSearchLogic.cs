@@ -42,6 +42,9 @@ internal static class QuickSearchLogic
         Settings("updates","Updates","التحديثات","github new version update installer download ترقية إصدار تحديث تنزيل"),
         Settings("advanced","Advanced and diagnostics","متقدمة وتشخيص","advanced safe mode reset restore reload logs exit وضع آمن إعادة ضبط استعادة تشخيص خروج سجل"),
         Settings("shortcuts","Keyboard shortcuts","اختصارات لوحة المفاتيح","shortcuts hotkeys keyboard key combinations اختصار اختصارات مفاتيح كيبورد"),
+        Settings("accessibility","Accessibility","تسهيل الاستخدام","contrast motion sound scale تباين حركة صوت خط"),
+        Settings("notifications","Notifications","الإشعارات","update warning events تحديث تنبيه"),
+        Settings("changelog","What’s new","ما الجديد","release changelog version changes سجل تغييرات إصدار"),
         Personal("desktop","Desktop icons","أيقونات سطح المكتب","icons size desktop arrange حجم أيقونات ترتيب"),
         Personal("cursor","Cursor","المؤشر","mouse pointer cursor فأرة ماوس مؤشر"),
         Personal("windows","Windows appearance","مظهر ويندوز","windows appearance theme colors نظام ألوان مظهر")

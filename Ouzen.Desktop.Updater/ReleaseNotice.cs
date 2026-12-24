@@ -43,6 +43,7 @@ internal sealed partial class MainWindow
             {
                 if(!manual && shownRelease==release.ToString())return;
                 shownRelease=release.ToString();
+                RecordQualityEvent("release",L("Stable update available: ","يتوفر تحديث مستقر: ")+shownRelease);
                 Notice.FlowDirection=Reading;
                 Notice.Title=L("Update available","تحديث جديد متوفر");
                 Notice.Message="Ouzen Desktop "+shownRelease;

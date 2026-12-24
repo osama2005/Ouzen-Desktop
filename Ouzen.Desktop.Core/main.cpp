@@ -25,7 +25,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.10.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.11.0");
     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
     if (trayInstalled) {
         KillTimer(host, TrayRetryTimer);
@@ -92,7 +92,7 @@ void heartbeatTick() {
         wakeUntil = 0;
     policy = workspace::policyFor();
     if (was.profile != policy.profile || was.pause != policy.pause || was.hideWidgets != policy.hideWidgets ||
-        was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons ||
+        was.hideDock != policy.hideDock || was.hideIcons != policy.hideIcons || was.low != policy.low ||
         lastTimeAppearancePhase!=timeAppearancePhase(state,ctx.minute,safe))
         refresh();
     panels::updateSmartDemand();
@@ -202,7 +202,8 @@ J response(const J &msg) {
     }
     if(cmd=="smartPerformanceStatus")return panels::smartPerformanceStatus();
     if (cmd == "status") {
-        J reply={{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe}};
+        J reply={{"revision", revision}, {"warning", lastError}, {"active", policy.profile}, {"safe", safe},
+                 {"adaptivePressure",ctx.adaptivePressure},{"autoBatteryActive",ctx.autoBatteryActive}};
         // Only the organizer page requests this lifecycle read. It is independent
         // of persisted settings revisions and does not rebuild native surfaces.
         if(flag(msg,"includeOrganizer"))reply["organizer"]=organizer::status();
@@ -621,6 +622,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int) {
         if (!mutex)
             throw std::runtime_error("Engine lock");
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
+            if(wcsstr(args,L"--safe"))MessageBoxW(nullptr,L"Exit Ouzen completely from its tray icon, then start Safe mode again.\nأغلق أوزن بالكامل من أيقونته بجوار الساعة ثم أعد فتح الوضع الآمن.",L"Ouzen Desktop",MB_ICONINFORMATION);
             if (mutex)
                 CloseHandle(mutex);
             CoUninitialize();

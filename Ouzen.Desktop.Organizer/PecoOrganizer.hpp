@@ -59,11 +59,11 @@ inline void ensureStartable() {
     if(!available())throw std::runtime_error(ar?"ملفات محرك تنظيم سطح المكتب غير مكتملة.":"Organizer engine package is incomplete.");
     if(conflict())throw std::runtime_error(ar?"أغلق PecoFence المستقل قبل تشغيل منظم أوزن.":"Exit standalone PecoFence before opening Ouzen organization.");
 }
-inline void start(bool reveal=true) {
+inline void start(bool /*reveal*/=true) {
     ensureStartable();
     auto exe=executable();
     std::wstring command=L"\""+exe.wstring()+L"\" --ouzen-owner "+std::to_wstring(GetCurrentProcessId())
-        +L" --ouzen-language "+(ar?L"ar":L"en")+(reveal?L" --open-settings":L"");
+        +L" --ouzen-language "+(ar?L"ar":L"en"); // Settings are attached only to the visible Ouzen Organizer page.
     PROCESS_INFORMATION pi{};
     STARTUPINFOW si{};si.cb=sizeof(si);
     if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,exe.parent_path().c_str(),&si,&pi))

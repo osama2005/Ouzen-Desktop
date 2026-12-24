@@ -1,5 +1,6 @@
 #pragma once
 #include "Values.hpp"
+#include "AdvancedWidgetNative.hpp"
 #include "Envelope.hpp"
 #include "Arrangement.hpp"
 #include "WidgetAppearance.hpp"
@@ -19,6 +20,7 @@
 #include "../Ouzen.Desktop.Dock/DockMotion.hpp"
 #include "../Ouzen.Desktop.Dock/DesktopDockWindows.hpp"
 #include "../Ouzen.Desktop.Dock/DockDropTarget.hpp"
+#include "../Ouzen.Desktop.Dock/DockPeek.hpp"
 #include "SmartPerformance.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
@@ -231,7 +233,7 @@ inline bool widgetSystemDark = readWidgetSystemDark();
 inline bool motionAllowed(bool dockMotion=false){
     BOOL enabled=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
-    return native_motion::allowed(reduced()||(dockMotion&&(flag(state,"reduce")||policy.base=="minimal")),policy.low,ctx.battery,ctx.full,ctx.locked,ctx.game,num(stats,"cpu",0)>=85,enabled!=FALSE);
+    return native_motion::allowed(reduced()||(dockMotion&&(flag(state,"reduce")||policy.base=="minimal")),policy.low,ctx.battery,ctx.full,ctx.locked,ctx.game,(flag(state,"adaptiveMotion")?ctx.adaptivePressure:num(stats,"cpu",0)>=85),enabled!=FALSE);
 }
 struct DockOrderSeed {vector<wstring> favorites;int x,y,w,h,unit,page;bool vertical;};
 inline widget_grid::Area gridArea(RECT r){return {int(r.left),int(r.top),int(r.right),int(r.bottom)};}
@@ -327,7 +329,11 @@ struct Panel {
     HWND window = nullptr;
     bool replaces=false,replacementPaintOk=false,desktopSuppressed=false;
     dock_drop::Target* oleDrop=nullptr;
-    int dockClockSpace=0;
+    int dockClockSpace=0,dockSearchSpace=0;
+    int dockDragFrom=-1,dockDragTarget=-1;vector<int> dockDragIndices;J dockDragItems;
+    uint64_t hoverStarted=0;bool peekShown=false;
+    bool dockSearchHit(int a,int b)const{return dock&&!replaces&&dockSearchSpace>0&&(vertical?b>=h-dockClockSpace-dockSearchSpace-px(5)&&b<h-dockClockSpace-px(5):a>=w-dockClockSpace-dockSearchSpace-px(4)&&a<w-dockClockSpace-px(4));}
+    void openDockSearch(){vector<dock_intelligence::Slot> data;for(auto& l:links)data.push_back(l->snapshot());dock_peek::hide(window);dock_search::show(window,std::move(data),desktopOnlyDock());}
     bool desktopOnlyDock()const{return dock&&!replaces&&desktop_dock::onlyDesktop(item);}
     bool hasDockClock()const{return dock&&(replaces||flag(item,"showClock"));}
     bool initialPositionOk=true;
@@ -403,7 +409,8 @@ struct Panel {
     uint64_t reorderAt=0,lastResizePaint=0;
     bool resizeDirty=false;
     vector<wstring> favoritePaths()const{
-        vector<wstring> paths;for(const auto& entry:get(item,"items"))if(entry.is_string())paths.push_back(ws(entry.get<string>()));return paths;
+        vector<wstring> paths;if(dock){for(const auto& link:links)if(link->favoriteIndex>=0||!link->folderId.empty())paths.push_back(link->file);}
+        else for(const auto& entry:get(item,"items"))if(entry.is_string())paths.push_back(ws(entry.get<string>()));return paths;
     }
     DockOrderSeed orderSeed()const{return {favoritePaths(),x,y,w,h,unit,page,vertical};}
     void startReorder(const DockOrderSeed* before){
@@ -419,6 +426,7 @@ struct Panel {
     }
     void hoverTo(int next){
         if(hover==next)return;hover=next;
+        if(dock){dock_peek::hide(window);hoverStarted=ticks();peekShown=false;}
         if(dock)dockHover.set(links.size(),flag(item,"zoom",true)?next:-1,ticks(),motionAllowed(true),170);
         paint();if(dock)pace();
     }
@@ -458,8 +466,14 @@ struct Panel {
         if(smartVisible!=next){smartVisible=next;due=normalDue=0;if(!next){easeUntil=0;}}
     }
     bool autoArrange() const { return !dock && !group && index >= 0 && flag(item, "autoGrid"); }
+    int widgetAdaptivePhase()const{
+        if(dock||group||safe)return 0;
+        return advanced_widget::appearancePhase(str(item,"adaptiveWidget"),ctx.minute,num(stats,"powerSource",-1,-1,1));
+    }
+    int lastWidgetAdaptivePhase=-1;
     bool widgetDark(bool fallback) const {
         if (dock || group) return flag(item,"night",fallback);
+        if(auto phase=widgetAdaptivePhase())return phase==2;
         return widget_appearance::dark(str(item,"widgetTheme"), flag(item,"night",fallback), widgetSystemDark);
     }
     BYTE widgetOpacity() const {
@@ -475,6 +489,7 @@ struct Panel {
           effectiveDock(adaptive_dock::baseLook(v)), dock(name == "docks"),
           group(name == "groups") {}
     ~Panel() {
+        if(dock){dock_peek::hide(window);if(dock_search::owner==window)dock_search::close();}
         if (window) {
             guides::hide(window);
             if(oleDrop){dock_drop::remove(oleDrop);oleDrop=nullptr;}
@@ -517,9 +532,11 @@ struct Panel {
             icon = px(effectiveDock.icon);
             unit = icon + px(num(item, "spacing", 14, 4, 48));
             dockClockSpace=flag(item,"showClock")?px(vertical?52:88):0;
-            slots = std::max(1, ((vertical ? ah : aw) - px(24)-dockClockSpace) / std::max(1,unit));
-            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16)+dockClockSpace;
-            int breadth = icon + px(flag(item, "labels") ? 42 : 22);
+            dockSearchSpace=flag(item,"quickSearch")?px(42):0;
+            if(vertical&&dock_features::reserveLabels(item))unit+=px(18);
+            slots = std::max(1, ((vertical ? ah : aw) - px(24)-dockClockSpace-dockSearchSpace) / std::max(1,unit));
+            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16)+dockClockSpace+dockSearchSpace;
+            int breadth = icon + px(dock_features::reserveLabels(item) ? 42 : 22);
             w = vertical ? breadth : length;
             h = vertical ? length : breadth;
             x = pos == "left" ? a.left + gap : pos == "right" ? a.right - w - gap : a.left + (aw - w) / 2;
@@ -536,12 +553,12 @@ struct Panel {
             slots = std::max(1, (h - titleH()) / unit);
         }
         if(replaces){
-            dockClockSpace=0;
+            dockClockSpace=0;dockSearchSpace=0;
             a=display.bounds;aw=a.right-a.left;ah=a.bottom-a.top;
             h=std::clamp(int(a.bottom-display.work.bottom),px(38),px(76));
             w=aw;x=a.left;y=a.bottom-h;vertical=false;
-            const int room=std::max(1,h-(flag(item,"labels")?px(18):0)-px(4));
-            auto nominal=taskbar::replacementIconSize(h, px(num(item,"icon",34,16,128)), px(10), px(24), flag(item,"labels"));
+            const int room=std::max(1,h-(dock_features::reserveLabels(item)?px(18):0)-px(4));
+            auto nominal=taskbar::replacementIconSize(h, px(num(item,"icon",34,16,128)), px(10), px(24), dock_features::reserveLabels(item));
             icon=dock_motion::reserveIcon(nominal,room,px(10),flag(item,"zoom",true));
             unit=icon+px(num(item,"spacing",14,6,40));
             slots=std::max(1,(w-px(246))/unit);
@@ -595,6 +612,8 @@ struct Panel {
         int fg = rgb(item, "fg", 0xf4f5f7), bg = rgb(item, "bg", 0x20242e),
             accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
         auto style = str(item, "style", "modern");
+        lastWidgetAdaptivePhase=widgetAdaptivePhase();
+        if(lastWidgetAdaptivePhase==2&&flag(item,"adaptiveGlass"))style="glass";
         if(card() && item.contains("face")){
             bool dark=widgetDark(false);
             bg=rgb(item,"bg",dark?0x0b0b0d:0xffffff);
@@ -641,25 +660,30 @@ struct Panel {
             else c.label(value,std::max(0,w-dockClockSpace-px(4)),0,dockClockSpace,h,13,fg,L"Segoe UI");
             previousText=two(tm.wMinute);
         }
+        if(dock&&!replaces&&dockSearchSpace>0){
+            auto start=vertical?h-dockClockSpace-dockSearchSpace-px(5):w-dockClockSpace-dockSearchSpace-px(4);
+            if(vertical)c.label(L"\uE721",0,start,w,dockSearchSpace,20,fg,L"Segoe MDL2 Assets");
+            else c.label(L"\uE721",start,0,dockSearchSpace,h,20,fg,L"Segoe MDL2 Assets");
+        }
         if(liveFace(type)&&!dock&&!group){drawLive(c,fg,bg,accent,preview);}
         else if (dock || group) {
             if (links.empty() && !folded)
                 c.label(dock?tr(L"Drop app shortcuts",L"اسحب اختصارات التطبيقات"):tr(L"Drop files here", L"اسحب الملفات هنا"),0,top,
-                    std::max(1,w-(dock&&!vertical?dockClockSpace:0)),std::max(1,h-top-(dock&&vertical?dockClockSpace:0)),10,fg);
+                    std::max(1,w-(dock&&!vertical?dockClockSpace+dockSearchSpace:0)),std::max(1,h-top-(dock&&vertical?dockClockSpace+dockSearchSpace:0)),10,fg);
             for (int i = 0; !folded && i < slots && i + page < (int)links.size(); i++) {
                 auto &link = *links[i + page];
                 bool hot = hover == i + page;
                 if (dock) {
                     int start=(replaces?lead:px(8))+i*unit+int(std::round(reorderOffset(i+page)));
-                    const int room=vertical?w-px(4):h-(flag(item,"labels")?px(18):0)-px(4);
+                    const int room=vertical?w-px(4):h-(dock_features::reserveLabels(item)?px(18):0)-px(4);
                     const int extra=dock_motion::zoomExtra(icon,unit,room,px(10));
                     const auto now=ticks();
                     const auto amount=dockHover.value(size_t(i+page),now);
                     const auto selected=dockActive.value(size_t(i+page),now);
                     int sz=icon+int(std::round(extra*amount));
                     int left = vertical ? (w - sz) / 2 : start + (unit - sz) / 2,
-                        up = vertical ? start + (unit - sz) / 2 : replaces
-                            ? std::max(0,(h-(flag(item,"labels")?px(15):0)-sz)/2)
+                        up = vertical ? start + (unit - sz-(dock_features::reserveLabels(item)?px(18):0)) / 2 : replaces
+                            ? std::max(0,(h-(dock_features::reserveLabels(item)?px(15):0)-sz)/2)
                             : px(10) + (icon - sz) / 2;
                     // Keep hit slots fixed while hover grows, including compact
                     // replacements. A short crossfade emphasizes app switching.
@@ -673,19 +697,40 @@ struct Panel {
                             c.color(accent,.16f*amount+.13f*selected));
                     }
                     c.icon(link.icon, left, up, sz);
-                    if(link.windows.size()>1&&c.rt){
+                    // Never write GDI pixels into a Direct2D BeginDraw batch.
+                    // The layered D2D surface needs premultiplied alpha; GDI
+                    // rectangles can otherwise be wiped by EndDraw or invisible.
+                    const auto solidRect=[&](RECT r,int color){
+                        if(r.right<=r.left||r.bottom<=r.top)return;
+                        if(c.rt)c.rt->FillRectangle(D2D1::RectF(float(r.left),float(r.top),float(r.right),float(r.bottom)),c.color(color,1.f));
+                        else c.fill(r,color);
+                    };
+                    if(flag(item,"separateRunning",true)&&i+page>0&&link.favoriteIndex<0&&!link.imported&&link.members.empty()&&(links[i+page-1]->favoriteIndex>=0||links[i+page-1]->imported||!links[i+page-1]->members.empty())){
+                        if(vertical)solidRect({px(5),start-px(2),w-px(5),start},accent);
+                        else solidRect({start-px(2),px(6),start,h-px(6)},accent);
+                    }
+                    if(drag&&dockDragTarget==i+page&&dockDragFrom>=0){
+                        if(vertical)solidRect({px(3),start,w-px(3),start+px(3)},accent);
+                        else solidRect({start,px(3),start+px(3),h-px(3)},accent);
+                    }
+                    if(link.progress>=0){auto barY=up+sz-px(3);auto width=std::max(1,sz);auto progressColor=link.progressState=="error"?0xE65D6A:link.progressState=="paused"?0xE7B451:accent;
+                        solidRect({left,barY,left+width,barY+px(3)},bg);solidRect({left,barY,left+width*link.progress/100,barY+px(3)},progressColor);
+                    }
+                    if((link.windows.size()>1||link.members.size()>1)&&c.rt){
                         float r=std::max(4.f,std::min(float(px(9)),float(icon)*.23f));
                         float cx=left+sz-r*.6f,cy=up+r*.6f;
                         c.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx,cy),r,r),c.color(accent));
                         int contrast=((accent>>16&255)*3+(accent>>8&255)*6+(accent&255))>1450?0x151719:0xffffff;
-                        auto count=link.windows.size()>9?wstring(L"9+"):to_wstring(link.windows.size());
+                        auto amount=link.members.empty()?link.windows.size():link.members.size();auto count=amount>9?wstring(L"9+"):to_wstring(amount);
                         c.label(count,cx-r,cy-r,r*2,r*2,std::max(7.f,r/scale),contrast,L"Segoe UI");
                     }
-                    if (flag(item, "labels") && !vertical)
-                        c.label(link.label, start, replaces?h-px(15):up+sz, unit, replaces?px(12):px(18), replaces?9:10, fg);
+                    if (dock_features::showLabel(item,hot)){
+                        if(vertical)c.label(link.label,0,up+sz,w,px(18),9,fg);
+                        else c.label(link.label,start,replaces?h-px(15):up+sz,unit,replaces?px(12):px(18),replaces?9:10,fg);
+                    }
                     if (link.running && flag(item, "indicator", true)) {
                         auto pos = vertical ? D2D1::Point2F(float(w - 5), float(up + sz / 2))
-                                            : D2D1::Point2F(float(left + sz / 2), float(h - (replaces && flag(item,"labels") ? px(2) : 5)));
+                                            : D2D1::Point2F(float(left + sz / 2), float(h - (replaces && dock_features::reserveLabels(item) ? px(2) : 5)));
                         if (!c.rt)
                             c.fill({int(pos.x) - 2, int(pos.y) - 2, int(pos.x) + 3, int(pos.y) + 3},
                                    link.active ? accent : fg);
@@ -710,6 +755,17 @@ struct Panel {
                     c.label(link.label, pad + unit, yy + (unit - px(19)) / 2, w - 2 * pad - unit, unit, 13, fg,
                             L"Segoe UI", true);
                 }
+            }
+        } else if(advancedType(type)){
+            auto rows=advancedWidgetRows(item,type);
+            if(rows.empty())rows.push_back(tr(L"Choose local shortcuts",L"اختر اختصارات محلية"));
+            int usable=std::max(1,h-top);
+            for(int i=0;i<int(rows.size());i++){
+                int y0=top+usable*i/int(rows.size()),y1=top+usable*(i+1)/int(rows.size());
+                bool button=type=="launchergroup"&&!advancedTargets(item).empty();
+                if(button&&c.rt&&y1-y0>6)c.rt->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(float(pad),float(y0+2),float(w-pad),float(y1-2)),5,5),c.color(accent,.18f));
+                c.label(rows[i],pad,y0,w-2*pad,std::max(1,y1-y0),std::min(float(num(item,"size",17,9,36)),std::max(9.f,float(y1-y0)/scale*.62f)),fg,L"Harmattan",true);
             }
         } else if(type=="composition"){
             drawStudio(c,fg,accent);
@@ -861,6 +917,7 @@ struct Panel {
         if(!desktopOnlyDock()||!window)return true;
         if(!desktop_dock::visibleOnDesktop()){
             if(!desktopSuppressed||IsWindowVisible(window)){
+                dock_peek::hide(window);peekShown=false;
                 desktopSuppressed=true;hidden=true;hover=-1;dockHover.clear();dockActive.clear();
                 reorderAt=0;dockReorder.clear();dockForegroundKnown=false;
                 if(GetCapture()==window)ReleaseCapture();
@@ -879,7 +936,14 @@ struct Panel {
     void tick() {
         auto now = ticks();
         if(dock&&!updateDesktopDock(now))return;
-        if(dock)applyAdaptiveDock();
+        if(dock){applyAdaptiveDock();dock_peek::verifyLive(window,now);}
+        if(dock&&flag(item,"windowPreview")&&!hidden&&!drag&&hover>=0&&size_t(hover)<links.size()&&hoverStarted&&now-hoverStarted>=450&&!peekShown){
+            POINT cursor{};RECT bounds{};
+            if(GetCursorPos(&cursor)&&GetWindowRect(window,&bounds)&&PtInRect(&bounds,cursor)&&GetAncestor(WindowFromPoint(cursor),GA_ROOT)==window){
+                const auto back=rgb(item,"bg",0x20242E),text=rgb(item,"fg",0xFFFFFF);
+                dock_peek::show(window,links[hover]->snapshot(),desktopOnlyDock(),flag(item,"thumbnailPreview"),Canvas::bgr(back),Canvas::bgr(text));peekShown=true;
+            }
+        }
         if(replaces && taskbar::original){
             if(!replacementPaintOk || !taskbar::owns(taskbar::original) || !taskbar::guardAlive() ||
                (now>=hideAt && IsWindowVisible(taskbar::original))){
@@ -900,7 +964,7 @@ struct Panel {
                 }
             } else if (!hidden && now > hideAt) {
                 hidden = true;
-                ShowWindow(window, SW_HIDE);
+                dock_peek::hide(window);peekShown=false;ShowWindow(window, SW_HIDE);
             }
         }
         if(dock)watchDockForeground(now);
@@ -910,6 +974,7 @@ struct Panel {
             if(periodicPanel(item))smart_performance::count(smartSkippedTicks);
             due=normalDue=0;return;
         }
+        if(!dock&&!group&&!hidden&&!drag&&lastWidgetAdaptivePhase!=widgetAdaptivePhase()){paint();}
         if (hidden || drag || now < due){
             if(adaptiveGaming&&!hidden&&!drag&&periodicPanel(item)&&normalDue&&now>=normalDue)smart_performance::count(smartThrottledTicks);
             return;
@@ -918,7 +983,7 @@ struct Panel {
         normalDue=now+1000ull*normal;
         due=now+1000ull*smart_performance::intervalSeconds(smartEnabled()&&!dock&&!group,ctx.game,normal);
         if (dock) {
-            if (hasDockClock() || flag(item, "running") || flag(item, "indicator", true)) {
+            if (hasDockClock() || flag(item, "running") || flag(item, "indicator", true)||flag(item,"windowPreview")||flag(item,"showProgress")) {
                 SYSTEMTIME tm{};GetLocalTime(&tm);
                 vector<wstring> prior;
                 for(const auto& link:links)prior.push_back(link->file);
@@ -927,6 +992,7 @@ struct Panel {
                     !std::equal(prior.begin(),prior.end(),links.begin(),links.end(),
                         [](const auto& file,const auto& link){return file==link->file;});
                 if(changed || (hasDockClock() && previousText!=two(tm.wMinute))) {
+                    if(changed){dock_peek::hide(window);peekShown=false;hoverStarted=now;}
                     if(layoutChanged){
                         hover=-1;seedDockSelection(now);reorderAt=0;dockReorder.clear();place();
                     }else retargetDockActive(now);
@@ -947,7 +1013,7 @@ struct Panel {
             return -1;
         if(a<0||a>=w||b<0||b>=h)return -1;
         if(replaces&&taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))!=taskbar::BarHit::Links)return -1;
-        if(dock&&!replaces&&dockClockSpace>0&&(vertical?b>=h-dockClockSpace-px(5):a>=w-dockClockSpace-px(4)))return -1;
+        if(dock&&!replaces&&(dockClockSpace+dockSearchSpace)>0&&(vertical?b>=h-dockClockSpace-dockSearchSpace-px(5):a>=w-dockClockSpace-dockSearchSpace-px(4)))return -1;
         int t = dock ? (vertical ? b : a) - (replaces?lead:px(8)) : b - titleH();
         if (t < 0 || t / unit >= slots || t / unit + page >= (int)links.size())
             return -1;
@@ -986,6 +1052,7 @@ struct Panel {
     void menu(int a, int b) {
         if (GetCapture() == window)
             ReleaseCapture();
+        if(dock)dock_peek::hide(window);
         drag = false;
         auto hitIndex = hit(a, b);
         if(reorderAt){reorderAt=0;dockReorder.clear();paint();return;}
@@ -1008,6 +1075,8 @@ struct Panel {
         if(dock&&index>=0){
             if(hitIndex>=0)AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
             AppendMenuW(menu,MF_STRING,13,tr(L"Customize this dock…",L"تخصيص شريط أوزن…"));
+            AppendMenuW(menu,MF_STRING,18,tr(L"Search dock apps…",L"بحث تطبيقات الشريط…"));
+            if(hitIndex>=0&&!links[hitIndex]->folderId.empty())AppendMenuW(menu,MF_STRING,19,tr(L"Ungroup app folder",L"فك مجموعة التطبيقات"));
             AppendMenuW(menu,MF_STRING| (flag(item,"clock12")?MF_CHECKED:0),15,tr(L"12-hour clock",L"ساعة بنظام ١٢ ساعة"));
             if(!replaces)AppendMenuW(menu,MF_STRING| (flag(item,"showClock")?MF_CHECKED:0),16,tr(L"Show dock clock",L"إظهار ساعة الشريط"));
             if(!get(item,"excludedApps").empty())AppendMenuW(menu,MF_STRING,14,tr(L"Show hidden running apps again",L"إظهار التطبيقات المفتوحة المخفية مجدداً"));
@@ -1038,6 +1107,13 @@ struct Panel {
         // Restore only the desktop focus that this explicit menu borrowed.
         if(restoreDesktop&&cmd!=1&&GetForegroundWindow()==host&&IsWindow(priorForeground))SetForegroundWindow(priorForeground);
         if(cmd==13){quickedit::open(item,window);return;}
+        if(cmd==18&&dock){openDockSearch();return;}
+        if(cmd==19&&dock&&hitIndex>=0&&!links[hitIndex]->folderId.empty()){
+            auto match=desktop_dock::find(state,id);if(!match)return;
+            auto& current=state["docks"][*match];J old=current;auto& arr=current["appFolders"];if(!arr.is_array())return;
+            auto folder=links[hitIndex]->folderId;arr.erase(std::remove_if(arr.begin(),arr.end(),[&](const J& f){return str(f,"id")==folder;}),arr.end());
+            try{saveState();}catch(...){current=old;throw;}applied=J();requestRefresh();return;
+        }
         if(cmd==17&&replaces){restoreReplacement();return;}
         if(dock&&(cmd==14||cmd==15||cmd==16)){
             auto match=desktop_dock::find(state,id);if(!match)return;
@@ -1129,6 +1205,11 @@ struct Panel {
         if (msg == WM_LBUTTONDOWN) {
             if(dock&&reorderAt){reorderAt=0;dockReorder.clear();paint();return 0;}
             lastResizePaint=0;resizeDirty=false;
+            if(dock){dock_peek::hide(window);dockDragFrom=dockDragTarget=-1;dockDragIndices.clear();dockDragItems=J();
+                const auto hitIndex=hit(a,b);if(!replaces&&flag(item,"reorderDrag",true)&&hitIndex>=0){
+                    const auto& l=*links[hitIndex];if(l.favoriteIndex>=0)dockDragIndices.push_back(l.favoriteIndex);
+                    else for(const auto& member:l.members)if(member.favoriteIndex>=0)dockDragIndices.push_back(member.favoriteIndex);
+                    if(!dockDragIndices.empty()){dockDragFrom=hitIndex;dockDragItems=get(item,"items");}}}
             origin = p;
             drag = true;
             moved = false;
@@ -1210,6 +1291,9 @@ struct Panel {
                     SetWindowPos(window,nullptr,x,y,w,h,(repaint?0:SWP_NOSIZE)|SWP_NOZORDER|SWP_NOACTIVATE);
                     if(repaint){canvas.reset();paint();}
                 }
+            } else if(drag&&dock&&dockDragFrom>=0){
+                if(abs(p.x-origin.x)+abs(p.y-origin.y)>=std::max(5,px(5)))moved=true;
+                if(moved){int target=hit(a,b);int next=target>=0&&(links[target]->favoriteIndex>=0||!links[target]->members.empty())?target:-1;if(next!=dockDragTarget){dockDragTarget=next;paint();}}
             } else if (group || dock) {
                 int i=hit(a,b);
                 hoverTo(i);
@@ -1228,15 +1312,25 @@ struct Panel {
         if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
             const bool restore=drag&&moved&&!dock&&!group;
             drag=false;resizeDirty=false;
+            if(dock){dockDragFrom=dockDragTarget=-1;dockDragIndices.clear();dockDragItems=J();}
             guides::hide(window);
             if(msg==WM_CANCELMODE&&GetCapture()==window)ReleaseCapture();
             if(restore){place();paint();}
             return 0;
         }
         if (msg == WM_LBUTTONUP && drag) {
+            const auto from=dockDragFrom,to=dockDragTarget;const auto observed=dockDragItems;const auto indices=dockDragIndices;const auto didMove=moved;
             drag = false;resizeDirty=false;
             guides::hide(window);
             ReleaseCapture();
+            if(dock&&from>=0&&didMove){
+                if(to>=0&&size_t(to)<links.size()&&hit(a,b)==to){auto match=desktop_dock::find(state,id);if(match){auto& current=state["docks"][*match];J old=current;
+                    const auto dest=links[to]->favoriteIndex>=0?links[to]->favoriteIndex:links[to]->members.empty()?-1:links[to]->members.front().favoriteIndex;
+                    if(dock_features::reorderBlock(current,observed,indices,dest,desktop_dock::equal)){
+                        try{saveState();}catch(...){current=old;throw;}applied=J();requestRefresh();}}}
+                dockDragFrom=dockDragTarget=-1;dockDragIndices.clear();dockDragItems=J();paint();return 0;
+            }
+            if(dock&&dockSearchHit(a,b)&&!didMove){openDockSearch();return 0;}
             if (moved) {
                 auto d = screen(str(item, "screen"));
                 for (auto &mon : displays)
@@ -1302,7 +1396,14 @@ struct Panel {
                 if (type == "volume")
                     column = a < w / 2 ? 0 : 2;
                 int line = int((b - titleH()) / (num(item, "size", 20, 9, 136) * 1.4f * scale));
-                if(type=="composition"){
+                if(type=="launchergroup"){
+                    auto targets=advancedTargets(item);
+                    int selected=advanced_widget::rowIndex(b,titleH(),h,int(targets.size()));
+                    if(selected>=0)launch(targets[selected]);
+                    else launchUI(L"--full widgets");
+                }else if(advancedType(type)){
+                    launchUI(L"--full widgets");
+                }else if(type=="composition"){
                     if(auto hit=studioMediaHit(a,b)){J command={{"type","media"}};press(command,*hit,0);}
                 }else if(liveFace(type))liveClick(a,b);
                 else if(type=="dayprogress"||type=="yearprogress"||type=="date"||type=="vertical"||type=="analog"||type=="compass"||type=="weather"||type=="forecast")alternate=!alternate;
@@ -1669,7 +1770,7 @@ inline void rebuild(bool force) {
     if(!hasAdaptiveDock())clearAdaptiveForeground();
     updateSmartDemand();
     for (auto &p : all)
-        if (p->dock && (p->replaces || p->desktopOnlyDock() || p->hasDockClock() || flag(p->item, "autohide") || flag(p->item,"running") || flag(p->item,"indicator",true) || adaptive_dock::configured(p->item))) {
+        if (p->dock && (p->replaces || p->desktopOnlyDock() || p->hasDockClock() || flag(p->item, "autohide") || flag(p->item,"running") || flag(p->item,"indicator",true)||flag(p->item,"windowPreview")||flag(p->item,"showProgress") || adaptive_dock::configured(p->item))) {
             SetTimer(host, 5, dock_motion::foregroundPollMs, nullptr);
             break;
         }
@@ -1717,7 +1818,7 @@ inline void tick(bool dockOnly = false) {
         return;
     if(hasAdaptiveDock())observeAdaptiveForeground();
     for (auto &p : all)
-        if (!dockOnly || (p->dock && (p->replaces || p->desktopOnlyDock() || p->hasDockClock() || flag(p->item, "autohide") || flag(p->item,"running") || flag(p->item,"indicator",true) || adaptive_dock::configured(p->item))))
+        if (!dockOnly || (p->dock && (p->replaces || p->desktopOnlyDock() || p->hasDockClock() || flag(p->item, "autohide") || flag(p->item,"running") || flag(p->item,"indicator",true)||flag(p->item,"windowPreview")||flag(p->item,"showProgress") || adaptive_dock::configured(p->item))))
             try {
                 p->tick();
             } catch (std::exception &e) {
@@ -1725,6 +1826,7 @@ inline void tick(bool dockOnly = false) {
             }
 }
 inline void clear() {
+    dock_peek::hide();dock_search::close();
     cancelInitialWidgetRetry();
     widget_diagnostics::close();
     guides::close();

@@ -281,6 +281,59 @@ index b4161e0..6577309 100644
 +                }
 +            }
 +        }
+diff --git a/crates/app/src/app/fence_options.rs b/crates/app/src/app/fence_options.rs
+index 4c02e46..fdfaa54 100644
+--- a/crates/app/src/app/fence_options.rs
++++ b/crates/app/src/app/fence_options.rs
+@@ -939,9 +939,5 @@ impl App {
+-        // A new window opens beside the fence: its frame shows before the page is there.
+-        self.open_settings_beside(self.window_for(fence).map(|w| w.rect()));
+-        let Some(host) = &self.settings else {
+-            return;
+-        };
+-        if let Some(w) = self.window_for(fence) {
+-            host.place_beside(w.rect());
+-        }
+-        if host.ready {
++        self.settings_focus_fence = Some(fence);
++        self.feedback.focus = None;
++        self.open_settings();
++        if self.settings.as_ref().is_some_and(|host| host.ready) {
++            self.settings_focus_fence = None;
+@@ -949,5 +944,0 @@ impl App {
+-        } else {
+-            // The page is still loading; `ready` delivers the state and then the latest
+-            // request: this fence, or the feedback form.
+-            self.settings_focus_fence = Some(fence);
+-            self.feedback.focus = None;
+diff --git a/crates/app/src/app/fences.rs b/crates/app/src/app/fences.rs
+index 56382dd..438a42b 100644
+--- a/crates/app/src/app/fences.rs
++++ b/crates/app/src/app/fences.rs
+@@ -1600,0 +1601,5 @@ impl App {
++    pub(super) fn protected_fence(&self, fence: FenceId) -> bool {
++        self.state.fence(fence).is_some_and(|f| f.locked) ||
++            self.state.fence(self.state.host_of(fence)).is_some_and(|f| f.locked)
++    }
++
+@@ -1601,0 +1607,5 @@ impl App {
++        if self.protected_fence(fence) {
++            let owner = self.window_for(fence).map(|w| w.hwnd());
++            window::warn(owner, pecofence_core::i18n::text("请先解锁栅栏再删除。"), pecofence_core::i18n::text("删除栅栏"));
++            return;
++        }
+@@ -1697,0 +1708 @@ impl App {
++        if self.protected_fence(fence) { return; }
+diff --git a/crates/app/src/app/ipc.rs b/crates/app/src/app/ipc.rs
+index e2501a2..2bb170b 100644
+--- a/crates/app/src/app/ipc.rs
++++ b/crates/app/src/app/ipc.rs
+@@ -2110,0 +2111 @@ impl App {
++            review_minutes: rules.review_minutes,
+@@ -2428,0 +2430,3 @@ impl App {
++        if self.protected_fence(id) {
++            return Err(unsupported("Unlock the fence before deleting it."));
++        }
 diff --git a/crates/app/src/app/migrate.rs b/crates/app/src/app/migrate.rs
 index 853a20f..3bcea50 100644
 --- a/crates/app/src/app/migrate.rs
@@ -289,19 +342,24 @@ index 853a20f..3bcea50 100644
 -        if fetch && !missing.is_empty() {
 +        if fetch && !missing.is_empty() && crate::ouzen_owner_pid().is_none() {
 diff --git a/crates/app/src/app/mod.rs b/crates/app/src/app/mod.rs
-index 5624a55..4ae0654 100644
+index 5624a55..122f5b8 100644
 --- a/crates/app/src/app/mod.rs
 +++ b/crates/app/src/app/mod.rs
-@@ -1439 +1439 @@ impl App {
+@@ -674,0 +675 @@ pub struct App {
++    pending_inline_smart: Option<(Option<FenceId>, (i32, i32))>,
+@@ -887,0 +889,2 @@ pub struct App {
++    scheduled_review_checked: Option<Instant>,
++    scheduled_review_count: Option<usize>,
+@@ -1439 +1442 @@ impl App {
 -        let control_class = WindowClass::register("PecoFence.Control", ClassOptions::default())?;
 +        let control_class = WindowClass::register("OuzenDesktop.OrganizerEngine.Control", ClassOptions::default())?;
-@@ -2633,0 +2634,5 @@ impl App {
+@@ -2633,0 +2637,5 @@ impl App {
 +                        msg::WM_CLOSE => {
 +                            tray::end_menu();
 +                            queue.push(Command::Quit("Ouzen organizer closed"));
 +                            Some(0)
 +                        }
-@@ -2651,0 +2657,12 @@ impl App {
+@@ -2651,0 +2660,12 @@ impl App {
 +        if let Some(owner) = crate::ouzen_owner_pid() {
 +            // The owner handle is opened and waited for on a worker. A vanished host
 +            // sends the same graceful close message as the organizer's Stop action.
@@ -314,7 +372,36 @@ index 5624a55..4ae0654 100644
 +                queue.push(Command::Quit("Ouzen owner watcher unavailable"));
 +            }
 +        }
-@@ -3709,19 +3726,2 @@ impl App {
+@@ -2808,20 +2828,3 @@ impl App {
+-        let tray_px = (16.0 * (monitors::system_dpi().max(96) as f32 / 96.0)).round() as i32;
+-        let tray = tray::icon_from_bgra(
+-            tray_px,
+-            tray_px,
+-            &tray_icon_image(tray_px, theme.accent_rgb8(), theme_mode == ThemeMode::Dark),
+-        )
+-        .map(|icon| {
+-            TrayIcon::new(control.hwnd(), TRAY_ID, WM_APP_TRAY, icon, "PecoFence")
+-                .with_loan_timer(TIMER_TRAY_LOAN)
+-        })
+-        .map_err(|e| tracing::warn!(error = %e, "tray icon image failed"))
+-        .ok();
+-        // 「显示托盘图标」 off: the icon is made all the same, for the notifications.
+-        let tray_wanted = state.config.settings.show_tray_icon;
+-        tracing::info!(shown = tray_wanted, "tray icon at start, by the setting");
+-        if let Some(t) = &tray {
+-            // At logon the taskbar may not exist yet; TaskbarCreated or the retry adds it
+-            // (TRAY_EVENT_ADD_FAILED).
+-            t.set_wanted(tray_wanted, TRAY_RETRY_MS);
+-        }
++        // Ouzen owns the notification area. The component never creates a
++        // separate tray icon, including temporary notification loans.
++        let tray: Option<TrayIcon> = None;
+@@ -2913,0 +2917 @@ impl App {
++            pending_inline_smart: None,
+@@ -3046,0 +3051,2 @@ impl App {
++            scheduled_review_checked: None,
++            scheduled_review_count: None,
+@@ -3709,19 +3715,2 @@ impl App {
 -        // Portable/development runs do not change login startup. Normal releases
 -        // adopt the renamed entry while keeping an existing working PecoFence copy.
 -        if !args.portable {
@@ -336,6 +423,26 @@ index 5624a55..4ae0654 100644
 -        app.query_store_startup();
 +        // Windows startup belongs exclusively to Ouzen Desktop.
 +        app.state.config.settings.autostart = false;
+@@ -3769 +3758,2 @@ impl App {
+-        app.offer_welcome();
++        // The containing Ouzen UI owns onboarding; no separate app welcome.
++        if crate::ouzen_owner_pid().is_none() { app.offer_welcome(); }
+@@ -4025,0 +4016,15 @@ impl App {
++        // Opt-in review timer: compute suggestions only, never apply or move
++        // files. A fresh explicit preview still validates individual choices.
++        let period = self.state.config.rules.review_minutes;
++        if matches!(period, 15 | 30 | 60 | 120) && !self.desktop_unavailable {
++            let since = self.scheduled_review_checked.get_or_insert_with(Instant::now);
++            if since.elapsed() >= Duration::from_secs(u64::from(period) * 60) {
++                self.scheduled_review_checked = Some(Instant::now());
++                let entries = shell::enumerate_desktop();
++                let count = self.state.plan_rules(&entries, false).iter().filter(|m| m.from.is_some()).count();
++                self.scheduled_review_count = Some(count);
++                if let Some(h) = &self.settings {
++                    h.post_json(&serde_json::json!({"type":"scheduledReview","count":count}).to_string());
++                }
++            }
++        }
 diff --git a/crates/app/src/app/plugins.rs b/crates/app/src/app/plugins.rs
 index 90c48a6..bcc8965 100644
 --- a/crates/app/src/app/plugins.rs
@@ -346,15 +453,151 @@ index 90c48a6..bcc8965 100644
 +            return;
 +        }
 diff --git a/crates/app/src/app/settings.rs b/crates/app/src/app/settings.rs
-index f86d36a..e497093 100644
+index f86d36a..2ba85b4 100644
 --- a/crates/app/src/app/settings.rs
 +++ b/crates/app/src/app/settings.rs
-@@ -1837,0 +1838,5 @@ impl App {
+@@ -609,0 +610 @@ impl App {
++        self.settings_focus_page = Some((page, focus));
+@@ -611,4 +612,3 @@ impl App {
+-        match &self.settings {
+-            Some(host) if host.ready => self.post_show_page(page, focus),
+-            Some(_) => self.settings_focus_page = Some((page, focus)),
+-            None => {}
++        if self.settings.as_ref().is_some_and(|host| host.ready) {
++            self.settings_focus_page = None;
++            self.post_show_page(page, focus);
+@@ -634,9 +634,3 @@ impl App {
+-    pub(super) fn open_settings_beside(&mut self, beside: Option<RECT>) {
+-        self.query_store_startup();
+-        if let Some(h) = &self.settings {
+-            window::show_normal(h.hwnd());
+-            // Asked for by the command line or a second start, the app did not get the last
+-            // input and Windows refused a plain request: the window stayed behind the one in
+-            // front (its taskbar button flashed).
+-            let front = window::claim_foreground(h.hwnd());
+-            tracing::info!(front, "settings: the open window is asked to the front");
++    pub(super) fn open_settings_beside(&mut self, _beside: Option<RECT>) {
++        let Some(parent) = crate::settings_host::ouzen_settings_parent() else {
++            crate::settings_host::request_ouzen_organizer();
+@@ -643,0 +638,5 @@ impl App {
++        };
++        if self.settings.as_ref().is_some_and(|h| h.embedded_parent() != parent) {
++            if let Some(old) = self.settings.take() { old.close(); }
++            self.clear_local_preview();
++            self.resume_hotkeys();
+@@ -645,16 +644,14 @@ impl App {
+-        // The window's frame first: the browser and the page take 0.4 s and more.
+-        let frame = SettingsHost::open(
+-            &self.settings_class,
+-            self.theme_mode,
+-            self.ctx.theme.borrow().liquid_glass,
+-            self.queue.clone(),
+-            HostKind::Settings,
+-            pecofence_core::i18n::text("PecoFence 设置"),
+-            None,
+-            self.settings_kept.closed_at,
+-        );
+-        match frame {
+-            Ok(mut host) => {
+-                self.set_host_icons(&mut host);
+-                if let Some(fence) = beside {
+-                    host.place_beside(fence);
++        if let Some(h) = &self.settings {
++            h.show_frame();
++        } else {
++            let frame = SettingsHost::open(
++                &self.settings_class, self.theme_mode, self.ctx.theme.borrow().liquid_glass,
++                self.queue.clone(), HostKind::Settings, "Ouzen Organizer",
++                None, None,
++            );
++            match frame {
++                Ok(host) => {
++                    host.show_frame();
++                    self.own_window_opened();
++                    self.settings = Some(host);
++                    self.load_hosts();
+@@ -662,5 +659 @@ impl App {
+-                host.show_frame();
+-                self.own_window_opened();
+-                // The browser and the page come in by themselves: this command ends here.
+-                self.settings = Some(host);
+-                self.load_hosts();
++                Err(e) => self.settings_failed(&e),
+@@ -668 +661,5 @@ impl App {
+-            Err(e) => self.settings_failed(&e),
++        }
++        if let Some((fence, at)) = self.pending_inline_smart.take() {
++            self.open_smart_editor(fence, at, "Ouzen inline request");
++        } else if let Some(ed) = &self.smart_editor {
++            ed.host.show_frame();
+@@ -904,0 +902 @@ impl App {
++            "scheduledReviewCount": self.scheduled_review_count,
+@@ -1314,0 +1313,14 @@ impl App {
++                Some("ouzenNewFence") => {
++                    let at = window::cursor_pos();
++                    self.new_fence_near(at.x, at.y);
++                }
++                Some("ouzenNewSmart") => {
++                    let at = window::cursor_pos();
++                    self.open_smart_editor(None, (at.x, at.y), "integrated settings");
++                }
++                Some("ouzenNewPortal") => {
++                    let at = window::cursor_pos();
++                    self.pick_folder_then(at.x, at.y, move |app, folder| {
++                        app.create_portal(folder, at.x, at.y, None)
++                    });
++                }
+@@ -1700 +1712 @@ impl App {
+-                Some("quit") => self.queue.push(Command::Quit("settings page")),
++                Some("quit") => (), // lifecycle belongs to Ouzen
+@@ -1702 +1714 @@ impl App {
+-                Some("rateInStore") => self.open_store_rating(),
++                Some("rateInStore") => (), // standalone app action disabled
+@@ -1713,4 +1725 @@ impl App {
+-                Some("openForkReleases") => {
+-                    let url = pecofence_core::brand::RELEASES_URL;
+-                    super::items::open_detached(url, None, "fork releases", |_| ());
+-                }
++                Some("openForkReleases") => (), // Ouzen owns updates
+@@ -1734,0 +1744,9 @@ impl App {
++        if !matches!(rules.review_minutes, 0 | 15 | 30 | 60 | 120) { rules.review_minutes = 0; }
++        if rules != self.state.config.rules {
++            self.scheduled_review_checked = Some(std::time::Instant::now());
++            self.scheduled_review_count = None;
++            if let Some(h) = &self.settings {
++                h.post_json(&serde_json::json!({"type":"scheduledReview","count":null}).to_string());
++            }
++        }
++
+@@ -1837,0 +1856,6 @@ impl App {
 +        // The containing Ouzen app owns its lifecycle and privacy policy.
 +        new.autostart = false;
 +        new.auto_check_updates = false;
 +        new.usage_stats = false;
 +        new.keep_icons_hidden = false;
++        new.show_tray_icon = false;
+diff --git a/crates/app/src/app/smart_editor.rs b/crates/app/src/app/smart_editor.rs
+index 8c6c415..ea97a2b 100644
+--- a/crates/app/src/app/smart_editor.rs
++++ b/crates/app/src/app/smart_editor.rs
+@@ -54,0 +55,9 @@ impl App {
++        let Some(parent) = crate::settings_host::ouzen_settings_parent() else {
++            self.pending_inline_smart = Some((fence, at));
++            crate::settings_host::request_ouzen_organizer();
++            return;
++        };
++        if self.smart_editor.as_ref().is_some_and(|ed| ed.host.embedded_parent() != parent) {
++            // Old parent is gone; never move a stale editor into a different window.
++            if let Some(ed) = self.smart_editor.take() { ed.host.close(); }
++        }
+@@ -71,2 +80 @@ impl App {
+-                window::show_normal(ed.hwnd());
+-                window::bring_to_front(ed.hwnd());
++                ed.host.show_frame();
+@@ -88,2 +96 @@ impl App {
+-            Ok(mut host) => {
+-                self.set_host_icons(&mut host);
++            Ok(host) => {
 diff --git a/crates/app/src/app/updates.rs b/crates/app/src/app/updates.rs
 index b578b1c..d2c94b3 100644
 --- a/crates/app/src/app/updates.rs
@@ -446,8 +689,138 @@ index d0a8c35..51a296e 100644
 +    let instance_name: Option<String> = None;
 @@ -424,0 +442 @@ fn main() -> Result<()> {
 +    args.portable = true;
+diff --git a/crates/app/src/settings_host.rs b/crates/app/src/settings_host.rs
+index bc07f48..62dc4da 100644
+--- a/crates/app/src/settings_host.rs
++++ b/crates/app/src/settings_host.rs
+@@ -21,2 +21,32 @@ use windows_webview::{Controller, Environment, EnvironmentOptions, WebView};
+-pub const SETTINGS_CLASS: &str = "PecoFence.Settings";
+-pub const SMART_EDITOR_CLASS: &str = "PecoFence.SmartEditor";
++pub const SETTINGS_CLASS: &str = "OuzenDesktop.Organizer.InlineSettings";
++pub const SMART_EDITOR_CLASS: &str = "OuzenDesktop.Organizer.InlineSmartEditor";
++
++/// The embedding surface exists only while the actual Ouzen Organizer page
++/// is visible. Match exact executable path and direct named child in its own
++/// process; never accept a caller-supplied arbitrary window or show a detached
++/// settings window. The engine itself is already owner-verified at startup.
++pub(crate) fn ouzen_settings_parent() -> Option<HWND> {
++    let exe = std::env::current_exe().ok()?;
++    let expected = exe.parent()?.parent()?.join("Ouzen.Desktop.UI.exe");
++    let mut found = None;
++    for root in desktop::windows_of_class("WinUIDesktopWin32WindowClass") {
++        let pid = desktop::window_pid(root);
++        let Some(actual) = pecofence_platform::process::image_path(pid) else { continue; };
++        if !actual.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy()) { continue; }
++        let Some(child) = desktop::named_child(root, "Static", "OuzenDesktop.Organizer.InlineHost") else { continue; };
++        if desktop::window_pid(child) != pid || !desktop::is_visible(child) { continue; }
++        if found.is_some() { return None; }
++        found = Some(child);
++    }
++    found
++}
++
++/// Native fence menus route back to the host app, not to a separate settings
++/// application. Store any requested page/fence before invoking this route.
++pub(crate) fn request_ouzen_organizer() {
++    let Ok(exe) = std::env::current_exe() else { return; };
++    let Some(launcher) = exe.parent().and_then(|x| x.parent()).map(|x| x.join("OuzenDesktop.exe")) else { return; };
++    if let Err(error) = std::process::Command::new(launcher).args(["--full", "groups"]).spawn() {
++        tracing::warn!(%error, "Ouzen organizer interface unavailable");
++    }
++}
+@@ -419,0 +450 @@ pub struct SettingsHost {
++    parent: HWND,
+@@ -467,0 +499 @@ impl SettingsHost {
++        let parent = ouzen_settings_parent().ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(0x80004005u32 as i32)))?;
+@@ -524 +556 @@ impl SettingsHost {
+-        let mica_asked = pecofence_core::brand::var_os("PECOFENCE_SETTINGS_MICA").is_some();
++        let mica_asked = false; // opaque child inside Ouzen; no top-level DWM backdrop
+@@ -572,0 +605,2 @@ impl SettingsHost {
++                            // The Ouzen parent owns child bounds in physical pixels.
++                            if desktop::style(hwnd) & style::CHILD != 0 { return Some(0); }
+@@ -872,7 +906,4 @@ impl SettingsHost {
+-        let (x, y, w, h) = place.map(|p| (p.x, p.y, p.w, p.h)).unwrap_or((
+-            100,
+-            100,
+-            (960.0 * scale) as i32,
+-            (660.0 * scale) as i32,
+-        ));
+-
++        // Make a true child HWND at creation (no separate top-level frame,
++        // reparenting, taskbar item or detached window). WinUI maintains and
++        // clips the exact reserved host rectangle.
++        let (w, h) = window::client_size_of(parent);
+@@ -881,2 +912,3 @@ impl SettingsHost {
+-            .style(style::OVERLAPPEDWINDOW | style::CLIPCHILDREN)
+-            .bounds(x, y, w, h)
++            .style(style::CHILD | style::CLIPCHILDREN | style::CLIPSIBLINGS)
++            .parent(parent)
++            .bounds(0, 0, w.max(1), h.max(1))
+@@ -884,7 +916,2 @@ impl SettingsHost {
+-        let hwnd = window.hwnd();
+-        tracing::debug!(?hwnd, "settings: host window created");
+-        let _ = dwm::set_immersive_dark_mode(hwnd, matches!(mode, ThemeMode::Dark));
+-        apply_caption(hwnd, mode, false);
+-        let mica =
+-            mica_asked && dwm::set_system_backdrop(hwnd, dwm::SystemBackdrop::MainWindow).is_ok();
+-        apply_caption(hwnd, mode, mica);
++        tracing::info!(kind = ?kind, "Ouzen organizer native child created");
++        let mica = false;
+@@ -892,0 +920 @@ impl SettingsHost {
++            parent,
+@@ -943,0 +972,2 @@ impl SettingsHost {
++    pub fn embedded_parent(&self) -> HWND { self.parent }
++
+@@ -946,3 +976,5 @@ impl SettingsHost {
+-        window::show_normal(hwnd);
+-        // Also when the command line asked for it while another program is in front.
+-        let front = window::claim_foreground(hwnd);
++        // A child is clipped by its parent and uses normal native keyboard
++        // focus via WebView2. Do not claim top-level foreground or install
++        // the standalone Alt+F4 raw key watch.
++        self.window.show_no_activate();
++        let _ = self.window.set_bounds_z(0, 0, 0, 0, window::ZOrder::Top, window::swp::NOMOVE | window::swp::NOSIZE);
+@@ -950,8 +982 @@ impl SettingsHost {
+-        // About 0.2 s from now WebView2 gives the keyboard to its own window, and only once
+-        // its controller is ready, about 0.1 s later, a key pressed there comes to this
+-        // window. Alt+F4 pressed in that time closed nothing, about every second time
+-        // (stress round marquee-17).
+-        // Until the page is in, Alt+F4 is read from the keyboard's raw input.
+-        crate::double_ctrl::watch_close_key(hwnd, true);
+-        let ms = self.opened.elapsed().as_millis() as u64;
+-        tracing::info!(kind = ?self.kind, ms, front, "settings: window frame shown, the page follows");
++        tracing::info!(kind = ?self.kind, "Ouzen organizer inline host shown");
+@@ -1145,2 +1170,2 @@ impl SettingsHost {
+-                "<title>PecoFence 设置</title>",
+-                "<title>PecoFence smart fence editor</title>",
++                "<title>Ouzen Desktop Organizer</title>",
++                "<title>Ouzen smart fence editor</title>",
+@@ -1230,21 +1255,2 @@ impl SettingsHost {
+-    pub fn place_beside(&self, fence: RECT) {
+-        const WS_MAXIMIZE: u32 = 0x0100_0000;
+-        let hwnd = self.window.hwnd();
+-        if desktop::style(hwnd) & WS_MAXIMIZE != 0 {
+-            tracing::info!("settings window maximized: not moved beside the fence");
+-            return;
+-        }
+-        let (cx, cy) = (
+-            (fence.left + fence.right) / 2,
+-            (fence.top + fence.bottom) / 2,
+-        );
+-        let Some(m) = monitors::query(monitors::monitor_from_point(cx, cy)) else {
+-            return;
+-        };
+-        let scale = m.scale();
+-        let p = placement(m.work_area, scale);
+-        let cur = window::window_rect(hwnd);
+-        let size = (cur.right - cur.left, cur.bottom - cur.top);
+-        let r = beside(fence, m.work_area, size, p.min_w, (12.0 * scale) as i32);
+-        tracing::info!(?fence, ?r, work = ?m.work_area, "settings window placed beside the fence");
+-        let _ = window::set_window_bounds(hwnd, r.left, r.top, r.right - r.left, r.bottom - r.top);
++    pub fn place_beside(&self, _fence: RECT) {
++        // Inline panel remains within the Ouzen host.
 diff --git a/crates/app/src/state.rs b/crates/app/src/state.rs
-index 5ed1283..1599a2b 100644
+index 5ed1283..bbb952a 100644
 --- a/crates/app/src/state.rs
 +++ b/crates/app/src/state.rs
 @@ -239,4 +239,5 @@ fn portable_config_dir() -> PathBuf {
@@ -463,17 +836,56 @@ index 5ed1283..1599a2b 100644
 @@ -491 +492 @@ impl AppState {
 -        let (config, first_run, recovered_from) = match outcome {
 +        let (mut config, first_run, recovered_from) = match outcome {
-@@ -499,0 +501,10 @@ impl AppState {
+@@ -499,0 +501,14 @@ impl AppState {
 +        config.settings.autostart = false;
 +        config.settings.auto_check_updates = false;
 +        config.settings.usage_stats = false;
 +        config.settings.keep_icons_hidden = false;
++        config.settings.show_tray_icon = false;
++        if !matches!(config.rules.review_minutes, 0 | 15 | 30 | 60 | 120) { config.rules.review_minutes = 0; }
 +        if first_run {
++            // New users see the review path by default; preserve prior explicit choices.
++            config.rules.keep_updated = false;
 +            config.settings.language = match std::env::args().skip_while(|x| x != "--ouzen-language").nth(1).as_deref() {
 +                Some("ar") => pecofence_core::i18n::Language::Arabic,
 +                _ => pecofence_core::i18n::Language::English,
 +            };
 +        }
+@@ -1406,0 +1422 @@ impl AppState {
++        if self.first_run { self.config.rules.keep_updated = false; }
+@@ -4638,0 +4655,17 @@ mod tests {
++    #[test]
++    fn fresh_ouzen_layout_requires_opt_in_for_automatic_routing_and_scheduled_review() {
++        let mut state = test_state();
++        assert!(!state.config.rules.keep_updated);
++        assert_eq!(state.config.rules.review_minutes, 0);
++        let inbox = state.inbox_id().unwrap();
++        let programs = state.fences()[0].id;
++        assert_ne!(inbox, programs);
++        let file = desktop_entry("OuzenReviewFixture.exe");
++        state.sync_desktop(&[file]);
++        let id = state.item_id_for_path(Path::new("C:/Users/Me/Desktop/OuzenReviewFixture.exe")).unwrap();
++        assert_eq!(state.config.fence_of_item(0, id), Some(inbox));
++        assert!(state.plan_rules(&[desktop_entry("OuzenReviewFixture.exe")], false)
++            .iter().any(|m| m.item == id && m.from == Some(inbox) && m.to == programs));
++        assert_eq!(state.config.fence_of_item(0, id), Some(inbox), "preview must not apply");
++    }
++
+@@ -5914,0 +5948,2 @@ mod tests {
++        // Exercise the original automatic routing behavior after explicit opt-in.
++        state.config.rules.keep_updated = true;
+@@ -5986,0 +6022,2 @@ mod tests {
++        // Exercise the original automatic routing behavior after explicit opt-in.
++        state.config.rules.keep_updated = true;
+@@ -6075,0 +6113,2 @@ mod tests {
++        // Exercise the original automatic routing behavior after explicit opt-in.
++        state.config.rules.keep_updated = true;
+@@ -6154,0 +6194,2 @@ mod tests {
++        // Exercise the original automatic routing behavior after explicit opt-in.
++        state.config.rules.keep_updated = true;
+@@ -6338,0 +6380,2 @@ mod tests {
++        // Exercise the original automatic routing behavior after explicit opt-in.
++        state.config.rules.keep_updated = true;
 diff --git a/crates/cli/src/client.rs b/crates/cli/src/client.rs
 index 7184c93..91fa183 100644
 --- a/crates/cli/src/client.rs
@@ -544,6 +956,76 @@ index a3bc1a7..b57a277 100644
 @@ -135 +135 @@ mod tests {
 -            r"\\.\pipe\PecoFenceArabic.S-1-5-21-1-2-3-1001.test"
 +            r"\\.\pipe\OuzenOrganizer.S-1-5-21-1-2-3-1001.test"
+diff --git a/crates/core/src/rules.rs b/crates/core/src/rules.rs
+index a75467b..4c6274a 100644
+--- a/crates/core/src/rules.rs
++++ b/crates/core/src/rules.rs
+@@ -20,0 +21,3 @@ pub struct RuleSet {
++    /// Optional read-only organization review timer. Zero disables it.
++    #[serde(default)]
++    pub review_minutes: u32,
+@@ -32,0 +36 @@ impl Default for RuleSet {
++            review_minutes: 0,
+@@ -558,0 +563 @@ impl RuleSet {
++            review_minutes: 0,
+@@ -1037,0 +1043 @@ mod tests {
++            review_minutes: 0,
+diff --git a/crates/core/src/smart.rs b/crates/core/src/smart.rs
+index b931d14..c7e891f 100644
+--- a/crates/core/src/smart.rs
++++ b/crates/core/src/smart.rs
+@@ -481,0 +482,2 @@ pub enum Template {
++    /// Downloads modified/created in the last 24 hours; non-destructive search.
++    DownloadsDay,
+@@ -501 +503 @@ impl Template {
+-    pub const ALL: [Template; 5] = [
++    pub const ALL: [Template; 6] = [
+@@ -502,0 +505 @@ impl Template {
++        Template::DownloadsDay,
+@@ -511,0 +515 @@ impl Template {
++            Template::DownloadsDay => "downloads-day",
+@@ -526,0 +531 @@ impl Template {
++            Template::DownloadsDay => crate::i18n::text("最近 24 小时下载"),
+@@ -545,0 +551,4 @@ impl Template {
++            Template::DownloadsDay => {
++                spec.folders = vec![folders.downloads.clone()?];
++                spec.within_days = Some(1);
++            }
+@@ -580,0 +590,11 @@ mod tests {
++    #[test]
++    fn downloads_day_is_read_only_recent_search() {
++        let f = folders();
++        let spec = Template::DownloadsDay.spec(&f).unwrap();
++        assert_eq!(spec.within_days, Some(1));
++        assert_eq!(spec.folders, vec![f.downloads.unwrap()]);
++        assert_eq!(spec.all_of, vec![Cond::FilesOnly]);
++        assert_eq!(Template::parse("downloads-day"), Some(Template::DownloadsDay));
++        assert!(Template::DownloadsDay.spec(&KnownFolders::default()).is_none());
++    }
++
+diff --git a/crates/ipc/src/dto.rs b/crates/ipc/src/dto.rs
+index 4c0d7b8..004ab95 100644
+--- a/crates/ipc/src/dto.rs
++++ b/crates/ipc/src/dto.rs
+@@ -539,0 +540,2 @@ pub struct RuleListDto {
++    #[serde(default)]
++    pub review_minutes: u32,
+diff --git a/crates/platform/src/desktop.rs b/crates/platform/src/desktop.rs
+index 7f7c70d..dfe4acd 100644
+--- a/crates/platform/src/desktop.rs
++++ b/crates/platform/src/desktop.rs
+@@ -236,0 +237,11 @@ fn find_child(parent: HWND, class: &str) -> HWND {
++/// Find the unique direct, named child of a verified host. No child discovery
++/// across unrelated process trees.
++pub fn named_child(parent: HWND, class: &str, name: &str) -> Option<HWND> {
++    let class = to_wide(class);
++    let name = to_wide(name);
++    let child = unsafe { FindWindowExW(Some(parent), None, PCWSTR(class.as_ptr()), PCWSTR(name.as_ptr())) };
++    if child.0.is_null() || unsafe { GetParent(child) } != parent { return None; }
++    let duplicate = unsafe { FindWindowExW(Some(parent), Some(child), PCWSTR(class.as_ptr()), PCWSTR(name.as_ptr())) };
++    duplicate.0.is_null().then_some(child)
++}
++
 diff --git a/crates/platform/src/process.rs b/crates/platform/src/process.rs
 index 32e2dfc..31c96ec 100644
 --- a/crates/platform/src/process.rs
@@ -582,6 +1064,12 @@ index 32e2dfc..31c96ec 100644
 +    }
 +}
 +
+diff --git a/crates/platform/src/window.rs b/crates/platform/src/window.rs
+index f8c1b26..06adbbc 100644
+--- a/crates/platform/src/window.rs
++++ b/crates/platform/src/window.rs
+@@ -35,0 +36 @@ pub mod style {
++    pub const CHILD: u32 = 0x40000000;
 diff --git a/crates/watchdog/src/main.rs b/crates/watchdog/src/main.rs
 index de86e66..310d3c4 100644
 --- a/crates/watchdog/src/main.rs
@@ -651,16 +1139,178 @@ index de86e66..310d3c4 100644
 +        assert!(known_private_marker(&path));
 +        std::fs::remove_file(path).unwrap();
 +    }
+diff --git a/locales/ar.json b/locales/ar.json
+index ec5b9d7..d0017eb 100644
+--- a/locales/ar.json
++++ b/locales/ar.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "معاينة تنظيم مجدولة",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "تحقّق من الاقتراحات حسب الفترة دون تطبيق تلقائي. عاين وأكّد أدناه.",
++  "计划预览：{0} 个建议，点击预览查看。": "المعاينة المجدولة: {0} اقتراحًا؛ اضغط معاينة لمراجعتها.",
++  "请先解锁栅栏再删除。": "افتح قفل اللوحة قبل حذفها.",
++  "最近 24 小时下载": "تنزيلات آخر 24 ساعة",
+diff --git a/locales/de.json b/locales/de.json
+index e578144..b82f74c 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Geplante Sortiervorschau",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Vorschläge in diesem Intervall prüfen, ohne automatisch anzuwenden. Unten ansehen und bestätigen.",
++  "计划预览：{0} 个建议，点击预览查看。": "Geplante Vorschau: {0} Vorschläge; Vorschau anklicken.",
++  "请先解锁栅栏再删除。": "Entsperre den Bereich vor dem Löschen.",
++  "最近 24 小时下载": "Downloads der letzten 24 Stunden",
+diff --git a/locales/en.json b/locales/en.json
+index 0fca9de..7441007 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Scheduled organization preview",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Check for suggestions on this interval; nothing is applied automatically. Preview and confirm below.",
++  "计划预览：{0} 个建议，点击预览查看。": "Scheduled preview: {0} suggestions; click Preview to review.",
++  "请先解锁栅栏再删除。": "Unlock the fence before deleting it.",
++  "最近 24 小时下载": "Downloads in the last 24 hours",
+diff --git a/locales/es.json b/locales/es.json
+index 4a36c88..aa7474e 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Vista previa de organización programada",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Comprueba sugerencias a este intervalo sin aplicarlas automáticamente. Revisa y confirma abajo.",
++  "计划预览：{0} 个建议，点击预览查看。": "Vista previa programada: {0} sugerencias; pulsa Vista previa.",
++  "请先解锁栅栏再删除。": "Desbloquea el grupo antes de eliminarlo.",
++  "最近 24 小时下载": "Descargas de las últimas 24 horas",
+diff --git a/locales/fr.json b/locales/fr.json
+index fdd7e30..bb77776 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Aperçu de rangement planifié",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Vérifier les suggestions à cet intervalle, sans application automatique. Prévisualisez et confirmez ci-dessous.",
++  "计划预览：{0} 个建议，点击预览查看。": "Aperçu planifié : {0} suggestions ; cliquez sur Aperçu.",
++  "请先解锁栅栏再删除。": "Déverrouillez la zone avant de la supprimer.",
++  "最近 24 小时下载": "Téléchargements des 24 dernières heures",
+diff --git a/locales/it.json b/locales/it.json
+index 3da8b15..d3426da 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Anteprima organizzazione programmata",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Verifica i suggerimenti a questo intervallo senza applicarli automaticamente. Visualizza e conferma sotto.",
++  "计划预览：{0} 个建议，点击预览查看。": "Anteprima programmata: {0} suggerimenti; premi Anteprima.",
++  "请先解锁栅栏再删除。": "Sblocca il riquadro prima di eliminarlo.",
++  "最近 24 小时下载": "Download delle ultime 24 ore",
+diff --git a/locales/ja.json b/locales/ja.json
+index c4cced3..a432677 100644
+--- a/locales/ja.json
++++ b/locales/ja.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "整理の予約プレビュー",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "指定間隔で提案を確認し、自動適用はしません。下でプレビューして確定します。",
++  "计划预览：{0} 个建议，点击预览查看。": "予約プレビュー：{0} 件の提案。プレビューをクリックしてください。",
++  "请先解锁栅栏再删除。": "削除する前にフェンスのロックを解除してください。",
++  "最近 24 小时下载": "過去24時間のダウンロード",
+diff --git a/locales/ko.json b/locales/ko.json
+index f23df12..4c88a46 100644
+--- a/locales/ko.json
++++ b/locales/ko.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "예약 정리 미리 보기",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "이 간격으로 제안을 확인하며 자동 적용하지 않습니다. 아래에서 미리 보고 확인하세요.",
++  "计划预览：{0} 个建议，点击预览查看。": "예약 미리 보기: 제안 {0}개. 미리 보기를 누르세요.",
++  "请先解锁栅栏再删除。": "삭제하기 전에 영역 잠금을 해제하세요.",
++  "最近 24 小时下载": "지난 24시간 다운로드",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index c305713..1aed4ed 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Prévia de organização agendada",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Verifica sugestões nesse intervalo sem aplicar automaticamente. Visualize e confirme abaixo.",
++  "计划预览：{0} 个建议，点击预览查看。": "Prévia agendada: {0} sugestões; clique em Prévia.",
++  "请先解锁栅栏再删除。": "Desbloqueie o grupo antes de excluí-lo.",
++  "最近 24 小时下载": "Downloads das últimas 24 horas",
+diff --git a/locales/ru.json b/locales/ru.json
+index cf00f3a..d9dba00 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Запланированный просмотр сортировки",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Проверять предложения с этим интервалом без автоматического применения. Просмотрите и подтвердите ниже.",
++  "计划预览：{0} 个建议，点击预览查看。": "Запланированный просмотр: {0} предложений; нажмите «Просмотр».",
++  "请先解锁栅栏再删除。": "Разблокируйте область перед удалением.",
++  "最近 24 小时下载": "Загрузки за последние 24 часа",
+diff --git a/locales/tr.json b/locales/tr.json
+index ae6ac91..f950a6a 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "Zamanlanmış düzenleme önizlemesi",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "Bu aralıkta önerileri kontrol et; otomatik uygulama yok. Aşağıda önizleyip onayla.",
++  "计划预览：{0} 个建议，点击预览查看。": "Zamanlanmış önizleme: {0} öneri; Önizleme'ye tıklayın.",
++  "请先解锁栅栏再删除。": "Silmeden önce alanın kilidini açın.",
++  "最近 24 小时下载": "Son 24 saatte indirilenler",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index 9310c0a..e76f103 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -1,0 +2,5 @@
++  "计划整理预览": "排程整理預覽",
++  "按间隔检查建议，不会自动应用；在下方预览并确认。": "按間隔檢查建議，不會自動套用；在下方預覽並確認。",
++  "计划预览：{0} 个建议，点击预览查看。": "排程預覽：{0} 個建議，點擊預覽查看。",
++  "请先解锁栅栏再删除。": "請先解鎖柵欄再刪除。",
++  "最近 24 小时下载": "最近 24 小時下載",
 diff --git a/ui/settings.html b/ui/settings.html
-index 9ea3c72..f99e011 100644
+index 9ea3c72..3dcfd0f 100644
 --- a/ui/settings.html
 +++ b/ui/settings.html
+@@ -23 +23 @@
+-<title>PecoFence 设置</title>
++<title>Ouzen Desktop Organizer</title>
+@@ -805 +805 @@
+-      <span class="brand-name">PecoFence</span>
++      <span class="brand-name">Ouzen Desktop</span>
 @@ -837 +837 @@
 -      <div class="card"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
+@@ -839,2 +839,2 @@
+-        <div class="card"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
+-        <div class="card child" id="quitCard" hidden><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
++        <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
++        <div class="card child" id="quitCard" hidden style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
 @@ -846 +846 @@
 -        <div class="card child" id="keepIconsCard"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
 +        <div class="card child" id="keepIconsCard" style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
-@@ -1185 +1185 @@
+@@ -954,0 +955 @@
++      <div class="actions"><button id="ouzenNewFence">新建栅栏</button><button id="ouzenNewSmart">新建智能栅栏…</button><button id="ouzenNewPortal">在此显示文件夹…</button></div>
+@@ -1049,0 +1051 @@
++      <div class="card"><div class="l"><span class="ic">&#xE823;</span><div><div class="t">计划整理预览</div><div class="s">按间隔检查建议，不会自动应用；在下方预览并确认。</div><div class="s keep" id="scheduledReviewStatus"></div></div></div><select data-bind="rules.reviewMinutes"><option value="0">关</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>
+@@ -1183,3 +1185,3 @@
+-      <div class="card" id="updateCard" hidden><div class="l"><span class="ic">&#xE895;</span><div><div class="t">更新</div><div class="s keep" id="updateStatus"></div></div></div><div class="actions"><button id="updateSite" hidden>打开下载页</button><button id="updateAction"></button></div></div>
+-      <div class="card" id="updateAutoCard" hidden><div class="l"><span class="ic">&#xE823;</span><div><div class="t">自动检查更新</div><div class="s">每天检查一次有没有新版本，有新版本时提醒一次</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autoCheckUpdates"></div></div>
 -      <div class="card"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
++      <div class="card" style="display:none!important" id="updateCard" hidden><div class="l"><span class="ic">&#xE895;</span><div><div class="t">更新</div><div class="s keep" id="updateStatus"></div></div></div><div class="actions"><button id="updateSite" hidden>打开下载页</button><button id="updateAction"></button></div></div>
++      <div class="card" style="display:none!important" id="updateAutoCard" hidden><div class="l"><span class="ic">&#xE823;</span><div><div class="t">自动检查更新</div><div class="s">每天检查一次有没有新版本，有新版本时提醒一次</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autoCheckUpdates"></div></div>
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
+@@ -1187,3 +1189,4 @@
+-      <div class="card" id="rateCard" hidden><div class="l"><span class="ic">&#xE719;</span><div><div class="t">给 PecoFence 评分</div><div class="s">在 Microsoft Store 给它打个分，几秒钟就好。</div></div></div><button id="rateStore">去评分</button></div>
+-      <div class="card"><div class="l"><span class="ic">&#xE734;</span><div><div class="t">喜欢 PecoFence 吗？</div><div class="s">你的支持能让更多人发现它。</div></div></div><button id="starRepo">在 GitHub 点 Star</button></div>
+-      <div class="card"><div class="l"><span class="ic">&#xE896;</span><div class="t">更新</div></div><button id="forkReleases">打开下载页</button></div>
++      <div class="card" style="display:none!important" id="rateCard" hidden><div class="l"><span class="ic">&#xE719;</span><div><div class="t">给 PecoFence 评分</div><div class="s">在 Microsoft Store 给它打个分，几秒钟就好。</div></div></div><button id="rateStore">去评分</button></div>
++      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE734;</span><div><div class="t">喜欢 PecoFence 吗？</div><div class="s">你的支持能让更多人发现它。</div></div></div><button id="starRepo">在 GitHub 点 Star</button></div>
++      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE896;</span><div class="t">更新</div></div><button id="forkReleases">打开下载页</button></div>
++      <div hidden style="display:none!important">
+@@ -1210,0 +1214 @@
++      </div>
+@@ -2944,0 +2949,2 @@
++    for (const name of ['ouzenNewFence','ouzenNewSmart','ouzenNewPortal'])
++      document.getElementById(name).onclick = () => send({ type: 'action', name });
+@@ -3585,0 +3592,4 @@
++  function renderScheduledReview(count) {
++    const status = document.getElementById('scheduledReviewStatus');
++    status.textContent = count == null ? '' : tf("计划预览：{0} 个建议，点击预览查看。", String(count));
++  }
+@@ -4607,0 +4618 @@
++      renderScheduledReview(m.scheduledReviewCount);
+@@ -4617,0 +4629,2 @@
++    } else if (m.type === 'scheduledReview') {
++      state.scheduledReviewCount = m.count; renderScheduledReview(m.count);

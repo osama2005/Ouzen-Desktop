@@ -259,7 +259,7 @@ internal sealed partial class MainWindow
             shortcut.CornerRadius=new CornerRadius(21);
             shortcut.MinHeight=36;
         }
-        search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
+        search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : vm.Page=="settings" ? L("Search all settings...", "البحث في جميع الإعدادات...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(search,"Ouzen.Toolbar.Search");
         search.Background = Brush(elevated);

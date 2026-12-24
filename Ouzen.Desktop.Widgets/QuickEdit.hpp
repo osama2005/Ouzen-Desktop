@@ -186,7 +186,8 @@ struct Editor {
         }else label(0,l(L"Replacement stays opaque and at the Windows taskbar edge. Switch to desktop-only to restore Windows and edit floating styling.",L"يبقى وضع الاستبدال مصمتاً وعلى حافة شريط ويندوز. اختر سطح المكتب فقط لاستعادته وتعديل شكل الشريط العائم."),14,65,333,65);
         number(1,"icon",l(L"Icon size",L"حجم الأيقونات"),0,0,38,16,128);
         number(1,"spacing",l(L"Icon spacing",L"تباعد الأيقونات"),0,1,14,4,48);
-        check(1,"labels",l(L"App names",L"أسماء التطبيقات"),0,2);
+        choice(1,"labelMode",l(L"App names",L"أسماء التطبيقات"),0,2,{"always","hover","hidden"},
+            {l(L"Always",L"دائماً"),l(L"On hover",L"عند المرور"),l(L"Hidden",L"مخفي")},flag(initial,"labels")?"always":"hidden");
         check(1,"zoom",l(L"Magnify on hover",L"تكبير عند المرور"),0,3,true);
         check(2,"desktopOnly",l(L"Desktop only",L"سطح المكتب فقط"),0,0,true);
         if(!replacement)check(2,"autohide",l(L"Auto-hide",L"إخفاء تلقائي"),0,1);
@@ -195,6 +196,12 @@ struct Editor {
         check(2,"indicator",l(L"Running indicator",L"مؤشر التطبيقات"),0,4,true);
         if(!replacement)check(2,"showClock",l(L"Show dock clock",L"إظهار ساعة الشريط"),1,0);
         check(2,"clock12",l(L"12-hour clock",L"الساعة بنظام ١٢ ساعة"),1,1);
+        check(1,"reorderDrag",l(L"Drag to reorder favorites",L"اسحب لترتيب المفضلة"),0,4,true);
+        check(1,"separateRunning",l(L"Separate running apps",L"فصل التطبيقات المفتوحة"),0,5,true);
+        check(2,"windowPreview",l(L"Open windows preview",L"معاينة النوافذ المفتوحة"),1,2,false);
+        check(2,"thumbnailPreview",l(L"Allow safe live thumbnail",L"السماح بمعاينة آمنة مباشرة"),1,3,false);
+        if(!replacement)check(2,"quickSearch",l(L"Show search button",L"إظهار زر البحث"),1,4,false);
+        check(2,"showProgress",l(L"Opt-in download progress",L"تقدّم تنزيل مُبلّغ عنه"),1,5,false);
         label(2,l(L"Desktop-only keeps the normal Windows taskbar and never overlays apps. Drag normal local app shortcuts here to pin.",L"سطح المكتب فقط يُبقي شريط ويندوز ويمنع الظهور فوق التطبيقات. اسحب الاختصارات المحلية للتثبيت."),14,192,333,42);
         control(L"BUTTON",l(L"Apply",L"تطبيق"),WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,178,243,78,20,IDOK);
         control(L"BUTTON",l(L"Cancel",L"إلغاء"),WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,265,243,78,20,IDCANCEL);

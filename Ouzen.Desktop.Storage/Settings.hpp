@@ -37,7 +37,7 @@ inline void writeJson(const fs::path &target, const J &contents, bool backup = f
 }
 inline J initial() {
     return J{
-        {"schema", 1},           {"lang", PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC ? "ar" : "en"},
+        {"schema", 1}, {"onboardingPending",true},           {"lang", PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC ? "ar" : "en"},
         {"profile", "desktop"},  {"accent", appearance_defaults::accent},
         {"theme", appearance_defaults::theme}, {"appearance", appearance_defaults::mode},
         {"workspacePalette", appearance_defaults::palette}, {"walls", J::object()},

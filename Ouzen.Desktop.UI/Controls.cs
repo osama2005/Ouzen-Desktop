@@ -149,10 +149,10 @@ internal sealed partial class MainWindow
             row.Children.Add(child);
         return new ScrollViewer { HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = row };
     }
-    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceSurfaceBrush(), CornerRadius = new CornerRadius(WorkspaceTileRadius), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(WorkspaceDensity=="compact"?Math.Max(6,padding-4):WorkspaceDensity=="wide"?padding+3:padding) };
+    Border Box(UIElement content, double padding = 16) => new() { Child = content, Background = WorkspaceSurfaceBrush(), CornerRadius = new CornerRadius(WorkspaceTileRadius), BorderThickness = new Thickness(1), BorderBrush = Brush(border), Padding = new Thickness(WorkspaceCardPadding(padding)) };
     StackPanel Section(string title, string? note = null)
     {
-        var p = Stack(WorkspaceDensity=="compact"?9:WorkspaceDensity=="wide"?15:12);
+        var p = Stack(WorkspaceSectionSpacing);
         p.Children.Add(Txt(title, 17, true, fg, true));
         if (!string.IsNullOrWhiteSpace(note))
             p.Children.Add(Hint(note));
@@ -167,17 +167,31 @@ internal sealed partial class MainWindow
     }
     void Line(StackPanel p) => p.Children.Add(new Border { Height = 1, Background = Brush(border), Margin = new Thickness(0, 3, 0, 3) });
     readonly Dictionary<string, BitmapImage> coverImages = new(StringComparer.OrdinalIgnoreCase);
+    readonly Queue<string> coverOrder=new();
     Image Picture(string path, double h, double w = double.NaN)
     {
         var image = new Image { Height = h, Width = w, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
         if (File.Exists(path))
         {
             bool stock = path.StartsWith(Path.Combine(Library.Assets, "Covers") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-            if (!coverImages.TryGetValue(path, out var src))
+            int decode=Math.Clamp(stock?600:(int)(double.IsNaN(w)?Math.Min(1300,h*3):w*2),32,1300);
+            bool cache=false;string key="";
+            try{
+                var info=new FileInfo(path);
+                bool generated=ThumbnailCachePolicy.GeneratedName(info.Name)&&
+                    string.Equals(info.DirectoryName,Library.Cache,StringComparison.OrdinalIgnoreCase)&&
+                    (info.Attributes&System.IO.FileAttributes.ReparsePoint)==0&&info.Length<=ThumbnailCachePolicy.MaxItemBytes;
+                cache=(stock||generated)&&decode<=600;
+                if(cache)key=path+"|"+info.Length+"|"+info.LastWriteTimeUtc.Ticks+"|"+decode;
+            }catch(IOException){return image;}catch(UnauthorizedAccessException){return image;}
+            if (!cache||!coverImages.TryGetValue(key, out var src))
             {
-                src = new BitmapImage { DecodePixelWidth = stock ? 600 : (int)(double.IsNaN(w) ? Math.Min(1300, h * 3) : w * 2), AutoPlay = false };
+                src = new BitmapImage { DecodePixelWidth=decode, AutoPlay = false };
                 src.UriSource = new Uri(Path.GetFullPath(path));
-                if (stock && coverImages.Count < 16) coverImages[path] = src;
+                if(cache){
+                    while(coverOrder.Count>=24){coverImages.Remove(coverOrder.Dequeue());}
+                    coverImages[key]=src;coverOrder.Enqueue(key);
+                }
             }
             image.Source = src;
         }
@@ -236,13 +250,15 @@ internal sealed partial class MainWindow
         if (modal)
             return false;
         modal = true;
+        HideOperationIndicator();
+        HideOrganizerInline();
         try
         {
             var d = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Background=Brush(surface), Foreground=Brush(fg), BorderBrush=Brush(border), Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, root.ActualHeight - 245), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, PrimaryButtonText = ok, CloseButtonText = L("Cancel", "إلغاء"), DefaultButton = ContentDialogButton.Primary, FlowDirection = Reading, RequestedTheme = root.RequestedTheme };
             d.Opened+=(_,_)=>AnimatePopup(d.Content as FrameworkElement);
             return await d.ShowAsync() == ContentDialogResult.Primary;
         }
-        finally { modal = false; }
+        finally { modal = false; if(busy)ArmOperationIndicator(); }
     }
     Task<bool> Confirm(string note) => Dialog(L("Confirm", "تأكيد"), Txt(note, 14, false, null, true), L("Continue", "متابعة"));
     async Task<string?> Prompt(string label, string value = "")

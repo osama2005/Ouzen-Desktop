@@ -57,6 +57,7 @@ internal static partial class LocalFileManager
     internal sealed record FileStamp(string Hash,long Bytes,long WriteTicks,string Identity);
     internal sealed record MoveUndo(string From, string To, FileStamp Stamp);
     internal sealed record TransferResult(string Destination, MoveUndo? Undo);
+    internal sealed record TransferProgress(string Phase,string Name,long Bytes,long? CurrentTotal,int Files);
 
     internal static string Canonical(string value)
     {
@@ -188,7 +189,7 @@ internal static partial class LocalFileManager
     static extern bool CopyFileExW(string existing,string target,CopyProgress progress,IntPtr data,IntPtr cancel,uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool CreateDirectoryW(string path,IntPtr security);
-    static async Task CopyOne(string source,string dest,CancellationToken ct)
+    static async Task CopyOne(string source,string dest,CancellationToken ct,Action<long,long>? progressed=null)
     {
         RequirePath(source,false);ct.ThrowIfCancellationRequested();
         if(OperatingSystem.IsWindows()){
@@ -201,7 +202,12 @@ internal static partial class LocalFileManager
         }else{
             await using var read=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
             await using var write=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true);
-            await read.CopyToAsync(write,131072,ct).ConfigureAwait(false);
+            var buffer=new byte[131072];int got;long copied=0,last=0;
+            while((got=await read.ReadAsync(buffer,ct).ConfigureAwait(false))!=0){
+                await write.WriteAsync(buffer.AsMemory(0,got),ct).ConfigureAwait(false);copied+=got;
+                long now=Environment.TickCount64;
+                if(progressed!=null&&(now-last>=100||copied==read.Length)){last=now;progressed(copied,read.Length);}
+            }
             await write.FlushAsync(ct).ConfigureAwait(false);
             File.SetLastWriteTimeUtc(dest,File.GetLastWriteTimeUtc(source));
         }
@@ -216,7 +222,7 @@ internal static partial class LocalFileManager
             System.IO.Directory.CreateDirectory(path);
         }
     }
-    internal static Task<TransferResult> CopyAsync(Entry source,string parent,CancellationToken ct)=>Task.Run(async ()=>{
+    internal static Task<TransferResult> CopyAsync(Entry source,string parent,CancellationToken ct,IProgress<TransferProgress>? progress=null)=>Task.Run(async ()=>{
         ct.ThrowIfCancellationRequested();
         string src=RequireSelection(source);
         string dest=Target(parent,source.Name);
@@ -224,13 +230,21 @@ internal static partial class LocalFileManager
             throw new IOException("Cannot copy an item into itself.");
         string stage=System.IO.Path.Combine(RequirePath(parent,true),".ouzen-copy-"+Guid.NewGuid().ToString("N"));
         var owned=new List<(string Path,bool Directory)>();
-        bool committed=false;
+        bool committed=false;long copied=0;int finished=0;
+        async Task CopyMeasured(string file,string target)
+        {
+            long currentTotal=new FileInfo(file).Length;
+            progress?.Report(new("copy",System.IO.Path.GetFileName(file),copied,source.Directory?null:currentTotal,finished));
+            await CopyOne(file,target,ct,(done,total)=>progress?.Report(new("copy",System.IO.Path.GetFileName(file),copied+done,source.Directory?null:total,finished))).ConfigureAwait(false);
+            copied+=currentTotal;finished++;
+            progress?.Report(new("copy",System.IO.Path.GetFileName(file),copied,source.Directory?null:currentTotal,finished));
+        }
         try{
             // Exclusive stage directory means no preexisting destination file can be
             // removed on cancellation. The cleanup below never recurses blindly.
             MakeStageDirectory(stage);owned.Add((stage,true));
             string payload=System.IO.Path.Combine(stage,"payload");
-            if(!source.Directory){await CopyOne(src,payload,ct).ConfigureAwait(false);owned.Add((payload,false));}
+            if(!source.Directory){await CopyMeasured(src,payload).ConfigureAwait(false);owned.Add((payload,false));}
             else{
                 MakeStageDirectory(payload);owned.Add((payload,true));
                 var queue=new Stack<(string Source,string Dest)>();queue.Push((src,payload));
@@ -246,11 +260,12 @@ internal static partial class LocalFileManager
                         ValidateName(entry.Name);
                         string target=System.IO.Path.Combine(folder.Dest,entry.Name);
                         if(entry.Directory){MakeStageDirectory(target);owned.Add((target,true));queue.Push((entry.Path,target));}
-                        else{await CopyOne(entry.Path,target,ct).ConfigureAwait(false);owned.Add((target,false));}
+                        else{await CopyMeasured(entry.Path,target).ConfigureAwait(false);owned.Add((target,false));}
                     }
                 }
             }
             ct.ThrowIfCancellationRequested();
+            progress?.Report(new("commit",source.Name,copied,null,finished));
             RequirePath(stage,true);RequirePath(parent,true);
             if(source.Directory)System.IO.Directory.Move(payload,dest);
             else File.Move(payload,dest,false);
@@ -300,16 +315,18 @@ internal static partial class LocalFileManager
     // Never copy then delete across volumes. A same-volume move does not duplicate
     // content or overwrite existing objects. Only a small verified file move/rename
     // is offered for undo, and only while its bytes still match.
-    internal static Task<TransferResult> MoveAsync(Entry source,string parent,string name,CancellationToken ct)=>Task.Run(async ()=>{
+    internal static Task<TransferResult> MoveAsync(Entry source,string parent,string name,CancellationToken ct,IProgress<TransferProgress>? progress=null)=>Task.Run(async ()=>{
         ct.ThrowIfCancellationRequested();
         string src=RequireSelection(source);
         string dest=Target(parent,name);
         if(SamePath(src,dest)||source.Directory&&ChildOf(src,dest))throw new IOException("Cannot move an item into itself.");
         if(!string.Equals(System.IO.Path.GetPathRoot(src),System.IO.Path.GetPathRoot(dest),PathComparison))
             throw new IOException("Use Copy for different drives; the original is preserved.");
+        progress?.Report(new("verify",source.Name,0,null,0));
         FileStamp? stamp=source.Directory?null:await StampForUndo(src,ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         RequirePath(src,source.Directory);RequirePath(parent,true);
+        progress?.Report(new("commit",source.Name,0,null,0));
         if(source.Directory)System.IO.Directory.Move(src,dest);
         else File.Move(src,dest,false);
         // Do not report a failed move after it has committed. If the resulting

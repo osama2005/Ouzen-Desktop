@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Windows.Storage.FileProperties;
 using Microsoft.UI.Xaml.Hosting;
 
@@ -62,16 +63,72 @@ internal sealed partial class MainWindow
             Path.Combine(windows,"System32","control.exe")};
         return paths.Where(p=>File.Exists(p)||Directory.Exists(p)).Distinct().ToList();
     }
+    static string DockLabelMode(Obj dock) => dock.S("labelMode",dock.B("labels")?"always":"hidden") switch {"always"=>"always","hover"=>"hover",_=>"hidden"};
+    static bool DockAppPin(string path) => path.StartsWith(@"shell:AppsFolder\",StringComparison.OrdinalIgnoreCase) ||
+        (path.Length>3&&path[1]==':'&&path[2]=='\\'&&(Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(path).Equals(".lnk",StringComparison.OrdinalIgnoreCase)));
+    static IEnumerable<Obj> DockFolderModels(Obj dock) => (dock["appFolders"] as JsonArray??new JsonArray()).OfType<Obj>();
+    void DockFolders(Obj active)
+    {
+        var dockId=active.S("id");var p=Section(L("App folders","مجموعات التطبيقات"),L("Virtual folders combine saved shortcuts in one dock tile. They never move, uninstall or delete applications.","تجمع المجلدات الافتراضية اختصاراتك المحفوظة في أيقونة واحدة، ولا تنقل أو تحذف البرامج."));
+        async Task EditFolder(Obj? old)
+        {
+            var priorId=old?.S("id")??"";var form=Stack(8);var name=Field(form,L("Folder name","اسم المجموعة"),old?.S("name")??"");name.MaxLength=48;
+            var reserved=DockFolderModels(active).Where(f=>f.S("id")!=priorId).SelectMany(f=>f.A("items").Select(v=>v?.ToString()??"")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var selected=(old?.A("items")??new JsonArray()).Select(x=>x?.ToString()??"").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var options=new List<(string Path,CheckBox Box)>();
+            foreach(var pin in active.A("items").Select(x=>x?.ToString()??"").Where(DockAppPin).Distinct(StringComparer.OrdinalIgnoreCase).Where(x=>!reserved.Contains(x)).Take(80)){
+                var check=new CheckBox{Content=Path.GetFileNameWithoutExtension(pin),IsChecked=selected.Contains(pin)};Tip(check,pin);form.Children.Add(check);options.Add((pin,check));}
+            if(options.Count<2){Warn(L("Add at least two ungrouped app shortcuts first.","أضف اختصارَي تطبيق على الأقل من الاختصارات غير المجمّعة."));return;}
+            if(!await Dialog(L("App folder","مجموعة تطبيقات"),new ScrollViewer{Content=form,MaxHeight=480},L("Save folder","حفظ المجموعة")))return;
+            var title=name.Text.Trim();var paths=options.Where(x=>x.Box.IsChecked==true).Select(x=>x.Path).ToArray();
+            if(string.IsNullOrWhiteSpace(title)||System.Text.Encoding.UTF8.GetByteCount(title)>160||paths.Length<2||paths.Length>20){Warn(L("Enter a name and select 2–20 apps.","أدخل اسمًا واختر من تطبيقين إلى ٢٠ تطبيقًا."));return;}
+            await Mutate(arr=>{
+                var current=arr.OfType<Obj>().SingleOrDefault(x=>x.S("id")==dockId)??throw new InvalidOperationException(L("Dock changed; reopen it.","تغيّر الشريط، أعد فتحه."));
+                var folders=current.A("appFolders");var pins=current.A("items").Select(x=>x?.ToString()??"").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var occupied=folders.OfType<Obj>().Where(f=>f.S("id")!=priorId).SelectMany(f=>f.A("items").Select(x=>x?.ToString()??"")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if(paths.Any(x=>!pins.Contains(x)||occupied.Contains(x)))throw new InvalidOperationException(L("Pinned items changed; reopen the folder.","تغيّرت الاختصارات، أعد فتح المجموعة."));
+                var next=new Obj{{"id",old==null?Access.Id():priorId},{"name",title},{"items",new JsonArray(paths.Select(v=>(JsonNode?)JsonValue.Create(v)).ToArray())}};
+                if(old==null){if(folders.Count>=12)throw new InvalidOperationException(L("Up to 12 app folders.","يمكن إنشاء ١٢ مجموعة كحد أقصى."));folders.Add(next);}
+                else {var existing=folders.OfType<Obj>().SingleOrDefault(f=>f.S("id")==priorId)??throw new InvalidOperationException(L("Folder changed; reopen.","تغيّرت المجموعة، أعد فتحها."));folders[folders.IndexOf(existing)]=next;}
+            });
+        }
+        p.Children.Add(Btn(L("New app folder","مجموعة تطبيقات جديدة"),()=>EditFolder(null),true,"\uE8B7"));
+        foreach(var folder in DockFolderModels(active).Take(12)){
+            var captured=folder;var id=folder.S("id");var row=Row(4);
+            row.Children.Add(IconBtn("\uE70F",L("Edit folder","تعديل المجموعة"),()=>Run(()=>EditFolder(captured))));
+            row.Children.Add(IconBtn("\uE711",L("Ungroup (keep shortcuts)","فك المجموعة مع إبقاء الاختصارات"),()=>Run(()=>Mutate(arr=>{
+                var current=arr.OfType<Obj>().SingleOrDefault(x=>x.S("id")==dockId);if(current==null)return;var folders=current.A("appFolders");var f=folders.OfType<Obj>().FirstOrDefault(x=>x.S("id")==id);if(f!=null)folders.Remove(f);
+            }))));
+            p.Children.Add(Pair(Txt(folder.S("name")+" · "+folder.A("items").Count,14,true),row));
+        }
+    }
+    async Task CloneDockDisplay(Obj source)
+    {
+        var keys=DisplayKeys(false).Skip(1).ToArray();var labels=DisplayNames(false).Skip(1).ToArray();
+        if(keys.Length<2){Warn(L("Connect another display to customize its own dock.","صِل شاشة أخرى لتخصيص شريط مستقل لها."));return;}
+        var activeScreen=source.S("screen");if(string.IsNullOrEmpty(activeScreen))activeScreen=vm.Displays.OfType<Obj>().FirstOrDefault(v=>v.B("primary"))?.S("id")??keys[0];
+        var candidates=keys.Zip(labels).Where(v=>v.First!=activeScreen).ToArray();if(candidates.Length==0)return;
+        var form=Stack();var display=Select(form,L("Target display","الشاشة الجديدة"),candidates.Select(x=>x.Second).ToArray(),0);
+        if(!await Dialog(L("Copy dock style to another display","نسخ شكل الشريط إلى شاشة أخرى"),form,L("Create independent dock","إنشاء شريط مستقل")))return;
+        if(display.SelectedIndex<0||display.SelectedIndex>=candidates.Length)return;
+        var copy=source.Copy();copy["id"]=Access.Id();copy["screen"]=candidates[display.SelectedIndex].First;copy["name"]=source.S("name")+" · "+candidates[display.SelectedIndex].Second;
+        copy["replaceBar"]=false;copy["desktopOnly"]=true;selectedId=copy.S("id");
+        await Mutate(arr=>arr.Add(copy));
+    }
     Grid DockPreview(Obj model, double height)
     {
         var stage=new Grid { Height=height,CornerRadius=new(12),Background=Brush(surface),FlowDirection=FlowDirection.LeftToRight };
         stage.Background=Brush(light?"#DFE7FB":"#232F49");
         var rail=Row(Math.Clamp(model.I("spacing",14),4,30));
         int dim=Math.Clamp(model.I("icon",42),20,68);
-        foreach(var item in model.A("items").Take(10))
-            if(item!=null){
-                var path=item.ToString();
-                var icon=ItemIcon(path,dim);
+        var pins=model.A("items").Select(v=>v?.ToString()??"").Where(s=>s.Length>0).ToArray();
+        var folderRows=DockFolderModels(model).Take(12).Select(f=>(Name:f.S("name"),ID:f.S("id"),Pins:f.A("items").Select(v=>v?.ToString()??"").Where(v=>pins.Contains(v,StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())).Where(f=>f.Pins.Length>=2).ToArray();
+        var emitted=new HashSet<string>(StringComparer.Ordinal);var previewItems=new List<(string Path,string Label,bool Folder)>();
+        foreach(var pin in pins){var folder=folderRows.FirstOrDefault(f=>f.Pins.Contains(pin,StringComparer.OrdinalIgnoreCase));
+            if(folder.ID!=null){if(emitted.Add(folder.ID))previewItems.Add((pin,folder.Name,true));}else previewItems.Add((pin,"",false));}
+        foreach(var item in previewItems.Take(10)){
+                var path=item.Path;
+                FrameworkElement icon=item.Folder?Symbol("\uE8B7",dim,"#F7C356"):ItemIcon(path,dim);
                 void ScaleIcon(bool entered){
                     try {
                         var visual=ElementCompositionPreview.GetElementVisual(icon);
@@ -88,17 +145,22 @@ internal sealed partial class MainWindow
                 icon.PointerEntered+=(_,_)=>ScaleIcon(true);
                 icon.PointerExited+=(_,_)=>ScaleIcon(false);
                 icon.PointerCanceled+=(_,_)=>ScaleIcon(false);
-                if(model.B("labels")){
+                if(DockLabelMode(model)!="hidden"){
                     var labelled=Stack(1);
                     labelled.Children.Add(icon);
                     bool web=path.StartsWith("http:",StringComparison.OrdinalIgnoreCase)||path.StartsWith("https:",StringComparison.OrdinalIgnoreCase);
-                    var label=web?path:(Path.GetFileNameWithoutExtension(path)??path);
-                    labelled.Children.Add(CenterLabel(label.Length>15?label[..15]+"…":label,10));
+                    var label=item.Folder?item.Label:web?path:(Path.GetFileNameWithoutExtension(path)??path);
+                    var labelView=CenterLabel(label.Length>15?label[..15]+"…":label,10);
+                    if(DockLabelMode(model)=="hover"){
+                        labelView.Opacity=0;icon.PointerEntered+=(_,_)=>labelView.Opacity=1;icon.PointerExited+=(_,_)=>labelView.Opacity=0;icon.PointerCanceled+=(_,_)=>labelView.Opacity=0;
+                    }
+                    labelled.Children.Add(labelView);
                     rail.Children.Add(labelled);
                 } else rail.Children.Add(icon);
             }
         if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
         if(model.B("replaceBar"))rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));
+        else if(model.B("quickSearch"))rail.Children.Add(Symbol("\uE721",dim*.65,"#FFFFFF"));
         if(model.B("replaceBar")||model.B("showClock"))
             rail.Children.Add(Txt(DateTime.Now.ToString(model.B("clock12")?"hh:mm tt":"HH:mm",new CultureInfo(Ar?"ar-EG":"en-US")),17,true,"#FFFFFF"));
         var color=model.B("replaceBar")?"#111825":model.S("bg","#0A1426");
@@ -179,7 +241,7 @@ internal sealed partial class MainWindow
         string[] names=Ar?["عام","المظهر","السلوك","العناصر","متقدمة"]:["General","Style","Behavior","Items","Advanced"];
         if(!ids.Contains(tab))tab="general";
         items.Children.Add(FilterBar(names[..ids.Length],Array.IndexOf(ids,tab),i=>{dockDraftOnTabChange=ids[i] is "items" or "more"?null:draft;tab=ids[i];Draw();}));
-        if(tab=="items"&&active!=null){Links(active,true);return;}
+        if(tab=="items"&&active!=null){DockFolders(active);Links(active,true);return;}
         if(tab=="more"&&active!=null){EditPanel(active,true,false);Links(active,true);return;}
         var a=Stack(13);var b=Stack(13);
         if(tab=="general")
@@ -249,6 +311,8 @@ internal sealed partial class MainWindow
             FloatingOption(floating); a.Children.Add(floating);
             RangeControl(floating,L("Distance from edge","البعد عن الحافة"),draft,"edge",10,0,300," px");
             Choice(floating,L("Display","الشاشة"),draft,"screen",DisplayKeys(false),DisplayNames(false));
+            floating.Children.Add(Hint(L("Each dock stores its own size, theme, labels and location per display. Copy it to another display and customize independently.","يحفظ كل شريط حجمه وألوانه وأسماءه وموقعه بشكل مستقل لكل شاشة. انسخه إلى شاشة أخرى ثم خصّصه بحرية.")));
+            if(active!=null)floating.Children.Add(Btn(L("Copy dock to another display","نسخ الشريط إلى شاشة أخرى"),()=>CloneDockDisplay(draft)));
             Bool(a,L("Running apps","التطبيقات المفتوحة"),draft,"running");
             Bool(a,L("Group windows by app","تجميع النوافذ حسب التطبيق"),draft,"groupRunning",true);
             a.Children.Add(Hint(L("Favorites stay in their saved order. A grouped icon shows the window count and opens a list of real running windows. Right-click an unpinned running app to add it to Ouzen favorites; Windows pins remain unchanged.", "تبقى المفضلة بترتيبها المحفوظ. يظهر عدد النوافذ على الأيقونة المجمعة، وتفتح قائمة النوافذ الحقيقية. انقر بالزر الأيمن على تطبيق مفتوح غير مثبت لإضافته إلى مفضلة أوزن دون تغيير اختصارات ويندوز.")));
@@ -267,7 +331,16 @@ internal sealed partial class MainWindow
             var clockPanel=Stack(0);b.Children.Add(clockPanel);FloatingOption(clockPanel);
             Toggle(clockPanel,L("Show dock clock","إظهار ساعة الشريط"),draft.B("showClock"),v=>{draft["showClock"]=v;RenderPreview();});
             Toggle(b,L("12-hour clock","الساعة بنظام ١٢ ساعة"),draft.B("clock12"),v=>{draft["clock12"]=v;RenderPreview();});
-            Bool(b,L("Show application names","إظهار أسماء التطبيقات"),draft,"labels");
+            var labels=new[]{"always","hover","hidden"};
+            Select(b,L("Application names","أسماء التطبيقات"),Ar?new[]{"دائماً","عند المرور","مخفية"}:new[]{"Always","On hover","Hidden"},Array.IndexOf(labels,DockLabelMode(draft)),n=>{draft["labelMode"]=labels[n];draft["labels"]=labels[n]=="always";RenderPreview();});
+            Bool(b,L("Separate pins from running apps","فصل المثبتة عن التطبيقات المفتوحة"),draft,"separateRunning",true);
+            Bool(b,L("Drag favorites to reorder","اسحب المفضلة لتغيير ترتيبها"),draft,"reorderDrag",true);
+            Bool(b,L("Preview open windows on hover","معاينة النوافذ المفتوحة عند المرور"),draft,"windowPreview");
+            Bool(b,L("Allow safe live window thumbnail","السماح بمعاينة مصغرة آمنة للنوافذ"),draft,"thumbnailPreview");
+            b.Children.Add(Hint(L("Window previews are local and exclude protected, elevated or unverified windows. Live thumbnails are optional.","المعاينة محلية، وتستثني النوافذ المحمية أو المرتفعة الصلاحيات أو غير الموثقة. المعاينة الحية اختيارية.")));
+            FloatingOption(Toggle(b,L("Show dock search button","إظهار زر البحث في الشريط"),draft.B("quickSearch"),v=>draft["quickSearch"]=v));
+            Bool(b,L("Show reported download progress","عرض تقدّم التنزيل المبلّغ عنه"),draft,"showProgress");
+            b.Children.Add(Hint(L("Only apps that explicitly publish compatible download progress can show it. Unsupported apps have no guessed progress.","فقط التطبيقات التي ترسل تقدّم تنزيل متوافق تعرضه. لا يتم تخمين تقدّم التطبيقات غير المدعومة.")));
         }
         items.Children.Add(Across(new[]{Box(a,18),Box(b,18)},WidthAvailable>730?2:1,14));
         RenderPreview();

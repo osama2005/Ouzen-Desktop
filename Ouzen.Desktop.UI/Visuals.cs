@@ -66,6 +66,7 @@ internal sealed partial class MainWindow
         b.BorderThickness=new Thickness(chosen?2:1);
         b.Content=content;
         Tip(b,label);
+        AttachCardHover(b);
         return b;
     }
     FontIcon Symbol(string icon,double size=23,string? color=null)
@@ -158,7 +159,7 @@ internal sealed partial class MainWindow
         var current=walls.O(display.S("id"));
         if(current.Count==0) current=walls.O("*");
         var path=current.S("source",current.S("path"));
-        var media=vm.Walls.FirstOrDefault(x=>x.Path==path);
+        var media=db.All(exactPath:path).FirstOrDefault();
         if(media!=null && media.Type!="image" && File.Exists(media.Cover)) return media.Cover;
         if(File.Exists(path)&&Wall.Kind(path)=="image")return path;
         return "";

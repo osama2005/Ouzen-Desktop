@@ -1,8 +1,11 @@
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Markup;
 using Windows.System;
 using Windows.Data.Pdf;
 using Windows.Storage.Streams;
+using Windows.Media.Core;
+using Windows.Media.Playback;
 using Ouzen.Files;
 
 namespace Ouzen;
@@ -17,7 +20,7 @@ internal sealed partial class MainWindow
         internal LocalFileManager.Entry? Selection;
         internal CancellationTokenSource? Load;
         internal int Generation;
-        internal bool Loading;
+        internal bool Loading, Restored;
         internal int Sort;
         internal bool Descending;
         internal LocalFileManager.AdvancedFilter Advanced=new(),AppliedAdvanced=new();
@@ -38,14 +41,15 @@ internal sealed partial class MainWindow
         internal Button? SelectButton;
         internal ProgressRing? LoadingIndicator;
         internal Action? SyncAdvancedControls;
+        internal StackPanel? PreviewContent;
     }
-    public sealed record FileRow(string Icon,string Name,string Detail,LocalFileManager.Entry Entry);
+    public sealed record FileRow(string Icon,string Name,string Detail,LocalFileManager.Entry Entry,Brush? TagBrush=null);
     // A fixed-height native ListView keeps its default virtualizing ItemsStackPanel, even
     // though the existing Ouzen page uses an outer ScrollViewer for other controls.
     static readonly string FileRowXaml="""
       <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
         <Grid ColumnSpacing="12" Padding="7,6">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Border Width="36" Height="36" CornerRadius="10" Background="#167F7F7F">
             <FontIcon FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Glyph="{Binding Icon}" VerticalAlignment="Center" HorizontalAlignment="Center" />
           </Border>
@@ -53,6 +57,7 @@ internal sealed partial class MainWindow
             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold"/>
             <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.73"/>
           </StackPanel>
+          <Ellipse Grid.Column="2" Width="10" Height="10" Fill="{Binding TagBrush}" VerticalAlignment="Center" />
         </Grid>
       </DataTemplate>
       """;
@@ -64,8 +69,7 @@ internal sealed partial class MainWindow
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         return string.IsNullOrWhiteSpace(home)?Path.GetPathRoot(Environment.SystemDirectory)??@"C:\":home;
     }
-    FilePane[] FilePanes=>filePanes??=[new(FileDefaultPath(Environment.SpecialFolder.UserProfile)),
-        new(FileDefaultPath(Environment.SpecialFolder.MyDocuments))];
+    FilePane[] FilePanes=>filePanes??=RestoreFilePanes();
     bool fileDual, fileBusy, filePinsLoaded, fileLocationsExpanded;
     int activeFilePane;
     string fileStatus="";
@@ -78,14 +82,14 @@ internal sealed partial class MainWindow
 
     void CancelFileLoads()
     {
-        filePreview?.Cancel();
+        ReleaseInlinePreview();
         if(filePanes==null)return;
         foreach(var pane in filePanes)
             foreach(var entry in pane.Tabs)entry.Load?.Cancel();
     }
     void CloseFileManager()
     {
-        CancelFileLoads();fileOperation?.Cancel();
+        PersistFileSession();CancelFileLoads();fileOperation?.Cancel();fileThumbs.Clear();fileThumbOrder.Clear();
     }
     void UpdateFileOperation(string status)
     {
@@ -159,7 +163,8 @@ internal sealed partial class MainWindow
     }
     void ActivateFilePane(int index)
     {
-        activeFilePane=index;SyncFileQuery(index,false);
+        if(activeFilePane!=index)ReleaseInlinePreview();
+        activeFilePane=index;SyncFileQuery(index,false);PersistFileSession();
         foreach(var (pane,i) in FilePanes.Select((p,i)=>(p,i)))
         {
             if(pane.Count!=null)pane.Count.Opacity=activeFilePane==i?1:.78;
@@ -185,6 +190,7 @@ internal sealed partial class MainWindow
     async Task ReadFilePane(int index,string path,string filter="",FileNav kind=FileNav.New)
     {
         var pane=FilePanes[index];var current=pane.Current;
+        ReleaseInlinePreview();
         filter=filter.Trim();
         if(current.Query!=filter){current.Query=filter;SyncFileQuery(index);}
         current.Load?.Cancel();
@@ -217,7 +223,7 @@ internal sealed partial class MainWindow
             }else if(kind==FileNav.Forward&&current.Forward.Count>0){
                 current.Forward.Pop();current.Back.Push(old);
             }
-            current.Path=result.Path;current.AppliedQuery=filter;current.Listing=result;
+            current.Path=result.Path;current.AppliedQuery=filter;current.Listing=result;current.Restored=false;PersistFileSession();
             current.AppliedAdvanced=advanced;current.AppliedMinMiB=min;current.AppliedMaxMiB=max;
             current.AppliedModifiedPeriod=period;
             current.Selection=result.Entries.FirstOrDefault(x=>x.Path==current.Selection?.Path);
@@ -232,6 +238,16 @@ internal sealed partial class MainWindow
             if(current.Generation==generation){
                 current.Query=current.AppliedQuery;RestoreAdvanced();current.Status=L("Folder unavailable: ","المجلد غير متاح: ")+error.Message;
                 if(ReferenceEquals(pane.Current,current))SyncFileQuery(index);
+                if(current.Restored&&!closed&&ReferenceEquals(pane.Current,current)){
+                    current.Restored=false;current.Query=current.AppliedQuery="";
+                    current.Path=FileDefaultPath(index==0?Environment.SpecialFolder.UserProfile:Environment.SpecialFolder.MyDocuments);
+                    current.Status=L("Saved folder unavailable; returning to the default location.","المجلد المحفوظ غير متاح؛ العودة إلى الموقع الافتراضي.");
+                    if(!string.Equals(current.Path,old,StringComparison.OrdinalIgnoreCase)){
+                        // Schedule after this read's final cleanup, so generations
+                        // never overwrite the replacement request.
+                        DispatcherQueue.TryEnqueue(async ()=>{if(!closed&&vm.Page=="files"&&ReferenceEquals(pane.Current,current)&&current.Generation==generation){await ReadFilePane(index,current.Path,"",FileNav.Refresh);if(!closed&&vm.Page=="files"&&ReferenceEquals(pane.Current,current))Draw();}});
+                    }
+                }
             }
         }finally{
             if(current.Generation==generation){current.Load=null;current.Loading=false;}
@@ -261,20 +277,20 @@ internal sealed partial class MainWindow
     {
         var pane=FilePanes[index];
         if(pane.Tabs.Count>=8){UpdateFileOperation(L("Up to 8 tabs in each pane.","يمكن فتح 8 تبويبات في كل جزء."));return;}
-        pane.Current.Load?.Cancel();
+        ReleaseInlinePreview();pane.Current.Load?.Cancel();
         pane.Tabs.Add(new(pane.Current.Path));pane.Index=pane.Tabs.Count-1;
         ActivateFilePane(index);Draw();
     }
     void SwitchFileTab(int index,int tabIndex)
     {
         var pane=FilePanes[index];
-        pane.Current.Load?.Cancel();pane.Index=tabIndex;
+        ReleaseInlinePreview();pane.Current.Load?.Cancel();pane.Index=tabIndex;
         ActivateFilePane(index);Draw();
     }
     void CloseFileTab(int index)
     {
         var pane=FilePanes[index];if(pane.Tabs.Count<=1)return;
-        pane.Current.Load?.Cancel();pane.Tabs.RemoveAt(pane.Index);pane.Index=Math.Min(pane.Index,pane.Tabs.Count-1);
+        ReleaseInlinePreview();pane.Current.Load?.Cancel();pane.Tabs.RemoveAt(pane.Index);pane.Index=Math.Min(pane.Index,pane.Tabs.Count-1);
         ActivateFilePane(index);Draw();
     }
     async Task OpenFileSelection(int index,LocalFileManager.Entry? target=null)
@@ -291,47 +307,76 @@ internal sealed partial class MainWindow
     }
     async Task PreviewFileSelection(int index)
     {
-        var selected=FilePanes[index].Current.Selection;
-        if(selected==null||selected.Directory||selected.Link||FilePanes[index].Current.Loading)return;
-        filePreview?.Cancel();
-        using var cts=new CancellationTokenSource();
-        filePreview=cts;
+        var pane=FilePanes[index];var tab=pane.Current;var selected=tab.Selection;
+        if(selected==null||selected.Link||tab.Loading||pane.PreviewContent==null)return;
+        ReleaseInlinePreview();var panel=pane.PreviewContent;
+        using var cts=new CancellationTokenSource();filePreview=cts;
+        var heading=Row(8);heading.Children.Add(Txt(selected.Name,16,true));
+        var closePreview=FileButton(L("Close preview","إغلاق المعاينة"),ReleaseInlinePreview);AutomationProperties.SetAutomationId(closePreview,"Ouzen.Files.CloseInlinePreview");heading.Children.Add(closePreview);
+        panel.Children.Add(heading);panel.Children.Add(Hint(selected.Path));
+        var detail=Stack(8);panel.Children.Add(detail);panel.Visibility=Visibility.Visible;
+        var status=Hint(L("Loading preview…","جارٍ تحميل المعاينة…"));AutomationProperties.SetAutomationId(status,"Ouzen.Files.InlinePreviewStatus");detail.Children.Add(status);
+        bool Current()=>!closed&&vm.Page=="files"&&!cts.IsCancellationRequested&&ReferenceEquals(pane.PreviewContent,panel)&&
+            ReferenceEquals(pane.Current,tab)&&tab.Selection?.Path==selected.Path;
         try{
-            var form=Stack(12);form.Children.Add(Txt(selected.Name,18,true));
-            form.Children.Add(Hint(selected.Path));
-            if(LocalFileManager.TextSupported(selected.Path)){
-                string text=await LocalFileManager.TextPreviewAsync(selected.Path,cts.Token);
-                cts.Token.ThrowIfCancellationRequested();
-                form.Children.Add(new TextBox{Text=text,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,
-                    Height=340,FontFamily=new FontFamily("Consolas"),HorizontalAlignment=HorizontalAlignment.Stretch});
-            }else if(LocalFileManager.ImageSupported(selected.Path)||LocalFileManager.PdfSupported(selected.Path)){
-                bool pdf=LocalFileManager.PdfSupported(selected.Path);
-                string path=await LocalFileManager.ValidatePreviewAsync(selected.Path,pdf?24*1024*1024:LocalFileManager.ImagePreviewLimit,cts.Token);
-                var file=await StorageFile.GetFileFromPathAsync(path);
-                var bitmap=new BitmapImage{DecodePixelWidth=800};
-                if(pdf){
-                    var document=await PdfDocument.LoadFromFileAsync(file);
-                    cts.Token.ThrowIfCancellationRequested();
-                    if(document.PageCount==0)throw new IOException(L("PDF has no pages.","ملف PDF لا يحتوي صفحات."));
-                    using var page=document.GetPage(0);
-                    using var stream=new InMemoryRandomAccessStream();
-                    await page.RenderToStreamAsync(stream,new PdfPageRenderOptions{DestinationWidth=800});
-                    stream.Seek(0);await bitmap.SetSourceAsync(stream);
-                    form.Children.Add(Hint(L($"First page of {document.PageCount}",$"الصفحة الأولى من {document.PageCount}")));
-                }else{
-                    using var stream=await file.OpenAsync(FileAccessMode.Read);
-                    await bitmap.SetSourceAsync(stream);
-                }
-                cts.Token.ThrowIfCancellationRequested();
-                form.Children.Add(new Image{Source=bitmap,Stretch=Stretch.Uniform,MaxHeight=400});
-            }else{
-                form.Children.Add(Hint(L("No built-in preview for this format. Open it in its Windows app if desired.","لا توجد معاينة مدمجة لهذا التنسيق. يمكنك فتحه بتطبيق ويندوز المختص.")));
+            if(selected.Directory){
+                await Task.Run(()=>LocalFileManager.RequireSelection(selected),cts.Token);
+                if(!Current())return;
+                status.Text=L("Folder · open to browse its contents.","مجلد · افتحه لتصفّح محتوياته.");
+                return;
             }
-            cts.Token.ThrowIfCancellationRequested();
-            if(!closed&&vm.Page=="files")
-                await Dialog(L("File preview","معاينة الملف"),form,L("Close","إغلاق"));
+            if(LocalFileManager.TextSupported(selected.Path)){
+                string text=await LocalFileManager.TextPreviewAsync(await Task.Run(()=>LocalFileManager.RequireSelection(selected),cts.Token),cts.Token);
+                if(!Current())return;
+                var field=new TextBox{Text=text,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,Height=200,
+                    FontFamily=new FontFamily("Consolas"),HorizontalAlignment=HorizontalAlignment.Stretch};
+                AutomationProperties.SetAutomationId(field,"Ouzen.Files.InlineText");detail.Children.Add(field);
+                status.Text=L("Read-only text preview.","معاينة نصية للقراءة فقط.");
+            }else if(LocalFileManager.ImageSupported(selected.Path)){
+                await LocalFileManager.ValidatePreviewAsync(selected.Path,LocalFileManager.ImagePreviewLimit,cts.Token);
+                var bitmap=await ReadFileThumbnail(selected,cts.Token);
+                if(!Current())return;
+                var preview=new Image{Source=bitmap,Stretch=Stretch.Uniform,MaxHeight=260};
+                AutomationProperties.SetAutomationId(preview,"Ouzen.Files.InlineImage");AutomationProperties.SetName(preview,selected.Name);detail.Children.Add(preview);
+                status.Text=L("Local image preview.","معاينة صورة محلية.");
+            }else if(LocalFileManager.PdfSupported(selected.Path)){
+                string path=await LocalFileManager.ValidatePreviewAsync(await Task.Run(()=>LocalFileManager.RequireSelection(selected),cts.Token),24*1024*1024,cts.Token);
+                var file=await StorageFile.GetFileFromPathAsync(path);
+                var document=await PdfDocument.LoadFromFileAsync(file);
+                if(!Current())return;
+                if(document.PageCount==0)throw new IOException(L("PDF has no pages.","ملف PDF لا يحتوي صفحات."));
+                using var page=document.GetPage(0);
+                using var stream=new InMemoryRandomAccessStream();
+                await page.RenderToStreamAsync(stream,new PdfPageRenderOptions{DestinationWidth=800});
+                stream.Seek(0);var bitmap=new BitmapImage{DecodePixelWidth=800};await bitmap.SetSourceAsync(stream);
+                if(!Current())return;
+                detail.Children.Add(new Image{Source=bitmap,Stretch=Stretch.Uniform,MaxHeight=260});
+                status.Text=L($"First page of {document.PageCount}",$"الصفحة الأولى من {document.PageCount}");
+            }else if(LocalFileManager.VideoPreviewSupported(selected.Path)){
+                string path=await LocalFileManager.ValidatePreviewAsync(await Task.Run(()=>LocalFileManager.RequireSelection(selected),cts.Token),512L*1024*1024,cts.Token);
+                var file=await StorageFile.GetFileFromPathAsync(path);if(!Current())return;
+                var player=new MediaPlayer{IsMuted=true,AutoPlay=false,IsLoopingEnabled=false};
+                fileVideoPlayer=player;fileVideoSource=MediaSource.CreateFromStorageFile(file);
+                var element=new MediaPlayerElement{Height=210,AreTransportControlsEnabled=false,AutoPlay=false};
+                fileVideoElement=element;element.SetMediaPlayer(player);player.Source=fileVideoSource;
+                player.MediaFailed+=(_,_)=>DispatcherQueue.TryEnqueue(()=>{if(ReferenceEquals(fileVideoPlayer,player))status.Text=L("Windows could not play this format or codec.","تعذّر تشغيل الملف بهذا التنسيق أو الترميز في ويندوز.");});
+                player.PlaybackSession.PlaybackStateChanged+=(session,_)=>{
+                    var state=session.PlaybackState;
+                    DispatcherQueue.TryEnqueue(()=>{if(ReferenceEquals(fileVideoPlayer,player)&&state==MediaPlaybackState.Playing&&player.IsMuted)
+                        status.Text=L("Playing silently.","جارٍ التشغيل الصامت.");});
+                };
+                detail.Children.Add(element);
+                var play=FileButton(L("Play silently","تشغيل صامت"),()=>{if(ReferenceEquals(fileVideoPlayer,player)){player.IsMuted=true;player.Play();}});
+                var pause=FileButton(L("Pause","إيقاف مؤقت"),()=>{if(ReferenceEquals(fileVideoPlayer,player))player.Pause();});
+                AutomationProperties.SetAutomationId(play,"Ouzen.Files.VideoPlay");AutomationProperties.SetAutomationId(pause,"Ouzen.Files.VideoPause");detail.Children.Add(Strip(play,pause));
+                status.Text=L("Local video preview is silent. Press Play to start.","معاينة فيديو محلية صامتة. اضغط تشغيل للبدء.");
+            }else{
+                await Task.Run(()=>LocalFileManager.RequireSelection(selected),cts.Token);
+                if(!Current())return;
+                status.Text=L("No built-in preview for this format. Open it in its Windows app if desired.","لا توجد معاينة مدمجة لهذا التنسيق. يمكنك فتحه بتطبيق ويندوز المختص.");
+            }
         }catch(OperationCanceledException){}
-        catch(Exception error){UpdateFileOperation(L("Preview unavailable: ","المعاينة غير متاحة: ")+error.Message);}
+        catch(Exception error){if(Current())status.Text=L("Preview unavailable: ","المعاينة غير متاحة: ")+error.Message;}
         finally{if(ReferenceEquals(filePreview,cts))filePreview=null;}
     }
     async Task TransferFileSelection(int index,bool move)
@@ -342,9 +387,12 @@ internal sealed partial class MainWindow
         if(!await Confirm((move?L("Move this item without overwriting?","نقل العنصر دون استبدال أي ملف؟"):
             L("Copy this item without overwriting?","نسخ العنصر دون استبدال أي ملف؟"))+"\n"+selected.Path+"\n→ "+parent))return;
         await FileOperationAsync(async ct=>{
-            var result=move?await LocalFileManager.MoveAsync(selected,parent,selected.Name,ct):await LocalFileManager.CopyAsync(selected,parent,ct);
-            if(move)fileUndo=result.Undo;
-            return (move?L("Moved to: ","تم النقل إلى: "):L("Copied to: ","تم النسخ إلى: "))+result.Destination;
+            var progress=BeginTransfer();
+            try{
+                var result=move?await LocalFileManager.MoveAsync(selected,parent,selected.Name,ct,progress):await LocalFileManager.CopyAsync(selected,parent,ct,progress);
+                if(move)fileUndo=result.Undo;
+                return (move?L("Moved to: ","تم النقل إلى: "):L("Copied to: ","تم النسخ إلى: "))+result.Destination;
+            }finally{EndTransfer();}
         });
     }
     async Task RenameFileSelection(int index)
@@ -381,7 +429,8 @@ internal sealed partial class MainWindow
     {
         if(entry.Link)return L("Linked / cloud placeholder","رابط / ملف سحابي وهمي");
         string size=entry.Directory?L("Folder","مجلد"):entry.Bytes is long bytes?FormatFileSize(bytes):L("Unknown","غير معروف");
-        return size+"   ·   "+entry.LastWriteUtc.ToLocalTime().ToString("g");
+        string? color=LocalFileManager.LabelFor(fileLabels,entry);
+        return size+"   ·   "+entry.LastWriteUtc.ToLocalTime().ToString("g")+(color is null?"":"   ·   "+FileLabelTitle(color));
     }
     string FormatFileSize(long bytes)
     {
@@ -415,7 +464,7 @@ internal sealed partial class MainWindow
             2=>current.Descending?folders.ThenByDescending(e=>e.Bytes??0):folders.ThenBy(e=>e.Bytes??0),
             _=>current.Descending?folders.ThenByDescending(e=>e.Name,StringComparer.CurrentCultureIgnoreCase):folders.ThenBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase)
         };
-        var rows=sorted.Select(e=>new FileRow(e.Link?"\uE71B":e.Directory?"\uE8B7":"\uE8A5",e.Name,FileEntryDetails(e),e)).ToArray();
+        var rows=sorted.Select(e=>new FileRow(e.Link?"\uE71B":e.Directory?"\uE8B7":"\uE8A5",e.Name,FileEntryDetails(e),e,FileLabelBrush(LocalFileManager.LabelFor(fileLabels,e)))).ToArray();
         var selected=rows.FirstOrDefault(r=>r.Entry.Path==current.Selection?.Path);
         pane.List.ItemsSource=rows;
         pane.List.SelectedItem=selected;
@@ -473,8 +522,9 @@ internal sealed partial class MainWindow
     }
     void FilePage()
     {
-        if(!filePinsLoaded)_=LoadFilePins();
+        ReleaseInlinePreview();
         var state=FilePanes;
+        if(!filePinsLoaded)_=LoadFilePins();
         ActivateFilePane(activeFilePane);
         // The page's existing main heading already identifies this workspace.
         // Keep the controls together so file rows appear higher on the screen.
@@ -490,6 +540,7 @@ internal sealed partial class MainWindow
         fileUndoButton=FileButton(L("Undo last file move","تراجع عن آخر نقل ملف"),()=>_=FileUndoAsync());
         fileCancel=FileButton(L("Cancel operation","إلغاء العملية"),()=>fileOperation?.Cancel());
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileUndoButton,"Ouzen.Files.Undo");
+        AutomationProperties.SetAutomationId(fileCancel,"Ouzen.Files.CancelTransfer");
         fileUndoButton.IsEnabled=fileUndo!=null&&!fileBusy;fileCancel.IsEnabled=fileOperation!=null;
         fileBatchUndoButton=FileButton(L("Undo batch rename","تراجع عن إعادة التسمية الجماعية"),()=>_=UndoFileBatchAsync());
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileBatchUndoButton,"Ouzen.Files.BatchUndo");
@@ -500,6 +551,7 @@ internal sealed partial class MainWindow
         fileOperationStatus=Hint(fileStatus);
         fileOperationStatus.Visibility=string.IsNullOrEmpty(fileStatus)?Visibility.Collapsed:Visibility.Visible;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fileOperationStatus,"Ouzen.Files.Status");top.Children.Add(fileOperationStatus);
+        transferBar=new ProgressBar{Minimum=0,Maximum=100};AutomationProperties.SetAutomationId(transferBar,"Ouzen.Files.TransferProgress");top.Children.Add(transferBar);RenderTransfer();
         Line(top);
         var pins=Stack(5);top.Children.Add(pins);
         var quickPaths=new[]{(L("Home folder","مجلد المستخدم"),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
@@ -624,9 +676,9 @@ internal sealed partial class MainWindow
         filterGrid.Children.Add(filter);
         var apply=FileButton(L("Filter","تصفية"),()=>ApplyFileFilter(index,filter.Text));Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(apply,"Ouzen.Files.Filter"+(index+1));Grid.SetColumn(apply,1);filterGrid.Children.Add(apply);
         var sort=new ComboBox{ItemsSource=Ar?new[]{"الاسم","تاريخ التعديل","الحجم"}:new[]{"Name","Modified","Size"},SelectedIndex=current.Sort,MinWidth=136};
-        sort.SelectionChanged+=(_,_)=>{if(sort.SelectedIndex>=0){current.Sort=sort.SelectedIndex;RenderFilePane(index);}};
+        sort.SelectionChanged+=(_,_)=>{if(sort.SelectedIndex>=0){current.Sort=sort.SelectedIndex;PersistFileSession();RenderFilePane(index);}};
         var order=FileButton(current.Descending?L("Descending","تنازلي"):L("Ascending","تصاعدي"),()=>{
-            current.Descending=!current.Descending;Draw();
+            current.Descending=!current.Descending;PersistFileSession();Draw();
         });
         var sortStrip=Strip(sort,order);
         if(paneWidth>=680){
@@ -646,7 +698,7 @@ internal sealed partial class MainWindow
             if(args.ItemContainer is {} item&&args.Item is FileRow file)
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,file.Name);
         };
-        list.SelectionChanged+=(_,_)=>{current.Selection=(list.SelectedItem as FileRow)?.Entry;UpdateFileSelectionHint(index);};
+        list.SelectionChanged+=(_,_)=>{var next=(list.SelectedItem as FileRow)?.Entry;if(next?.Path!=current.Selection?.Path)ReleaseInlinePreview();current.Selection=next;UpdateFileSelectionHint(index);};
         list.PointerPressed+=(_,_)=>ActivateFilePane(index);
         list.DoubleTapped+=(_,e)=>{
             // A double-click in empty list space must never open a stale selection.
@@ -673,6 +725,7 @@ internal sealed partial class MainWindow
         pane.SelectionHint=Hint("");pane.SelectionHint.TextTrimming=TextTrimming.CharacterEllipsis;
         pane.SelectionHint.TextWrapping=TextWrapping.NoWrap;
         content.Children.Add(pane.SelectionHint);
+        pane.PreviewContent=Stack(8);pane.PreviewContent.Visibility=Visibility.Collapsed;AutomationProperties.SetAutomationId(pane.PreviewContent,"Ouzen.Files.InlinePreview"+(index+1));content.Children.Add(pane.PreviewContent);
         int actionColumns=paneWidth>=860?4:paneWidth>=540?3:2;
         content.Children.Add(Across(new UIElement[]{
             FileCommand(FileButton(L("Open","فتح"),()=>_=OpenFileSelection(index),true),"\uE8A7",true),
@@ -682,7 +735,9 @@ internal sealed partial class MainWindow
             FileCommand(FilePaneAction(index,"Rename",L("Rename","إعادة تسمية"),()=>_=RenameFileSelection(index)),"\uE8AC"),
             FileCommand(FilePaneAction(index,"BatchRename",L("Batch rename","إعادة تسمية جماعية"),()=>_=OpenFileBatchRename(index)),"\uE8D4"),
             FileCommand(FilePaneAction(index,"Recycle",L("Recycle file","إرسال الملف للسلة"),()=>_=RecycleFileSelection(index)),"\uE74D"),
-            FileCommand(FileButton(L("New folder","مجلد جديد"),()=>_=CreateFileFolder(index)),"\uE8F4")
+            FileCommand(FileButton(L("New folder","مجلد جديد"),()=>_=CreateFileFolder(index)),"\uE8F4"),
+            FileCommand(FilePaneAction(index,"Duplicates",L("Find duplicates","بحث عن التكرار"),()=>_=OpenDuplicateReview(index)),"\uE8B7"),
+            FileCommand(FilePaneAction(index,"Label",L("Color label","تصنيف لوني"),()=>_=ChangeFileLabel(index)),"\uE8EC")
         },actionColumns,6));
         RenderFilePane(index);
         pane.Card=Box(content,12);

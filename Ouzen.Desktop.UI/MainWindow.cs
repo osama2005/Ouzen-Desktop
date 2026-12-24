@@ -73,6 +73,7 @@ internal sealed partial class MainWindow : Window
         banner = Find<InfoBar>("Banner");
         scroll = Find<ScrollViewer>("Scroll");
         hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        InitializeOrganizerInline();
         handler = (h, m, w, l, id, data) =>
         {
             // A hosted test desktop can be 1024 pixels wide. Let the test size its own
@@ -102,6 +103,7 @@ internal sealed partial class MainWindow : Window
             if (m == 5 && minimized != (w == 1))
             {
                 minimized = w == 1;
+                if(minimized)HideOrganizerInline();
                 DispatcherQueue.TryEnqueue(() => { if (!closed && ready) SchedulePolling(true); });
             }
             return DefSubclassProc(h, m, w, l);
@@ -138,6 +140,7 @@ internal sealed partial class MainWindow : Window
         {
             delay.Stop();
             if(vm.Page=="files"){FileFilterChanged(search.Text.Trim());return;}
+            if(vm.Page=="settings"){SearchSettingsFromToolbar(search.Text.Trim());return;}
             if (search.Text.Trim() == vm.Query)
                 return;
             vm.Query = search.Text.Trim();
@@ -174,7 +177,7 @@ internal sealed partial class MainWindow : Window
             Run(async () => { try { var files = await data.GetStorageItemsAsync(); await OnDrop(files); } finally { def.Complete(); } });
         };
         polling.Tick += async (_, _) => await Poll();
-        Closed += (_, _) => { closed = true; polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); CloseFileManager(); vm.DisposeLibrary(); };
+        Closed += (_, _) => { closed = true; ReleaseOrganizerInline(); polling.Stop(); delay.Stop(); layoutDelay.Stop(); ReleaseMetrics(); CloseFileManager(); vm.DisposeLibrary(); };
         AppWindow.Closing += (_, e) =>
         {
             // The native tray's Exit removes running.lock before asking this
@@ -182,7 +185,7 @@ internal sealed partial class MainWindow : Window
             if (!ready || willExit || !File.Exists(Path.Combine(Library.Root, "running.lock")))
                 return;
             e.Cancel = true;
-            if (busy || modal)
+            if (busy || modal || fileBusy)
             {
                 if (!modal) Warn(L("Wait for the current action to finish, then close the window.", "انتظر اكتمال العملية الحالية ثم أغلق النافذة."));
                 return;
@@ -201,6 +204,7 @@ internal sealed partial class MainWindow : Window
                 if (!icon && !await Confirm(L("The notification icon is unavailable. Close the interface anyway? You can reopen Ouzen from the Start menu or shortcut.", "أيقونة أوزن بجوار الساعة غير متاحة. هل تريد إغلاق الواجهة رغم ذلك؟ يمكنك إعادة فتح أوزن من قائمة ابدأ أو الاختصار.")))
                     return;
                 // Close only WinUI; the native engine, widgets, and organizer survive.
+                if(!await PrepareOrganizerInlineClose())return;
                 willExit = true;
                 Close();
             });
@@ -232,7 +236,7 @@ internal sealed partial class MainWindow : Window
             }
             if (closed)
                 return;
-            Program.Log("Library ready, " + vm.Walls.Count + " entries");
+            Program.Log("Library ready, " + db.Count() + " entries");
             _ = ReleaseNotice(false,true);
             if (CheckLibrary && Environment.GetEnvironmentVariable("OUZEN_CHECK_WORKSPACE")=="1") await CheckWorkspaceAsync();
             else if (CheckLibrary) await CheckLibraryAsync();
@@ -270,6 +274,8 @@ internal sealed partial class MainWindow : Window
         delay.Stop();
         var started=Stopwatch.GetTimestamp();
         var previous=vm.Page;
+        if(previous=="groups"&&page!="groups")HideOrganizerInline();
+        if(page=="groups")ResetOrganizerInlineRetry();
         if(previous=="files"&&page!="files")CancelFileLoads();
         vm.NavigateCommand.Execute(page);
         if(previous!=vm.Page) { Transition(started); PlayWorkspaceSound(); }
@@ -306,18 +312,20 @@ internal sealed partial class MainWindow : Window
         if (busy || closed)
             return;
         busy = true;
+        ArmOperationIndicator();
         try
         {
             await operation();
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { if (!closed) { if (ready) Draw(); Warn(e.Message); } }
-        finally { busy = false; }
+        finally { busy = false; HideOperationIndicator(); }
     }
     void Warn(string text, bool success = false)
     {
         if (closed)
             return;
+        RecordQualityEvent(success?"success":"warning",text);
         banner.Message = text;
         banner.Severity = success ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         banner.IsOpen = !string.IsNullOrEmpty(text);
@@ -353,9 +361,11 @@ internal sealed partial class MainWindow : Window
             RefreshTimedAppearanceStyle();
             MaintainAppearanceSession();
             SyncAppShortcuts();
+            ClearOrganizerInlineSlot();
             liveCards.Clear();
             liveDraw.Clear();
             banner.IsOpen = false;
+            refreshQualityEvents=null;
             foreach (var p in new[] { heading, items, details, quick })
                 p.Children.Clear();
 
@@ -363,8 +373,9 @@ internal sealed partial class MainWindow : Window
             light = AppearanceStyle.S("appearance","light") == "light" || AppearanceStyle.S("appearance") == "system" && Application.Current.RequestedTheme == ApplicationTheme.Light;
             zoom = Math.Clamp(AppearanceStyle.I("scale", 100), 85, 135) / 100d;
             var palette=Palette;
-            accent=LimeTheme.FollowsPalette(PaletteId,AccentPreference)?palette.Accent:AccentPreference;
+            accent=S.B("accessContrast")?palette.Accent:LimeTheme.FollowsPalette(PaletteId,AccentPreference)?palette.Accent:AccentPreference;
             (surface,border,muted,fg,elevated)=(palette.Surface,palette.Border,palette.Muted,palette.Text,palette.Elevated);
+            UpdateAdaptiveGlass();
             root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
             root.FlowDirection = FlowDirection.LeftToRight;
             // Mirror the scrolling viewport and its content together. Mirroring just
@@ -390,13 +401,15 @@ internal sealed partial class MainWindow : Window
             inspector.Visibility = Visibility.Collapsed;
             DrawNavigation();
             DrawWorkspaceIdentity();
-            items.Spacing=WorkspaceDensity=="compact"?8:14;
+            items.Spacing=WorkspaceContentSpacing;
             switch (vm.Page)
             {
                 case "walls":
                     WallPage();
                     break;
                 case "home":
+                    AddQualityHomeActions();
+                    AddFirstRunCard();
                     Dashboard();
                     break;
                 case "widgets":
@@ -433,6 +446,7 @@ internal sealed partial class MainWindow : Window
             UpdateThemeMotion();
             SchedulePolling(true);
             SyncAppearanceClock();
+            SyncAdaptiveMotion();
             if (CheckLibrary) Program.Log("Rendered " + vm.Page);
         }
         catch (Exception e) { Program.Log(e.ToString()); if (!Program.Launched && Program.Supervised) throw; Warn(e.Message); }

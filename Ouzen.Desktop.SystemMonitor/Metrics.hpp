@@ -4,6 +4,7 @@
 #include <deque>
 #include <shellscalingapi.h>
 #include "PowerTelemetry.hpp"
+#include "AdaptivePerformance.hpp"
 namespace ouzen {
 inline uint64_t lastUI = 0;
 inline std::map<string,std::deque<float>> traces;
@@ -31,7 +32,23 @@ inline bool metricWant(const string& type){
     if(policy.hideWidgets||policy.base=="minimal")return false;
     return flag(state,"smartPerformance")&&metricDemandReady?metricDemand.count(type)!=0:want(type);
 }
+inline adaptive_performance::Pressure cpuPressure;
+inline std::uint64_t pressureTotal=0,pressureIdle=0,pressureAt=0;
+inline std::uint64_t filetimeValue(FILETIME t){return (std::uint64_t(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
+inline void samplePressure(){
+    if(!flag(state,"adaptiveMotion")){cpuPressure.reset();pressureTotal=pressureIdle=pressureAt=0;ctx.adaptivePressure=false;return;}
+    auto now=ticks();
+    if(pressureAt&&now>=pressureAt&&now-pressureAt<2000)return;
+    FILETIME idle{},kernel{},user{};
+    if(GetSystemTimes(&idle,&kernel,&user)){
+        auto total=filetimeValue(kernel)+filetimeValue(user),id=filetimeValue(idle);
+        if(pressureAt)cpuPressure.observe(now,adaptive_performance::systemUtilization(total,id,pressureTotal,pressureIdle));
+        pressureTotal=total;pressureIdle=id;
+    }else{cpuPressure.reset();pressureTotal=pressureIdle=0;}
+    pressureAt=now;ctx.adaptivePressure=cpuPressure.reduced;
+}
 inline void environment() {
+    samplePressure();
     SYSTEM_POWER_STATUS ps{};
     const bool powerAvailable = GetSystemPowerStatus(&ps) != 0;
     const auto power = powerTelemetry(powerAvailable, ps.ACLineStatus, ps.BatteryFlag,
@@ -40,6 +57,7 @@ inline void environment() {
     if (power.ac >= 0)
         ctx.battery = power.ac == 0;
     ctx.percent = power.percent;
+    ctx.autoBatteryActive=adaptive_performance::batterySaver(flag(state,"autoBatterySaver"),power.ac,power.batteryPresence);
     stats["battery"] = power.percent;
     stats["batteryPresence"] = power.batteryPresence;
     stats["powerSource"] = power.ac;
@@ -89,6 +107,7 @@ inline double gib(uint64_t n) {
 struct Metrics {
     uint64_t last = 0, idle = 0, total = 0, in = 0, out = 0, lastInfo = 0, networkTime = 0;
     bool sampledDetails = false;
+    std::uint64_t processAt=0,processTime=0;
     std::set<uint64_t> networkInterfaces;
     PDH_HQUERY query{};
     PDH_HCOUNTER gpu{}, read{}, write{};
@@ -179,6 +198,18 @@ struct Metrics {
         PROCESS_MEMORY_COUNTERS pm{sizeof(pm)};
         if (GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof(pm)))
             stats["engineMB"] = pm.WorkingSetSize / 1048576;
+        else stats.erase("engineMB");
+        FILETIME created{},exited{},processKernel{},processUser{};
+        if(GetProcessTimes(GetCurrentProcess(),&created,&exited,&processKernel,&processUser)){
+            const auto consumed=filetimeValue(processKernel)+filetimeValue(processUser);
+            if(processAt&&now>processAt&&consumed>=processTime){
+                const auto percent=adaptive_performance::processCpu((now-processAt)*10000,consumed-processTime,GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+                if(percent>=0)stats["engineCpu"]=percent;else stats.erase("engineCpu");
+            }else stats.erase("engineCpu");
+            processTime=consumed;processAt=now;
+        }else{stats.erase("engineCpu");processAt=processTime=0;}
+        stats["adaptivePressure"]=ctx.adaptivePressure;
+        stats["autoBatteryActive"]=ctx.autoBatteryActive;
         stats["uptime"] = now / 1000;
         if (detail || metricWant("network") || metricWant("stream") || metricWant("ref_net_grid")) {
             MIB_IF_TABLE2 *table = nullptr;

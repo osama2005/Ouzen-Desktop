@@ -18,6 +18,19 @@ function Wait-For([scriptblock]$condition,[int]$seconds,[string]$message){
 try{
  foreach($lang in @('en','ar')){
   if(Get-Process Ouzen.Desktop.Core,Ouzen.Desktop.UI -ErrorAction SilentlyContinue){throw 'Existing Ouzen test process'}
+  # The first language intentionally exercises dual-pane session persistence.
+  # The second screenshot lane must use a fresh layout, not inherit the deleted synthetic paths.
+  if($lang -ceq 'ar'){
+   $session=Join-Path $root 'FileManager\session.json'
+   $f=Get-Item -LiteralPath $session -Force; $dir=Get-Item -LiteralPath $f.DirectoryName -Force
+   if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 128KB){throw 'Unsafe synthetic session'}
+   $j=Get-Content -LiteralPath $session -Raw|ConvertFrom-Json
+   if($j.Version -ne 1 -or !$j.Dual -or @($j.Panes).Count -ne 2 -or @($j.Panes|ForEach-Object Tabs).Count -ne 2){throw 'Expected exact preceding English dual session'}
+   $tabs=@($j.Panes|ForEach-Object Tabs); $p0=[IO.Path]::GetFullPath($tabs[0].Path); $p1=[IO.Path]::GetFullPath($tabs[1].Path); $parent=[IO.Path]::GetDirectoryName($p0)
+   if([IO.Path]::GetFileName($p0) -cne 'left' -or [IO.Path]::GetFileName($p1) -cne 'right' -or [IO.Path]::GetDirectoryName($p1) -ine $parent -or [IO.Path]::GetFileName($parent) -cnotlike 'Ouzen-file-ui-*' -or [IO.Path]::GetDirectoryName($parent).TrimEnd('\') -ine [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')){throw 'Session paths not exact disposable fixture'}
+   Remove-Item -LiteralPath $session
+   if(Test-Path -LiteralPath $session){throw 'Failed synthetic session reset'}
+  }
   New-Item -ItemType Directory -Path $root -Force|Out-Null
   $settings=Join-Path $root 'settings.json'
   if(Test-Path $settings){$state=Get-Content -LiteralPath $settings -Raw|ConvertFrom-Json -AsHashtable;$state.lang=$lang}

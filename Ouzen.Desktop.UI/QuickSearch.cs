@@ -54,6 +54,7 @@ internal sealed partial class MainWindow
     {
         if (modal || busy || closed || !ready || root.XamlRoot == null) return;
         modal = true;
+        HideOrganizerInline();
         QuickTarget? chosen = null;
         using var cancel = new CancellationTokenSource();
         try

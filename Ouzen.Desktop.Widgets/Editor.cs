@@ -6,6 +6,9 @@ internal sealed partial class MainWindow
     string selectedId = "";
     string Kind => vm.Page == "dock" ? "docks" : vm.Page;
     static readonly (string id, string en, string ar, string glyph)[] Widgets = [
+    ("weeklyweather","Seven-day weather","طقس سبعة أيام","\uE753"),("appointments","Local calendar and appointments","تقويم ومواعيد محلية","\uE787"),
+    ("worldcities","Multi-city clocks","ساعات مدن متعددة","\uE774"),("powerdetail","Battery power and runtime","طاقة البطارية ووقت التشغيل","\uE850"),
+    ("launchergroup","Grouped shortcuts","مجموعة اختصارات","\uE8A7"),
     ("dayprogress","Day progress","تقدّم اليوم","\uE916"),("yearprogress","Year progress","تقدّم السنة","\uE787"),
     ("vertical","Vertical clock","ساعة عمودية","\uE823"),("compass","Pointer compass","بوصلة المؤشر","\uE707"),
     ("week","Week planner","تقويم الأسبوع","\uE8BF"),("planner","Date and month","تاريخ وتقويم","\uE787"),
@@ -61,6 +64,7 @@ internal sealed partial class MainWindow
                 "clock"=>(310,153),"week"=>(332,146),"planner"=>(405,214),"calendar"=>(280,248),
                 "forecast"=>(385,163),"weather"=>(246,160),_=>(v.I("width"),Math.Max(v.I("height"),146))};
             v["width"]=cw;v["height"]=ch;
+            TuneAdvancedWidget(v,type);
             if(type is "dayprogress" or "yearprogress" or "calendar" or "week" or "planner" or "date")v["refresh"]=45;
             if(LiveDesign(type)){
                 v["face"]="live";v["title"]=false;
@@ -236,7 +240,7 @@ internal sealed partial class MainWindow
         else if(dock)DockView(active);
         else GroupView(active);
     }
-    StackPanel WidgetEditSection(StackPanel owner,string title,bool expanded)
+    StackPanel WidgetEditSection(StackPanel owner,string title,bool expanded,string automationId="")
     {
         var content = Stack(12);
         var section = new Expander
@@ -248,6 +252,7 @@ internal sealed partial class MainWindow
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         ToolTipService.SetToolTip(section,title);
+        if(automationId!="")Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(section,automationId);
         owner.Children.Add(section);
         return content;
     }
@@ -259,9 +264,14 @@ internal sealed partial class MainWindow
         var o = v.Copy();
         int i = S.A(Kind).IndexOf(v);
         string type = o.S("type");
-        Task ApplyDraft() => widget
-            ? Mutate(arr => InstalledWidgetLogic.Apply(arr, v, o))
-            : Mutate(arr => arr[i] = o.Copy());
+        Task ApplyDraft()
+        {
+            if(widget&&type=="appointments"){
+                try{o["appointments"]=AdvancedWidgetLogic.Appointments(o.S("appointments"));}
+                catch(InvalidDataException error){Warn(error.Message);return Task.CompletedTask;}
+            }
+            return widget?Mutate(arr => InstalledWidgetLogic.Apply(arr, v, o)):Mutate(arr => arr[i] = o.Copy());
+        }
         if(widget)
         {
             var apply=Btn(L("Apply changes","تطبيق التغييرات"),ApplyDraft,true,"\uE73E");
@@ -283,9 +293,9 @@ internal sealed partial class MainWindow
             p.Children.Add(Hint(L("On the desktop, right-click this widget and choose Customize this widget. Changes below affect only the selected widget.", "على سطح المكتب، اضغط بزر الماوس الأيمن على الويدجت واختر تخصيص هذا الويدجت. التعديلات هنا تخصّ الويدجت المحدّد فقط.")));
             appearance=WidgetEditSection(inspectorRoot,L("Appearance","المظهر"),true);
             placement=WidgetEditSection(inspectorRoot,L("Size and position","الحجم والموقع"),false);
-            content=WidgetEditSection(inspectorRoot,L("Content and behavior","المحتوى والتفاعل"),false);
+            content=WidgetEditSection(inspectorRoot,L("Content and behavior","المحتوى والتفاعل"),false,"Ouzen.Widget.Edit.Content");
             content.Children.Add(Hint(L("Available options depend on this widget's type.", "تختلف الخيارات المتاحة حسب نوع الويدجت.")));
-            advanced=WidgetEditSection(inspectorRoot,L("Advanced","خيارات متقدمة"),false);
+            advanced=WidgetEditSection(inspectorRoot,L("Advanced","خيارات متقدمة"),false,"Ouzen.Widget.Edit.Advanced");
             p=appearance;
             var themes = new[] {"light", "dark", "system"};
             var currentTheme = o.S("widgetTheme", o.B("night",true) ? "dark" : "light");
@@ -301,6 +311,11 @@ internal sealed partial class MainWindow
             Bool(appearance,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
             if(type is "media" or "actions" or "agenda" or "pomodoro" or "stopwatch" or "focus" or "glassfocus" or "zenplayer" or "composition" || CollectionWidgetDesigns.Buttons(type))
                 Choice(appearance,L("Widget button shape","شكل أزرار الويدجت"),o,"controlStyle",["original","round","soft","outline"],Ar?["أصلي","دائري","ناعم","إطار"]:["Original","Rounded","Soft","Outline"],"original");
+            var adaptive=Choice(advanced,L("Automatic widget appearance","مظهر الويدجت التلقائي"),o,"adaptiveWidget",
+                ["off","time","ac"],Ar?["متوقف","حسب الساعة المحلية","حسب مصدر الطاقة"]:["Off","Local time","Power source"],"off");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(adaptive,"Ouzen.Widget.Adaptive.Mode");
+            Bool(advanced,L("Switch to glass style in the dark phase","التحويل إلى التصميم الزجاجي في المرحلة الداكنة"),o,"adaptiveGlass");
+            advanced.Children.Add(Hint(L("Optional: light by day (07:00–19:00) or when plugged in; dark at night or on battery. Explicit background and text colors are preserved. Unknown power source keeps the selected theme.","اختياري: فاتح نهارًا (٠٧:٠٠–١٩:٠٠) أو عند توصيل الكهرباء، داكن ليلًا أو على البطارية. الألوان المخصصة محفوظة. المصدر غير المعروف يُبقي الثيم المختار.")));
             Choice(advanced,L("Desktop menu layout","ترتيب قائمة الزر الأيمن"),o,"menuStyle",["full","compact","grouped"],Ar?["كاملة","مختصرة","مقسمة"]:["Full","Compact","Grouped"],"full");
             placement.Children.Add(Hint(L("Only opted-in widgets move. Drag a widget to keep it manual. If a card does not fit, reduce its size or spacing, or choose another display.", "يتغيّر مكان الودجت التي تختار ترتيبها فقط. اسحب الودجت لتثبيت مكانها يدويًا. إذا لم تتّسع البطاقة، صغّر الحجم أو التباعد أو اختر شاشة أخرى.")));
             if(LiveDesign(type)){
@@ -359,6 +374,7 @@ internal sealed partial class MainWindow
         else
         {
             p=content;
+            if(widget)AdvancedWidgetContent(p,o,type,ApplyDraft);
             if (type is "notes" or "todo" or "text" or "agenda" or "meeting")
                 SetText(p, L("Content", "المحتوى"), o, "text", "", true);
             if (type is "pomodoro" or "focus" or "glassfocus" || CollectionWidgetDesigns.Timer(type))
@@ -446,7 +462,7 @@ internal sealed partial class MainWindow
         if (!dock && !LiveDesign(type))
             Num(p, L("Padding", "الهوامش الداخلية"), o, "pad", 12, 0, 50);
         if ((widget || dock) && !LiveDesign(type))
-            Num(p, L("Refresh · seconds", "التحديث بالثواني"), o, "refresh", dock ? 4 : 1, 1, 3600);
+            Num(p, L("Refresh · seconds", "التحديث بالثواني"), o, "refresh", dock ? 4 : 1, 1, widget?Math.Clamp(o.I("refresh",1),60,3600):3600);
         Bool(appearance, L("Border", "الحدود"), o, "border");
         Bool(appearance, L("Shadow", "الظل"), o, "shadow");
         ButtonFull(inspectorRoot, L("Save", "حفظ"), ApplyDraft, true);

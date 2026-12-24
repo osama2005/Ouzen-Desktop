@@ -13,8 +13,8 @@ int main() {
     };
     J release={{"tag_name","v"+updates::version(updates::installed+1)},{"draft",false},{"prerelease",false}};
     expect(updates::stable(release)>updates::installed,"new stable release");
-    expect(updates::number("v1.10.0")==updates::installed,"installed version is current");
-    expect(updates::number("1.10.0")>updates::number("1.9.12"),"numeric version ordering");
+    expect(updates::number("v1.11.0")==updates::installed,"installed version is current");
+    expect(updates::number("1.11.0")>updates::number("1.10.12"),"numeric version ordering");
     expect(updates::number("v1.0.2")<updates::installed,"older release");
     expect(updates::version(updates::number("v2.0.3"))=="2.0.3","canonical release text");
     release["draft"]=true;

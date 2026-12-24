@@ -1,0 +1,59 @@
+using Ouzen;
+using System.Text.Json.Nodes;
+int count=0;
+void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);count++;}
+void Reject(Action action,string name){try{action();}catch(Exception e) when(e is InvalidDataException or InvalidOperationException or System.Text.Json.JsonException){Check(true,name);return;}throw new Exception("Accepted "+name);}
+var now=new DateTimeOffset(2026,12,24,10,30,0,TimeSpan.Zero);
+var forecast=new JsonObject{["daily_units"]=new JsonObject{["temperature_2m_min"]="°C",["temperature_2m_max"]="°C"},["daily"]=new JsonObject{
+ ["time"]=new JsonArray(Enumerable.Range(0,7).Select(i=>(JsonNode?)JsonValue.Create(now.AddDays(i).ToString("yyyy-MM-dd"))).ToArray()),
+ ["temperature_2m_min"]=new JsonArray(Enumerable.Repeat((JsonNode?)null,7).Select((v,i)=>i==3?v:JsonValue.Create(2+i)).ToArray()),
+ ["temperature_2m_max"]=new JsonArray(Enumerable.Range(0,7).Select(i=>(JsonNode?)JsonValue.Create(10+i)).ToArray())}};
+var result=AdvancedWidgetLogic.Forecast(forecast,now);
+Check(result.lines.Split('\n').Length==7,"seven dated forecast rows");
+Check(result.lines.Contains("2026-12-27  —"),"missing sensor is unknown, not zero");
+Check(result.fetchedDate=="2026-12-24 10:30 UTC","real fetch timestamp preserved");
+var bad=forecast.DeepClone().AsObject();bad["daily"]!["time"]![2]="2026-12-24";
+Reject(()=>AdvancedWidgetLogic.Forecast(bad,now),"duplicate date rejected");
+bad=forecast.DeepClone().AsObject();bad["daily_units"]!["temperature_2m_min"]="°F";
+Reject(()=>AdvancedWidgetLogic.Forecast(bad,now),"wrong temperature unit rejected");
+bad=forecast.DeepClone().AsObject();bad["daily"]!["temperature_2m_max"]!.AsArray().RemoveAt(0);
+Reject(()=>AdvancedWidgetLogic.Forecast(bad,now),"partial source rejected");
+var appointments=AdvancedWidgetLogic.Appointments("2026-12-25 17:00 | Appointment B\r\n2026-12-24 15:00 | موعد أ");
+Check(appointments.StartsWith("2026-12-24 15:00 | موعد أ"),"local appointment order and Arabic title");
+Reject(()=>AdvancedWidgetLogic.Appointments("2026-02-30 10:00 | Invalid"),"invalid date");
+Reject(()=>AdvancedWidgetLogic.Appointments("2026-12-25 26:00 | Invalid"),"invalid time");
+Reject(()=>AdvancedWidgetLogic.Appointments("2026-12-25 10:00 | "), "empty title");
+Reject(()=>AdvancedWidgetLogic.Appointments(string.Join("\n",Enumerable.Repeat("2026-12-25 10:00 | item",13))),"appointment count bound");
+Check(AdvancedWidgetLogic.Cities(["UTC","Eastern Standard Time"],["UTC","Eastern Standard Time"])=="UTC\nEastern Standard Time","exact Windows zone keys");
+Reject(()=>AdvancedWidgetLogic.Cities(["Unknown"],["UTC"]),"unknown zone rejected");
+Reject(()=>AdvancedWidgetLogic.Cities(["UTC","UTC"],["UTC"]),"duplicate zone rejected");
+var order=new List<string>{"clock","weather","battery"};
+Check(AdvancedWidgetLogic.Move(order,"clock","battery")&&order.SequenceEqual(new[]{"weather","battery","clock"}),"genuine order mutation");
+Check(!AdvancedWidgetLogic.Move(order,"outside","clock"),"foreign drag ignored");
+var rows=new[]{("clock",0d,0d,220d,40d),("battery",0d,48d,220d,40d),("weather",0d,96d,220d,40d)};
+Check(AdvancedWidgetLogic.DragTarget("clock",180,20,180,68,rows)=="battery","physical downward drop selects exact row");
+Check(AdvancedWidgetLogic.DragTarget("battery",180,68,180,20,rows)=="clock","physical upward drop selects exact row");
+Check(AdvancedWidgetLogic.DragTarget("clock",180,20,180,24,rows)==null,"short click does not reorder");
+Check(AdvancedWidgetLogic.DragTarget("clock",180,20,180,44,rows)==null,"drop in row gap cancels");
+Check(AdvancedWidgetLogic.DragTarget("clock",180,20,260,68,rows)==null,"drop outside editor row cancels");
+Check(AdvancedWidgetLogic.DragTarget("clock",180,20,double.NaN,68,rows)==null,"invalid pointer point cancels");
+Check(AdvancedWidgetLogic.DragTarget("clock",180,20,180,68,rows.Append(("duplicate",0d,48d,220d,40d)))==null,"ambiguous overlap cancels");
+string[] allowed=["clock","launchergroup","appointments","composition","ref_mono_date","weeklyweather"];
+var widgets=new[]{new JsonObject{["type"]="clock",["id"]="private-id",["name"]="private name",["text"]="SECRET",["file"]="C:\\secret.exe",["x"]=32,["width"]=208,["bg"]="#123456",["adaptiveWidget"]="time"},
+new JsonObject{["type"]="launchergroup",["items"]=new JsonArray("C:\\secret.exe")},new JsonObject{["type"]="appointments",["appointments"]="SECRET"},
+new JsonObject{["type"]="composition",["studioParts"]="clock,battery",["studioWeather"]="SECRET"}};
+var pack=AdvancedWidgetLogic.ExportPack(widgets,allowed);
+var text=pack.ToJsonString();
+Check(!text.Contains("SECRET")&&!text.Contains("private")&&!text.Contains("secret.exe"),"private contents, IDs and launcher paths excluded");
+var parsed=AdvancedWidgetLogic.ParsePack(text,allowed);
+Check(parsed.Length==2&&parsed[0]["width"]!.GetValue<int>()==208&&parsed[1]["studioParts"]!.ToString()=="clock,battery","pack appearance and composition round trip");
+var attack=pack.DeepClone().AsObject();attack["widgets"]![0]!["file"]="C:\\danger.exe";
+Reject(()=>AdvancedWidgetLogic.ParsePack(attack.ToJsonString(),allowed),"hidden executable pack field rejected");
+attack=pack.DeepClone().AsObject();attack["widgets"]![0]!["type"]="launchergroup";
+Reject(()=>AdvancedWidgetLogic.ParsePack(attack.ToJsonString(),allowed),"executable-capable pack type rejected");
+attack=pack.DeepClone().AsObject();attack["widgets"]![0]!["opacity"]=500;
+Reject(()=>AdvancedWidgetLogic.ParsePack(attack.ToJsonString(),allowed),"invalid opacity rejected");
+attack=pack.DeepClone().AsObject();attack["widgets"]![0]!["adaptiveWidget"]="shell";
+Reject(()=>AdvancedWidgetLogic.ParsePack(attack.ToJsonString(),allowed),"invalid adaptive choice rejected");
+Reject(()=>AdvancedWidgetLogic.ParsePack(new string('a',AdvancedWidgetLogic.MaxPackBytes+1),allowed),"pack byte bound");
+Console.WriteLine($"{count} checks passed");

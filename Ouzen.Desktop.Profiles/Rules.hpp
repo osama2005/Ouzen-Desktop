@@ -98,6 +98,7 @@ inline bool valid(const J &s) {
 struct Context {
     bool full = false, battery = false, locked = false, resumed = false, game = false;
     int percent = -1, minute = 0;
+    bool adaptivePressure=false, autoBatteryActive=false;
     std::set<string> apps;
 };
 inline bool matches(const J &rule, const Context &c) {
@@ -149,11 +150,11 @@ inline Policy compute(const J &s, const Context &c, bool safe) {
     for (auto &a : get(s, "custom"))
         if (str(a, "name") == profile)
             base = str(a, "base", "desktop");
-    bool gaming = base == "gaming", low = base == "battery" || gaming || str(s, "quality") == "low";
+    bool gaming = base == "gaming", low = base == "battery" || gaming || str(s, "quality") == "low" || c.autoBatteryActive;
     bool sleep = c.locked && flag(s, "pauseLock", true);
     return {profile,
             base,
-            safe || sleep || gaming || base == "battery" || flag(s, "pause") ||
+            safe || sleep || gaming || base == "battery" || c.autoBatteryActive || flag(s, "pause") ||
                 (c.full && flag(s, "pauseFull", true)) || (c.battery && flag(s, "pauseBattery", true)),
             safe || sleep || gaming || flag(s, "pauseWidgets"),
             safe || sleep || gaming || flag(s, "hideDock"),
@@ -178,10 +179,11 @@ inline bool periodicPanel(const J &item) {
     const auto type = str(item, "type");
     if (type == "dock")
         return flag(item, "replaceBar") || flag(item, "showClock") || flag(item, "indicator", true) || flag(item, "running");
+    if(contains({"time","ac"},str(item,"adaptiveWidget")))return true;
     if(type=="composition")return studio_layout::dynamic(item);
     if(auto face=collection_faces::kind(type);face!=collection_faces::Kind::none)return !collection_faces::fixed(face);
     static const std::set<string> fixed = {"zenplayer","water","compass","forecast","agenda","steps","group",    "text",    "notes", "todo", "photo",      "weather",
-                                           "launcher", "actions", "media", "fps",  "temperature"};
+                                           "launcher", "actions", "media", "fps",  "temperature", "weeklyweather", "launchergroup"};
     return !fixed.count(type);
 }
 inline int timeAppearancePhase(const J &s,int minute,bool safe=false) {
@@ -205,7 +207,7 @@ inline int cadence(const J &s, const Policy &p, bool locked, bool animated, bool
     const bool rules = flag(s, "automatic", true) && !get(s, "rules").empty();
     const bool slide = !p.pause && num(s, "interval", 0) > 0 && !get(s, "playlist").empty();
     if (!animated && !periodic && !rules && !slide && !waking)
-        return timeAppearancePhase(s,0)?15000:0;
+        return flag(s,"adaptiveMotion")||flag(s,"autoBatterySaver")?2000:(timeAppearancePhase(s,0)?15000:0);
     return p.low ? 4000 : 1000;
 }
 inline int snap(int value, int unit) {

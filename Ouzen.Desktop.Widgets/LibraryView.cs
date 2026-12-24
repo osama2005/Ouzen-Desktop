@@ -5,8 +5,8 @@ internal sealed partial class MainWindow
 {
     int WidgetCategory(string type) => CollectionWidgetDesigns.Is(type)?CollectionWidgetDesigns.Category(type):type switch
     {
-        "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
-        "instrument" or "bento" or "prism" or "terminaltrace" or "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
+        "worldcities" or "appointments" or "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
+        "powerdetail" or "instrument" or "bento" or "prism" or "terminaltrace" or "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
         "zenplayer" or "waves" or "player" or "media" or "volume" or "music" => 3,
         "glassfocus" or "focus" or "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
         "text" or "photo" => 6,
@@ -134,6 +134,11 @@ internal sealed partial class MainWindow
             if(type=="steps")Label("−   "+value.I("count",0)+"   +",21,true);
             if(type is "weather" or "forecast")Label(value.S("text",L("Choose location","اختيار الموقع")).Split('·')[0],15);
             if(type=="meeting")Label(value.S("text",L("Set a time","تحديد الموعد")),15);
+            if(type=="weeklyweather")Label(value.S("weeklyFetched",L("No saved forecast","لا توجد توقعات محفوظة")),12,true);
+            if(type=="appointments")Label(L("Local appointments","مواعيد محلية")+" · "+AdvancedWidgetLogic.Lines(value.S("appointments"),12).Length,13,true);
+            if(type=="worldcities")Label(L("Time zones","مناطق زمنية")+" · "+AdvancedWidgetLogic.Lines(value.S("cityZones"),6).Length,13,true);
+            if(type=="powerdetail"){var battery=StudioBattery();Label(battery<0?"—":battery+"%",19,true);}
+            if(type=="launchergroup")Label(L("Shortcuts","اختصارات")+" · "+( (value?["items"] as Arr)?.Count ?? 0),13,true);
         }
         return p;
     }
@@ -200,6 +205,7 @@ internal sealed partial class MainWindow
                 Child=Symbol("\uE710",13,dotFace?"#FFFFFF":OnFill(accent)) };
             col.Children.Add(Pair(Txt(name,15,true,dark?"#FFFFFF":"#111217"),plus));
             var tile=Tile(name,col,()=>Run(()=>CreatePanel(id,name)),false,14);
+            if(AdvancedWidgetLogic.Types.Contains(id))Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Widget.Advanced."+id);
             if(collectionMode){
                 liveTile=tile;
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Widgets.CollectionFace."+id);

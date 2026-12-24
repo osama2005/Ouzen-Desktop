@@ -45,7 +45,7 @@ internal sealed partial class MainWindow
         }
         switch(id)
         {
-            case "search":search.Focus(FocusState.Keyboard);search.SelectAll();return true;
+            case "search":if(vm.Page=="settings"){FocusSettingsSearch();return true;}search.Focus(FocusState.Keyboard);search.SelectAll();return true;
             case "quick":_=OpenQuickSearch();return true;
             case "next":Cycle(1);return true;
             case "previous":Cycle(-1);return true;

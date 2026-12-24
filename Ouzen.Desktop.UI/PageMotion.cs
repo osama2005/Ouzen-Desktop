@@ -4,7 +4,32 @@ namespace Ouzen;
 internal sealed partial class MainWindow
 {
     readonly Windows.UI.ViewManagement.UISettings motionSettings = new();
-    bool IsMotionAllowed=>!AppearanceStyle.B("reduceMotion") && motionSettings.AnimationsEnabled
+    bool runtimePressure, runtimeBatterySaver;
+    bool adaptivePollBusy;
+    DispatcherTimer? adaptivePoll;
+    void SyncAdaptiveMotion(){
+        if(!S.B("adaptiveMotion")&&!S.B("autoBatterySaver")){
+            adaptivePoll?.Stop();runtimePressure=runtimeBatterySaver=false;return;
+        }
+        if(adaptivePoll==null){
+            adaptivePoll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
+            adaptivePoll.Tick+=async (_,_)=>{
+                if(closed||minimized||busy||modal||adaptivePollBusy)return;
+                adaptivePollBusy=true;
+                try{
+                    var result=await Pipe.Ask(new Obj{{"cmd","status"}});
+                    if(closed)return;
+                    runtimePressure=result.B("adaptivePressure");
+                    runtimeBatterySaver=result.B("autoBatteryActive");
+                }catch{runtimePressure=runtimeBatterySaver=false;}
+                finally{adaptivePollBusy=false;}
+            };
+            Closed+=(_,_)=>adaptivePoll.Stop();
+        }
+        if(!adaptivePoll.IsEnabled)adaptivePoll.Start();
+    }
+    bool AdaptiveMotionReduced=>S.B("adaptiveMotion")&&runtimePressure||S.B("autoBatterySaver")&&runtimeBatterySaver;
+    bool IsMotionAllowed=>!AdaptiveMotionReduced && !AppearanceStyle.B("reduceMotion") && motionSettings.AnimationsEnabled
         && vm.Active is not ("gaming" or "battery") && S.S("quality")!="low";
     bool? lastRailCollapsed;
     bool? lastRailRtl;
@@ -86,14 +111,15 @@ internal sealed partial class MainWindow
             var fade=visual.Compositor.CreateScalarKeyFrameAnimation();
             var ease=visual.Compositor.CreateCubicBezierEasingFunction(new(.17f,.84f),new(.27f,1f));
             visual.CenterPoint=new(Ar?(float)content.ActualWidth:0,0,0);
+            var timing=VisualDesignLogic.Page(Ar);
             var slide=visual.Compositor.CreateVector3KeyFrameAnimation();
-            slide.InsertKeyFrame(0,new System.Numerics.Vector3(Ar?7f:-7f,4f,0));
+            slide.InsertKeyFrame(0,new System.Numerics.Vector3(timing.X,timing.Y,0));
             slide.InsertKeyFrame(1,System.Numerics.Vector3.Zero,ease);
-            slide.Duration=TimeSpan.FromMilliseconds(180);
+            slide.Duration=TimeSpan.FromMilliseconds(timing.Duration);
             visual.Properties.StartAnimation("Translation",slide);
-            fade.InsertKeyFrame(0,.93f);
+            fade.InsertKeyFrame(0,.86f);
             fade.InsertKeyFrame(1,1f,ease);
-            fade.Duration=TimeSpan.FromMilliseconds(145);
+            fade.Duration=TimeSpan.FromMilliseconds(timing.Fade);
             visual.StartAnimation("Opacity",fade);
         }
         catch (Exception e) { Program.Log("Transition unavailable " + e.Message); }
@@ -129,8 +155,10 @@ internal sealed partial class MainWindow
             if(sameMode&&previousRail!=null&&previousRail!=railColor)
                 AnimateRailColors(previousRail,railColor,previousGradient);
             var fade=v.Compositor.CreateScalarKeyFrameAnimation();
-            fade.Duration=TimeSpan.FromMilliseconds(175);
-            fade.InsertKeyFrame(0,.94f);
+            fade.Duration=TimeSpan.FromMilliseconds(sameMode?175:210);
+            // For light/dark the real accessible text/controls turn over
+            // immediately; the chassis gently enters without ghosted text.
+            fade.InsertKeyFrame(0,sameMode?.94f:.86f);
             fade.InsertKeyFrame(1,1f,v.Compositor.CreateCubicBezierEasingFunction(new(.18f,.78f),new(.24f,1f)));
             v.StartAnimation("Opacity",fade);
         }catch(Exception e){Program.Log("Theme motion unavailable "+e.Message);}
@@ -197,6 +225,28 @@ internal sealed partial class MainWindow
         b.PointerCaptureLost+=(_,_)=>Reset();
         b.PointerCanceled+=(_,_)=>Reset();
         b.PointerExited+=(_,_)=>Reset();
+    }
+    void AttachCardHover(FrameworkElement card)
+    {
+        // Mouse-only micro-lift, not a new hit target or layout change.
+        // Native button scaling continues to own press/capture feedback.
+        void Move(float y)
+        {
+            try
+            {
+                ElementCompositionPreview.SetIsTranslationEnabled(card,true);
+                var visual=ElementCompositionPreview.GetElementVisual(card);
+                if(!IsMotionAllowed){visual.Properties.StopAnimation("Translation");visual.Properties.InsertVector3("Translation",System.Numerics.Vector3.Zero);return;}
+                var a=visual.Compositor.CreateVector3KeyFrameAnimation();
+                a.InsertExpressionKeyFrame(0,"this.StartingValue");
+                a.InsertKeyFrame(1,new(0,y,0),visual.Compositor.CreateCubicBezierEasingFunction(new(.18f,.78f),new(.25f,1f)));
+                a.Duration=TimeSpan.FromMilliseconds(y<0?130:165);
+                visual.Properties.StartAnimation("Translation",a);
+            }catch(Exception error){Program.Log("Card hover unavailable "+error.GetType().Name);}
+        }
+        card.PointerEntered+=(_,e)=>{if(e.Pointer.PointerDeviceType==Microsoft.UI.Input.PointerDeviceType.Mouse)Move(-2.5f);};
+        card.PointerExited+=(_,e)=>{if(e.Pointer.PointerDeviceType==Microsoft.UI.Input.PointerDeviceType.Mouse)Move(0);};
+        card.PointerCanceled+=(_,_)=>Move(0);
     }
     void AnimatePopup(FrameworkElement? content)
     {

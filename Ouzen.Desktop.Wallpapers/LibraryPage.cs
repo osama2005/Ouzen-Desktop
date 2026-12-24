@@ -41,9 +41,22 @@ internal sealed partial class MainWindow
             if (thumb != null && thumb.Type == ThumbnailType.Image)
             {
                 Directory.CreateDirectory(Library.Cache);
-                cover = Path.Combine(Library.Cache, Access.Id() + ".jpg");
-                await using var f = File.Create(cover);
-                await thumb.AsStreamForRead().CopyToAsync(f);
+                if(thumb.Size<=(ulong)ThumbnailCachePolicy.MaxItemBytes&&ThumbnailCachePolicy.SafeDirectory(Library.Cache)){
+                    string generated=Path.Combine(Library.Cache,Access.Id()+".jpg");
+                    bool created=false;
+                    try{
+                        await using(var f=new FileStream(generated,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                            created=true;
+                            using var input=thumb.AsStreamForRead();
+                            byte[] buffer=new byte[65536];long bytes=0;
+                            int n;while((n=await input.ReadAsync(buffer))!=0){
+                                bytes+=n;if(bytes>ThumbnailCachePolicy.MaxItemBytes)throw new IOException("Thumbnail too large");
+                                await f.WriteAsync(buffer.AsMemory(0,n));
+                            }
+                        }
+                        cover=generated;
+                    }catch{if(created)try{File.Delete(generated);}catch{}throw;}
+                }
             }
         }
         catch (Exception e) when (e is IOException or COMException or ArgumentException) { cover = ""; }
@@ -68,6 +81,7 @@ internal sealed partial class MainWindow
                 if (closed)
                     return;
                 db.Add(wall);
+                TrimWallpaperThumbnails();
                 first ??= wall;
                 added++;
             }
@@ -88,6 +102,20 @@ internal sealed partial class MainWindow
             Draw();
             Warn(L($"Added {added} · Skipped {skipped}. Originals kept in place.", $"تمت إضافة {added} وتخطي {skipped}. الملفات الأصلية بقيت في مواقعها."), skipped == 0);
         }
+    }
+    void TrimWallpaperThumbnails()
+    {
+        // Evict only generated cache files in the private, non-reparse cache.
+        // Native wallpaper assignments always reference original media (or their
+        // separately managed still-picture conversion), never these thumbnails.
+        if(!ThumbnailCachePolicy.SafeDirectory(Library.Cache))return;
+        try{
+            foreach(var f in ThumbnailCachePolicy.Evictions(new DirectoryInfo(Library.Cache).EnumerateFiles("*.jpg"))){
+                db.ForgetThumbnail(f.FullName);
+                try{f.Delete();}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }catch(IOException e){Program.Log("Thumbnail trim unavailable: "+e.Message);}
+        catch(UnauthorizedAccessException e){Program.Log("Thumbnail trim unavailable: "+e.Message);}
     }
     async Task ImportFolder()
     {
@@ -149,6 +177,10 @@ internal sealed partial class MainWindow
         var show = new MenuFlyoutItem { Text = L("Edit slideshow", "تعديل عرض الشرائح") };
         show.Click += (_,_) => Run(Slideshow);
         menu.Items.Add(show);
+        var schedule=new MenuFlyoutItem{Text=L("Day / night wallpaper schedule","جدولة خلفية النهار والليل")};
+        schedule.Click+=(_,_)=>Run(EditAppearanceSchedule);menu.Items.Add(schedule);
+        var collections=new MenuFlyoutItem{Text=L("Favorite wallpaper collections","مجموعات الخلفيات المفضلة")};
+        collections.Click+=(_,_)=>Run(FavoriteWallpaperCollections);menu.Items.Add(collections);
         return menu;
     }
     Grid SplitAction(Button main, Button drop, bool apply = false)

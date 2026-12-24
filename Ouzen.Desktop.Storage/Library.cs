@@ -79,9 +79,11 @@ internal sealed class Library : IDisposable
         using var q = Query(sql, args);
         q.ExecuteNonQuery();
     }
-    public List<Wall> All()
+    public List<Wall> All(int limit=0,string? exactPath=null)
     {
-        using var q = Query("SELECT path,name,kind,res,cover,star,used,category FROM media ORDER BY used DESC,rowid");
+        string sql="SELECT path,name,kind,res,cover,star,used,category FROM media";
+        using var q = exactPath!=null?Query(sql+" WHERE path=$p0",exactPath):
+            limit>0?Query(sql+" ORDER BY used DESC,rowid LIMIT $p0",limit):Query(sql+" ORDER BY used DESC,rowid");
         using var r = q.ExecuteReader();
         var result = new List<Wall>();
         while (r.Read())
@@ -91,6 +93,21 @@ internal sealed class Library : IDisposable
             && w.Cover.EndsWith(@"\Assets\Covers\"+Path.GetFileNameWithoutExtension(w.Path)+".jpg",StringComparison.OrdinalIgnoreCase));
         return result;
     }
+    public int Count()
+    {
+        using var q=Query("SELECT count(*) FROM media");
+        return Convert.ToInt32(q.ExecuteScalar());
+    }
+    internal void ForgetThumbnail(string path)=>Exec("UPDATE media SET cover=CASE WHEN kind='video' THEN '' ELSE path END WHERE cover=$p0",path);
+    internal void MergeWallpaperFavorites(IReadOnlyList<string> paths)
+    {
+        using var transaction=db.BeginTransaction();
+        foreach(string path in paths){
+            using var q=Query("UPDATE media SET star=1 WHERE path=$p0",path);
+            q.Transaction=transaction;q.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
     public void Add(Wall w) => Exec("INSERT INTO media(path,name,kind,res,cover) VALUES($p0,$p1,$p2,$p3,$p4) ON CONFLICT(path) DO UPDATE SET res=$p3, cover=$p4", w.Path, w.Name, w.Type, w.Resolution, w.Cover);
     public void Save(string kind, string name, JsonNode data) => Exec("INSERT OR REPLACE INTO saved VALUES($p0,$p1,$p2)", kind, name, data.ToJsonString());
     public bool SaveUnique(string kind, string name, JsonNode data)
@@ -99,6 +116,7 @@ internal sealed class Library : IDisposable
             kind,name,data.ToJsonString());
         return q.ExecuteNonQuery()==1;
     }
+    internal void DeleteFavoriteCollection(string name)=>Exec("DELETE FROM saved WHERE kind=$p0 AND name=$p1",FavoriteWallpaperLogic.Kind,name);
     public Dictionary<string, JsonObject> Load(string kind)
     {
         using var q = Query("SELECT name,content FROM saved WHERE kind=$p0 ORDER BY name COLLATE NOCASE", kind);

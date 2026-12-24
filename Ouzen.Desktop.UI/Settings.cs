@@ -20,17 +20,22 @@ internal sealed partial class MainWindow
     }
     void Settings()
     {
-        string[] ids = ["general", "appearance", "performance", "displays", "storage", "updates", "advanced", "shortcuts"];
-        string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة", "الاختصارات"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced", "Shortcuts"];
+        string[] ids = ["general", "appearance", "performance", "displays", "storage", "updates", "advanced", "shortcuts", "accessibility", "notifications", "changelog"];
+        string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة", "الاختصارات", "تسهيل الاستخدام", "الإشعارات", "ما الجديد"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced", "Shortcuts", "Accessibility", "Notifications", "What’s new"];
         if (!ids.Contains(tab))
             tab = "general";
-        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9","\uE765"]);
+        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9","\uE765","\uE776","\uE7E7","\uE946"]);
+        SettingsSearchBar();
         Obj draft = tab=="appearance" ? appearanceDraft??CopyAppearance(S) : S.Copy();
         bool startupTouched = false;
         var p = Section(names[Array.IndexOf(ids, tab)]);
         if (tab == "shortcuts")ShortcutSettings(p);
+        if(tab=="accessibility")AccessibilityPanel(p);
+        if(tab=="notifications")NotificationPanel(p);
+        if(tab=="changelog")ChangeLogPanel(p);
         if (tab == "general")
         {
+            p.Children.Add(Btn(L("Open guided setup","فتح معالج الإعداد"),FirstRunWizard));
             InlineChoice(p,L("Language","اللغة"),["العربية","English"],Ar?0:1,i=>draft["lang"]=i==0?"ar":"en");
             Line(p);
             p.Children.Add(Txt(L("Startup & background", "بدء التشغيل والخلفية"), 17, true));
@@ -206,6 +211,12 @@ internal sealed partial class MainWindow
             Bool(p, L("Pause video in full screen", "إيقاف الفيديو عند ملء الشاشة"), draft, "pauseFull", true);
             Bool(p, L("Pause on battery", "إيقاف على البطارية"), draft, "pauseBattery", true);
             Bool(p, L("Pause when locked", "إيقاف عند القفل"), draft, "pauseLock", true);
+            var adaptiveToggle=Toggle(p,L("Adaptive motion under sustained CPU load","تقليل الحركة تلقائيًا عند استمرار ضغط المعالج"),draft.B("adaptiveMotion"),enabled=>draft["adaptiveMotion"]=enabled);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(adaptiveToggle,"Ouzen.Performance.AdaptiveMotion");
+            p.Children.Add(Hint(L("Reduces motion after sustained CPU pressure and restores it after recovery. Your chosen motion and quality settings are not overwritten.","تُخفّض الحركة عند استمرار ضغط المعالج وتعود بعد زواله. لا تتغيّر إعدادات الحركة والجودة التي اخترتها.")));
+            var batteryToggle=Toggle(p,L("Automatic battery saver","توفير الطاقة تلقائيًا على البطارية"),draft.B("autoBatterySaver"),enabled=>draft["autoBatterySaver"]=enabled);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(batteryToggle,"Ouzen.Performance.AutoBatterySaver");
+            p.Children.Add(Hint(L("While Windows confirms battery power, reduce motion and frame rate and pause live wallpaper. Resume your selected performance mode on AC.","عند تأكيد ويندوز تشغيل الجهاز على البطارية، تُخفّض الحركة والإطارات وتتوقف الخلفية الحية مؤقتًا. يعود وضع الأداء المختار عند توصيل الشاحن.")));
             Line(p);
             var smartToggle=Toggle(p,L("Smart widget performance","أداء ذكي للويدجت"),draft.B("smartPerformance"),
                 enabled=>draft["smartPerformance"]=enabled);
@@ -260,9 +271,13 @@ internal sealed partial class MainWindow
             p.Children.Add(Act(L("Open local data", "فتح البيانات المحلية"), () => Open(Library.Root)));
             p.Children.Add(Btn(L($"Rebuild thumbnail cache · {bytes / 1048576d:N1} MB", $"إعادة بناء المعاينات · {bytes / 1048576d:N1} MB"), async () =>
             {
-                foreach (var f in Directory.EnumerateFiles(Library.Cache, "*.jpg"))
-                    if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "N", out _))
-                        File.Delete(f);
+                if(!ThumbnailCachePolicy.SafeDirectory(Library.Cache))throw new IOException(L("Thumbnail cache directory is unavailable or redirected.","مجلد المعاينات غير متاح أو محوّل."));
+                foreach (var f in new DirectoryInfo(Library.Cache).EnumerateFiles("*.jpg"))
+                    if (ThumbnailCachePolicy.GeneratedName(f.Name)&&(f.Attributes&System.IO.FileAttributes.ReparsePoint)==0){
+                        db.ForgetThumbnail(f.FullName);
+                        f.Delete();
+                    }
+                coverImages.Clear();coverOrder.Clear();
                 await AddFiles(vm.Walls.Select(x => x.Path), false, true);
                 Draw();
             }));
@@ -301,11 +316,12 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.10.0  ·  " + L("22 new interactive widget designs in eight collections, with all earlier designs retained.", "22 تصميم ويدجت تفاعليًا جديدًا ضمن ثماني مجموعات، مع الحفاظ على التصاميم السابقة.")));
+            p.Children.Add(Hint("1.11.0  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
         {
+            p.Children.Add(Hint(L("If the full interface cannot open, exit Ouzen completely and use Ouzen Desktop - Safe mode from Start. Portable: run Ouzen.Desktop.Core.exe --safe. Your saved preferences are retained.","عند تعذّر فتح الواجهة الكاملة، أغلق أوزن بالكامل ثم افتح Ouzen Desktop - Safe mode من ابدأ. للنسخة المحمولة شغّل Ouzen.Desktop.Core.exe --safe. تبقى إعداداتك محفوظة.")));
             p.Children.Add(Btn(vm.Safe ? L("Leave safe mode", "الخروج من الوضع الآمن") : L("Enter safe mode", "تفعيل الوضع الآمن"), () => Command("safe", !vm.Safe)));
             p.Children.Add(Btn(L("Reload desktop components", "إعادة تحميل مكونات سطح المكتب"), () => Command("reload")));
             p.Children.Add(Btn(L("View diagnostics", "عرض التشخيص"), async () =>
@@ -403,7 +419,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.10.0");
+        var p = Section("Ouzen Desktop   1.11.0");
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

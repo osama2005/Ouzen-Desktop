@@ -34,7 +34,7 @@ inline bool merge(J& state,const string& id,const J& changes){
     auto match=find(state,id);if(!match||!changes.is_object())return false;
     auto& prior=state["docks"][*match];if(!flag(prior,"enabled",true))return false;
     J next=prior;
-    static const std::set<string> checks{"desktopOnly","capsule","border","shadow","zoom","running","groupRunning","indicator","labels","autohide","showClock","clock12"};
+    static const std::set<string> checks{"desktopOnly","capsule","border","shadow","zoom","running","groupRunning","indicator","labels","autohide","showClock","clock12","windowPreview","thumbnailPreview","separateRunning","quickSearch","showProgress","reorderDrag"};
     static const std::map<string,std::pair<int,int>> limits{{"icon",{16,128}},{"spacing",{4,48}},{"edge",{0,300}},{"radius",{0,90}},{"opacity",{12,100}}};
     for(auto it=changes.begin();it!=changes.end();++it){
         const auto& k=it.key();const auto& v=it.value();
@@ -43,6 +43,8 @@ inline bool merge(J& state,const string& id,const J& changes){
             if(!v.is_number_integer()||v<n->second.first||v>n->second.second)return false;
         }else if(k=="style"){
             if(!v.is_string()||!contains({"modern","macOS","minimal","floating","transparent","glass","compact","rounded","classic","borderless"},v.get<string>()))return false;
+        }else if(k=="labelMode"){
+            if(!v.is_string()||!contains({"always","hover","hidden"},v.get<string>()))return false;
         }else if(k=="side"){
             if(!v.is_string()||!contains({"bottom","top","left","right"},v.get<string>()))return false;
         }else if(k=="bg"||k=="fg"){

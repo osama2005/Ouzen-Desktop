@@ -14,9 +14,10 @@ internal static class AppearancePresetLogic
     internal static readonly string[] Keys=[
         "appearance","workspacePalette","workspaceThemeBackground","workspaceThemeForeground",
         "accent","scale","arabicTypeface","uiSounds","compact","expandSidebarOnNarrow","reduceMotion","reduce",
-        "workspaceGlass","workspaceIconSize","workspaceIconColor","workspaceDensity","workspaceGlow","workspaceButtonShape","workspaceGradients"];
+        "workspaceGlass","workspaceIconSize","workspaceIconColor","workspaceDensity","workspaceGlow","workspaceButtonShape","workspaceGradients",
+        "workspaceAdaptiveGlass","workspaceCardRadius","workspaceSpacing"];
     static readonly HashSet<string> BoolKeys=new(StringComparer.Ordinal){
-        "uiSounds","compact","expandSidebarOnNarrow","reduceMotion","reduce","workspaceGlow","workspaceGradients"};
+        "uiSounds","compact","expandSidebarOnNarrow","reduceMotion","reduce","workspaceGlow","workspaceGradients","workspaceAdaptiveGlass"};
     static bool IsChoice(string value,params string[] choices)=>choices.Contains(value,StringComparer.Ordinal);
     static bool Hex(string value)=>value.Length==7&&value[0]=='#'&&value.Skip(1).All(Uri.IsHexDigit);
     internal static string? ValidName(string? raw)
@@ -57,6 +58,8 @@ internal static class AppearancePresetLogic
             "workspaceIconColor"=>IsChoice(text,"theme","accent","monochrome"),
             "workspaceDensity"=>IsChoice(text,"compact","comfortable","wide"),
             "workspaceButtonShape"=>IsChoice(text,"rounded","pill","soft"),
+            "workspaceCardRadius"=>IsChoice(text,"inherit","square","rounded","soft"),
+            "workspaceSpacing"=>IsChoice(text,"auto","tight","regular","relaxed"),
             _=>false
         };
     }

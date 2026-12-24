@@ -25,6 +25,7 @@ internal sealed partial class MainWindow
         AutomationProperties.SetItemStatus(mine,installed?L("Selected","محدد"):"");
         AutomationProperties.SetItemStatus(library,!installed?L("Selected","محدد"):"");
         heading.Children.Add(Strip(library,mine));
+        if(installed)WidgetPackActions(heading);
     }
 
     string WidgetDesignName(string type)

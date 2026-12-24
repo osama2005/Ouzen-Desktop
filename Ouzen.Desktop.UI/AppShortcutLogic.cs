@@ -19,11 +19,14 @@ internal static class AppShortcutLogic
         ("settings.storage","","Storage settings","إعدادات التخزين"),
         ("settings.updates","","Update settings","إعدادات التحديث"),
         ("settings.advanced","","Advanced settings","الإعدادات المتقدمة"),
-        ("settings.shortcuts","","Shortcut settings","إعدادات الاختصارات")
+        ("settings.shortcuts","","Shortcut settings","إعدادات الاختصارات"),
+        ("settings.accessibility","","Accessibility settings","تسهيل الاستخدام"),
+        ("settings.notifications","","Notification center","مركز الإشعارات"),
+        ("settings.changelog","","What’s new","ما الجديد")
     ];
     internal static readonly string[] Chords=["","Ctrl+F","Ctrl+K","Ctrl+Tab","Ctrl+Shift+Tab","Alt+Left","F5","Ctrl+O",
         "Ctrl+Shift+G","Ctrl+Shift+P","Ctrl+Shift+M","Ctrl+Shift+D","Ctrl+Shift+B","Ctrl+Shift+U","Ctrl+Shift+I","Ctrl+Shift+K",
-        "Ctrl+Shift+F","Ctrl+Shift+O","Ctrl+Shift+R","Ctrl+Shift+S","Ctrl+Shift+W","Ctrl+Shift+L","Ctrl+Shift+A","Ctrl+Shift+N"];
+        "Ctrl+Shift+F","Ctrl+Shift+O","Ctrl+Shift+R","Ctrl+Shift+S","Ctrl+Shift+W","Ctrl+Shift+L","Ctrl+Shift+A","Ctrl+Shift+N","Ctrl+Shift+T","Ctrl+Shift+Y","Ctrl+Shift+J"];
     internal static Dictionary<string,string> Defaults()=>Actions.ToDictionary(x=>x.Id,x=>x.Default,StringComparer.Ordinal);
     internal static bool Validate(IReadOnlyDictionary<string,string> map,out string conflict)
     {

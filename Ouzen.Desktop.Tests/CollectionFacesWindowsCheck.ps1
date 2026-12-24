@@ -28,7 +28,26 @@ public static class CollectionQaNative {
  delegate bool EnumProc(IntPtr h,IntPtr data);
  [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; public Point(int x,int y){X=x;Y=y;} }
  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc call,IntPtr data);
- [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+ [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h,int command);
+ [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [StructLayout(LayoutKind.Sequential)] public struct Placement {public uint Length,Flags,ShowCmd;public Point Min,Max;public Rect Normal;}
+ [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h,ref Placement placement);
+ [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h,ref Placement placement);
+ public static IntPtr Root(IntPtr h){var root=GetAncestor(h,2);return root==IntPtr.Zero?h:root;}
+ public static Placement Position(IntPtr h){
+  var p=new Placement();p.Length=(uint)Marshal.SizeOf(typeof(Placement));
+  if(!GetWindowPlacement(h,ref p))throw new InvalidOperationException("Cannot snapshot fixture window placement");
+  return p;
+ }
+ public static bool Minimize(IntPtr h){return ShowWindowAsync(h,6);}
+ public static bool Restore(IntPtr h,Placement p){return SetWindowPlacement(h,ref p);}
+ public static string Describe(IntPtr h){
+  if(h==IntPtr.Zero)return "HWND=0";
+  Rect r;string bounds=GetWindowRect(h,out r)?String.Format("[{0},{1},{2},{3}]",r.Left,r.Top,r.Right,r.Bottom):"unavailable";
+  return String.Format("HWND=0x{0:X} class={1} pid={2} visible={3} iconic={4} rect={5}",h.ToInt64(),Class(h),Pid(h),IsWindowVisible(h),IsIconic(h),bounds);
+ }
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -186,6 +205,16 @@ function Invoke-Button([string]$name,[bool]$id=$false){
  $script:qap.Invoke();Start-Sleep -Milliseconds 350
 }
 function Exists([string]$name,[bool]$id=$false,[string]$type=''){return @(Find-Owned $name $id $type).Count -gt 0}
+function Visible-Conflict([string]$message){
+ # WinUI can expose the InfoBar message as a text child or as part of the
+ # InfoBar's accessible name; require the exact message in the owned visible UI.
+ if(@(Find-Owned $message $false|Where-Object {!$_.Current.IsOffscreen}).Count-gt 0){return $true}
+ foreach($banner in @(Find-Owned 'Banner' $true)){
+  if(!$banner.Current.IsOffscreen -and ($banner.Current.Name.Contains($message,[StringComparison]::Ordinal) -or
+      $banner.Current.HelpText.Contains($message,[StringComparison]::Ordinal))){return $true}
+ }
+ return $false
+}
 function Assert-OwnedRegion([IntPtr]$window,[uint32]$pidOwner,[int]$left,[int]$top,[int]$width,[int]$height,[bool]$requireExactHwnd){
  $virtual=[System.Windows.Forms.SystemInformation]::VirtualScreen
  if($pidOwner-eq 0-or [CollectionQaNative]::Pid($window)-ne $pidOwner-or $width-lt 1-or $height-lt 1-or
@@ -196,6 +225,86 @@ function Assert-OwnedRegion([IntPtr]$window,[uint32]$pidOwner,[int]$left,[int]$t
   $hit=[CollectionQaNative]::WindowFromPoint($point)
   if([CollectionQaNative]::Pid($hit)-ne $pidOwner-or ($requireExactHwnd-and $hit-ne $window)){throw 'Actual capture obscured by another window'}
  }}
+}
+# A proven disposable-host obstruction on GitHub is the packaged Windows Terminal.
+# Do not move/raise the product widget, capture an offscreen surrogate, or hide arbitrary windows.
+$script:terminalFixture=$null
+function Terminal-Identity([IntPtr]$Window){
+ if($Window-eq [IntPtr]::Zero-or [CollectionQaNative]::Root($Window)-ne $Window-or
+    [CollectionQaNative]::Class($Window)-cne 'CASCADIA_HOSTING_WINDOW_CLASS'){return $null}
+ $windowPid=[CollectionQaNative]::Pid($Window)
+ if(!$windowPid){return $null}
+ try{
+  $p=Get-Process -Id ([int]$windowPid) -ErrorAction Stop
+  if($p.ProcessName-ine 'WindowsTerminal'-or $p.SessionId-ne (Get-Process -Id $PID).SessionId-or !$p.Path){return $null}
+  $image=[IO.Path]::GetFullPath($p.Path)
+  $package=[IO.Path]::GetDirectoryName($image)
+  if([IO.Path]::GetFileName($image)-ine 'WindowsTerminal.exe'-or [IO.Path]::GetDirectoryName($package)-ine (Join-Path $env:ProgramFiles 'WindowsApps')-or
+     [IO.Path]::GetFileName($package)-notmatch '^Microsoft\.WindowsTerminal(?:Preview)?_[0-9.]+_(?:x64|neutral)__8wekyb3d8bbwe$'){return $null}
+  return [pscustomobject]@{Window=$Window;ProcessId=$windowPid;Image=$image;StartTicks=$p.StartTime.ToUniversalTime().Ticks}
+ }catch{return $null}
+}
+function Restore-TerminalFixture {
+ if(!$script:terminalFixture){return}
+ $saved=$script:terminalFixture
+ $fresh=Terminal-Identity $saved.Identity.Window
+ if(!$fresh-or $fresh.ProcessId-ne $saved.Identity.ProcessId-or $fresh.Image-ine $saved.Identity.Image-or
+    $fresh.StartTicks-ne $saved.Identity.StartTicks){
+  Write-Host 'Original disposable terminal identity no longer exists; no replacement window touched.'
+  return
+ }
+ if(![CollectionQaNative]::Restore($fresh.Window,$saved.Placement)){throw 'Could not restore exact original disposable terminal placement'}
+ Wait-For {
+    $actual=[CollectionQaNative]::Position($fresh.Window)
+    ![CollectionQaNative]::IsIconic($fresh.Window)-and $actual.ShowCmd-eq $saved.Placement.ShowCmd-and
+      $actual.Normal.Left-eq $saved.Placement.Normal.Left-and $actual.Normal.Top-eq $saved.Placement.Normal.Top-and
+      $actual.Normal.Right-eq $saved.Placement.Normal.Right-and $actual.Normal.Bottom-eq $saved.Placement.Normal.Bottom
+ } 'Original verified terminal did not restore to its saved placement' 6
+ Write-Host ('Restored exact original terminal placement: '+[CollectionQaNative]::Describe($fresh.Window))
+}
+function Expose-NativePanel([IntPtr]$window,[uint32]$pidOwner){
+ if([CollectionQaNative]::Pid($window)-ne $pidOwner-or [CollectionQaNative]::Class($window)-cne 'OuzenPanel'-or
+    ![CollectionQaNative]::IsWindowVisible($window)){throw 'Not a visible exact native widget'}
+ $box=[CollectionQaNative]::Bounds($window)
+ $virtual=[System.Windows.Forms.SystemInformation]::VirtualScreen
+ if($box.Width-lt 96-or $box.Height-lt 52-or $box.Width-gt 4096-or $box.Height-gt 4096-or
+    $box.Left-lt $virtual.Left-or $box.Top-lt $virtual.Top-or $box.Right-gt $virtual.Right-or $box.Bottom-gt $virtual.Bottom){throw 'Invalid native panel bounds'}
+ $roots=[Collections.Generic.HashSet[IntPtr]]::new()
+ foreach($fx in @(0.25,0.5,0.75)){foreach($fy in @(0.25,0.5,0.75)){
+  $point=[CollectionQaNative+Point]::new(($box.Left+[int]($box.Width*$fx)),($box.Top+[int]($box.Height*$fy)))
+  $hit=[CollectionQaNative]::WindowFromPoint($point)
+  [void]$roots.Add([CollectionQaNative]::Root($hit))
+ }}
+ if($roots.Count-eq 1-and $roots.Contains($window)){return}
+ $foreign=@($roots|Where-Object {$_-ne $window})
+ $foreground=[CollectionQaNative]::Root([CollectionQaNative]::GetForegroundWindow())
+ Write-Host ('Native capture target: '+[CollectionQaNative]::Describe($window))
+ Write-Host ('Foreground: '+[CollectionQaNative]::Describe($foreground))
+ foreach($ob in $foreign){Write-Host ('Capture obstruction: '+[CollectionQaNative]::Describe($ob))}
+ if(!$script:terminalFixture-and $foreign.Count-eq 1){
+  $obstruction=[IntPtr]$foreign[0]
+  $identity=Terminal-Identity $obstruction
+  $hiddenCore=($foreground-ne [IntPtr]::Zero-and [CollectionQaNative]::Pid($foreground)-eq $pidOwner-and
+     [CollectionQaNative]::Class($foreground)-ceq 'Ouzen.Desktop.Engine'-and ![CollectionQaNative]::IsWindowVisible($foreground))
+  if($identity-and ($obstruction-eq $foreground-or $hiddenCore)-and [CollectionQaNative]::IsWindowVisible($obstruction)-and
+    ![CollectionQaNative]::IsIconic($obstruction)){
+   $placement=[CollectionQaNative]::Position($obstruction)
+   if($placement.ShowCmd-notin @(1,3)){throw 'Foreground terminal not normal/maximized; refusing minimize'}
+   # Every sampled point is already proved to resolve to either the exact
+   # candidate widget or this single known foreground terminal. An unknown
+   # obstruction (including Explorer or the UI) never enters this branch.
+   $script:terminalFixture=[pscustomobject]@{Identity=$identity;Placement=$placement}
+   Write-Host ('Temporarily minimize verified hosted terminal HWND: '+[CollectionQaNative]::Describe($obstruction)+' image='+$identity.Image)
+   if(![CollectionQaNative]::Minimize($obstruction)){throw 'Normal terminal minimize request not accepted'}
+   Wait-For {[CollectionQaNative]::IsIconic($obstruction)} 'Exact terminal did not actually minimize' 5
+   Wait-For {
+     try{Assert-OwnedRegion $window $pidOwner $box.Left $box.Top $box.Width $box.Height $true;return $true}
+     catch{return $false}
+   } 'Actual native widget still obscured after verified terminal minimize' 6
+   return
+  }
+ }
+ throw 'Native panel obscured by unapproved or repeated obstruction; no foreign input performed'
 }
 function Copy-OwnedPixels([Drawing.Graphics]$gfx,[int]$left,[int]$top,[int]$width,[int]$height){
  $destination=$gfx.GetHdc()
@@ -284,7 +393,7 @@ $core=$null;$ui=$null
 try{
  New-Item -ItemType Directory -Path $profile,$output|Out-Null
  $data=@{schema=1;lang=$Language;profile='desktop';automatic=$false;githubUpdates=$false;tray=$true;confirmExit=$false;closeToTray=$true;
-   theme='Ouzen Lime';language=$Language;walls=@{};rules=@();groups=@();docks=@();widgets=$legacy}
+   theme='Ouzen Lime';appearance='dark';workspacePalette='lime';accent='#E8FF39';onboardingPending=$false;language=$Language;walls=@{};rules=@();groups=@();docks=@();widgets=$legacy}
  $data|ConvertTo-Json -Depth 24|Set-Content -LiteralPath $settings -Encoding utf8NoBOM
  $launcher=Start-Process (Join-Path $App 'OuzenDesktop.exe') -ArgumentList '--full','widgets' -PassThru
  Wait-For {$u=Exact-Proc 'Ouzen.Desktop.UI';if($u){$u.Refresh();return $u.MainWindowHandle-ne 0 -and $u.Responding};return $false} 'Actual product widget editor unavailable' 60
@@ -324,7 +433,10 @@ try{
     $d-ge 48 -and [Math]::Abs($r.Width-$created.width*$d/96)-le 2 -and [Math]::Abs($r.Height-$created.height*$d/96)-le 2
    } "Native live panel missing or saved bounds mismatch $id"
    $panel=([CollectionQaNative]::Panels([uint32]$core.Id))[0]
-   $ui.Refresh();$null=[CollectionQaNative]::ShowWindow($ui.MainWindowHandle,6);Start-Sleep -Milliseconds 700
+   $ui.Refresh();$null=[CollectionQaNative]::ShowWindow($ui.MainWindowHandle,6)
+   Wait-For {[CollectionQaNative]::IsIconic($ui.MainWindowHandle)} 'Actual UI did not minimize' 5
+   Start-Sleep -Milliseconds 700
+   Expose-NativePanel $panel ([uint32]$core.Id)
    Capture-Owned "Collection-$group-Native-$id" $panel ([uint32]$core.Id) $true
    if($id-eq 'ref_neon_focus'){
       $paused=Digest-Part $panel .24 .325 .52 .16
@@ -355,10 +467,36 @@ try{
       Wait-For {(Digest-Part $panel .12 .20 .76 .60)-ceq$today} 'Actual week ribbon reset failed' 6
       Write-Host 'PASS native seven-day ribbon browse and return to local today'
    }
+   # Native hydration controls persist changes while the active editor is minimized.
+   # The public editor intentionally rejects stale settings revisions to avoid
+   # overwriting changes made on the desktop. Exercise its documented recovery,
+   # and prove the failed attempt did not overwrite either current or legacy values.
+   $afterGesture=Widget-Json (State).widgets
    [CollectionQaNative]::Focus($ui.MainWindowHandle);Start-Sleep -Milliseconds 350
    Invoke-Button (L 'Undo' 'تراجع')
+   if($id-eq 'ref_water_color'){
+      $conflict=L 'Settings changed on the desktop. Refresh and try again.' 'تغيّرت الإعدادات من سطح المكتب. حدّث الصفحة ثم أعد المحاولة.'
+      Wait-For {Visible-Conflict $conflict} 'Expected actual stale revision protection warning after native hydration edits' 10
+      if((Widget-Json (State).widgets)-cne $afterGesture){throw 'Rejected stale Undo modified current or legacy widget state'}
+      if(@([CollectionQaNative]::Panels([uint32]$core.Id)).Count-ne 1){throw 'Rejected stale Undo unexpectedly removed the native panel'}
+      Write-Host 'PASS stale Undo rejected with visible protection warning; actual hydration and legacy widget state unchanged'
+      # Refresh reads the latest revision and redraws the actual editor.
+      # Engine lastError deliberately persists across GET; only the successful
+      # commit clears it. Reacquire the real Undo control after the redraw rather
+      # than waiting for the banner to vanish before the retry.
+      Invoke-Button (L 'Refresh' 'تحديث')
+      Start-Sleep -Milliseconds 1000
+      Get-One (L 'Undo' 'تراجع') $false 'Button'|Out-Null
+      if((Widget-Json (State).widgets)-cne $afterGesture){throw 'Public Refresh changed saved widgets'}
+      Invoke-Button (L 'Undo' 'تراجع')
+      Write-Host 'Retry Undo after supported public Refresh'
+   }
    Wait-For {(Widget-Json (State).widgets)-ceq$before} 'Undo did not restore exact earlier widget list'
    Wait-For {@([CollectionQaNative]::Panels([uint32]$core.Id)).Count-eq 0} 'Removed fixture native widget remained visible'
+   if($id-eq 'ref_water_color'){
+      Wait-For {!(Visible-Conflict $conflict)} 'Successful retry commit did not clear stale revision warning' 10
+      Write-Host 'PASS successful public Refresh and Undo retry; exact original list restored, panel removed and conflict warning cleared'
+   }
    Invoke-Button 'Ouzen.Widgets.Library' $true
    # Library keeps the selected collection; controls are reacquired after draw.
    Write-Host "PASS group $group actual placement, owned native pixels, undo preserves old widgets"
@@ -369,5 +507,6 @@ try{
   try{[CollectionQaNative]::CloseOwnedEngine([uint32]$core.Id);$null=$core.WaitForExit(20000)}catch{Write-Warning $_}
  }
  if($ui -and !$ui.HasExited){try{$null=$ui.CloseMainWindow();$null=$ui.WaitForExit(8000)}catch{}}
- $null=[CollectionQaNative]::SetThreadDpiAwarenessContext($oldDpi)
+ try{Restore-TerminalFixture}
+ finally{$null=[CollectionQaNative]::SetThreadDpiAwarenessContext($oldDpi)}
 }

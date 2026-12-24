@@ -39,6 +39,18 @@ public static class HomeQaNative {
  [DllImport("user32.dll",SetLastError=true)] static extern bool PostMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
  [StructLayout(LayoutKind.Sequential)] public struct Rect {public int Left,Top,Right,Bottom;public int Width{get{return Right-Left;}}public int Height{get{return Bottom-Top;}}}
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int attribute,out Rect r,int size);
+ // Actual compositor-visible frame, excluding invisible resize-handle bounds.
+ // Fails closed if DWM returns unsupported or inconsistent geometry.
+ public static Rect VisibleFrame(IntPtr h,uint owner){
+  if(Pid(h)!=owner)throw new InvalidOperationException("Refusing foreign frame");
+  Rect outer=Bounds(h),visible;
+  int hr=DwmGetWindowAttribute(h,9,out visible,Marshal.SizeOf(typeof(Rect)));
+  if(hr!=0||visible.Width<96||visible.Height<52||visible.Left<outer.Left||
+      visible.Top<outer.Top||visible.Right>outer.Right||visible.Bottom>outer.Bottom)
+   throw new InvalidOperationException("DWM visible frame unavailable or inconsistent: "+hr);
+  return visible;
+ }
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll",SetLastError=true)] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
  public static void Narrow(IntPtr h,uint pid){
@@ -182,13 +194,25 @@ function Exit-Owned{
  Wait-For {$core.HasExited -and (!$u -or $u.HasExited) -and !(Test-Path -LiteralPath (Join-Path $profile 'running.lock'))} 'Candidate did not shut down normally' 35
 }
 function Capture-Owned([string]$name,[IntPtr]$window,[uint32]$pidOwner,[bool]$requireExactHwnd=$false){
- $box=[HomeQaNative]::Bounds($window)
+ $box=if($name -eq 'Dashboard-Narrow'){[HomeQaNative]::VisibleFrame($window,$pidOwner)}else{[HomeQaNative]::Bounds($window)}
  if($box.Width-lt 96-or $box.Height-lt 52-or $box.Width-gt 4096-or $box.Height-gt 4096){throw 'Invalid owned capture bounds'}
  foreach($fx in @(0.25,0.5,0.75)){foreach($fy in @(0.25,0.5,0.75)){
   $point=[HomeQaNative+Point]::new(($box.Left+[int]($box.Width*$fx)),($box.Top+[int]($box.Height*$fy)))
   $hit=[HomeQaNative]::WindowFromPoint($point)
   if([HomeQaNative]::Pid($hit)-ne $pidOwner-or ($requireExactHwnd-and $hit-ne $window)){throw 'Actual capture obscured by another window'}
  }}
+ if($name -eq 'Dashboard-Narrow'){
+  # Verify edges inside the DWM frame as well, not just the central grid.
+  foreach($edge in @(8,-8)){
+   $px=if($edge-gt 0){$box.Left+$edge}else{$box.Right+$edge}
+   $py=$box.Top+[int]($box.Height*.5)
+   if([HomeQaNative]::Pid([HomeQaNative]::WindowFromPoint([HomeQaNative+Point]::new($px,$py)))-ne $pidOwner){throw 'Foreign visible side edge'}
+  }
+  foreach($edge in @(8,-8)){
+   $px=$box.Left+[int]($box.Width*.5);$py=if($edge-gt 0){$box.Top+$edge}else{$box.Bottom+$edge}
+   if([HomeQaNative]::Pid([HomeQaNative]::WindowFromPoint([HomeQaNative+Point]::new($px,$py)))-ne $pidOwner){throw 'Foreign visible horizontal edge'}
+  }
+ }
  $bmp=[Drawing.Bitmap]::new($box.Width,$box.Height);$gfx=[Drawing.Graphics]::FromImage($bmp)
  try{
   $gfx.CopyFromScreen($box.Left,$box.Top,0,0,$bmp.Size)
@@ -247,6 +271,16 @@ try{
  Invoke-Button 'Ouzen.Nav.home' $true
  Invoke-Button 'Ouzen.Home.CPU' $true
  # Monitor can be under More; the dashboard button itself is the actual route entry.
+ # Independent actual process readouts must become available after two samples.
+ foreach($key in @('ouzenCore','ouzenUi')){
+  Wait-For {try{
+   $e=Get-One ("Ouzen.Performance."+$key) $true 'Text'
+   $e.Current.Name -match '^\d{1,3}([.,٫]\d+)?%\s*·\s*\d+\s*MB$'
+  }catch{$false}} "No actual process CPU/RAM reading: $key" 35
+ }
+ $mode=Get-One 'Ouzen.Performance.adaptiveMode' $true 'Text'
+ if($mode.Current.Name-cne(L 'Normal selected mode' 'الوضع المختار المعتاد')){throw 'Adaptive performance unexpectedly activated with settings off'}
+ Write-Host 'PASS actual Ouzen core and interface process CPU/RAM readings and opted-out mode'
  Get-One (L 'Hardware and activity' 'العتاد والنشاط') $false 'Text'|Out-Null
  Invoke-Button 'Ouzen.Nav.home' $true
  Write-Host 'PASS real dashboard quick actions reach widgets, wallpapers, organizer and monitor'

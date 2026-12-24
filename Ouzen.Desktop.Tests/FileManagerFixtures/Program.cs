@@ -173,6 +173,61 @@ try{
     Check(LocalFileManager.LoadPins(pins).SequenceEqual(new[]{target}),"pin update");
     await File.WriteAllTextAsync(pins,"not-json");
     Check(LocalFileManager.LoadPins(pins).Length==0,"corrupted pins fail safely");
+    // Exact local duplicate review: equal lengths alone are insufficient.
+    string dupe=Directory.CreateDirectory(Path.Combine(temp,"duplicates")).FullName;
+    string da=Path.Combine(dupe,"first.txt"),db=Path.Combine(dupe,"second.txt"),dc=Path.Combine(dupe,"different.txt");
+    await File.WriteAllTextAsync(da,"same payload");await File.WriteAllTextAsync(db,"same payload");await File.WriteAllTextAsync(dc,"diff payload");
+    var dupEntries=(await LocalFileManager.ListAsync(dupe,"",default)).Entries;
+    var review=await LocalFileManager.FindDuplicatesAsync(dupe,dupEntries,default);
+    Check(review.Groups.Length==1&&review.Groups[0].Members.Length==2&&review.Groups[0].Members.All(x=>x.Entry.Path!=dc),"duplicate review hashes contents and excludes equal-length different file");
+    var keeper=review.Groups[0].Members[0];var removable=review.Groups[0].Members[1];
+    Check(await LocalFileManager.VerifyDuplicateRecycleAsync(keeper,removable,default)==removable.Entry.Path&&File.Exists(keeper.Entry.Path)&&File.Exists(removable.Entry.Path),"duplicate review revalidates both exact files without deleting either");
+    await File.WriteAllTextAsync(keeper.Entry.Path,"changed content");
+    await Refused(()=>LocalFileManager.VerifyDuplicateRecycleAsync(keeper,removable,default),"changed keeper refuses duplicate recycle");
+    Check(File.Exists(keeper.Entry.Path)&&File.Exists(removable.Entry.Path),"duplicate stale protection preserves both files");
+    await Cancelled(()=>LocalFileManager.FindDuplicatesAsync(dupe,dupEntries,cancelled.Token),"cancelled duplicate scan is read-only");
+    if(OperatingSystem.IsWindows()){
+        // NTFS alternate streams are never treated as verified duplicate data.
+        // This fixture only creates a synthetic stream in its own test folder.
+        var drive=new DriveInfo(Path.GetPathRoot(dupe)!);
+        if(drive.DriveFormat.Equals("NTFS",StringComparison.OrdinalIgnoreCase)){
+            // Restore equal primary stream, then attach a distinct alternate.
+            await File.WriteAllTextAsync(keeper.Entry.Path,"same payload");
+            await File.WriteAllTextAsync(keeper.Entry.Path+":ouzen-fixture","extra");
+            var adsReview=await LocalFileManager.FindDuplicatesAsync(dupe,(await LocalFileManager.ListAsync(dupe,"",default)).Entries,default);
+            Check(adsReview.Groups.Length==0&&adsReview.Skipped>=1,"alternate streams are excluded from duplicate offers");
+        }
+    }
+    string labels=Path.Combine(temp,"prefs","labels.json");
+    var tagEntry=(await LocalFileManager.ListAsync(dupe,"different",default)).Entries.Single();
+    var tagged=LocalFileManager.ChangeLabel([],tagEntry,"blue");LocalFileManager.SaveLabels(labels,tagged);
+    Check(LocalFileManager.LabelFor(LocalFileManager.LoadLabels(labels),tagEntry)=="blue","local color tag persists without modification");
+    var cleared=LocalFileManager.ChangeLabel(tagged,tagEntry,null);LocalFileManager.SaveLabels(labels,cleared);
+    Check(LocalFileManager.LoadLabels(labels).Length==0&&File.ReadAllText(dc)=="diff payload","clear color label keeps actual file");
+    await Refused(()=>Task.Run(()=>LocalFileManager.ChangeLabel(tagged,tagEntry,"invalid")),"reject unrecognized color labels");
+    string session=Path.Combine(temp,"prefs","session.json");
+    LocalFileManager.SaveSession(session,new(1,true,1,[new([new(source,"report",1,true),new(target,"",0,false)],1),new([new(dupe,"diff",2,false)],0)]));
+    var restored=LocalFileManager.LoadSession(session);
+    Check(restored is {Dual:true,Active:1}&&restored.Panes[0].Tabs.Length==2&&restored.Panes[0].Index==1&&restored.Panes[1].Tabs[0].Path==dupe&&restored.Panes[1].Tabs[0].Query=="diff","local session remembers pane, tabs, query, selection and order");
+    File.WriteAllText(session,"{");Check(LocalFileManager.LoadSession(session)==null,"corrupted local session fails safely");
+    var progressEntries=new List<LocalFileManager.TransferProgress>();
+    var progressTarget=Directory.CreateDirectory(Path.Combine(temp,"progress")).FullName;
+    var progFile=(await LocalFileManager.ListAsync(dupe,"different",default)).Entries.Single();
+    var prog=await LocalFileManager.CopyAsync(progFile,progressTarget,default,new InlineProgress<LocalFileManager.TransferProgress>(progressEntries.Add));
+    Check(progressEntries.Any(x=>x.Phase=="copy"&&x.Bytes==progFile.Bytes&&x.Files==1)&&progressEntries.Any(x=>x.Phase=="commit")&&File.ReadAllText(prog.Destination)==File.ReadAllText(dc),"copy reports actual bytes before staged no-overwrite commit");
+    string cancelData=Path.Combine(dupe,"cancel-transfer.bin");
+    await File.WriteAllBytesAsync(cancelData,new byte[4*1024*1024]);
+    var cancelEntry=(await LocalFileManager.ListAsync(dupe,"cancel-transfer",default)).Entries.Single();
+    using(var activeCancel=new CancellationTokenSource()){
+        var signal=new InlineProgress<LocalFileManager.TransferProgress>(x=>{if(x.Phase=="copy"&&x.Bytes>0)activeCancel.Cancel();});
+        await Cancelled(()=>LocalFileManager.CopyAsync(cancelEntry,progressTarget,activeCancel.Token,signal),"actual active copy cancellation from byte progress");
+    }
+    Check(File.Exists(cancelData)&&new FileInfo(cancelData).Length==4*1024*1024&&!File.Exists(Path.Combine(progressTarget,"cancel-transfer.bin")),"active cancellation preserves original and never commits partial destination");
+    Check(LocalFileManager.VideoPreviewSupported("fixture.mp4")&&!LocalFileManager.VideoPreviewSupported("fixture.exe"),"local preview video allowlist");
+    var k1=await LocalFileManager.PreviewKeyAsync(progFile,default);await File.WriteAllTextAsync(dc,"new contents");
+    var current=(await LocalFileManager.ListAsync(dupe,"different",default)).Entries.Single();
+    var k2=await LocalFileManager.PreviewKeyAsync(current,default);
+    Check(k1!=k2&&k1.Hash!=k2.Hash,"thumbnail cache key incorporates actual content hash, not just path");
     Check(!Directory.EnumerateFileSystemEntries(target).Any(p=>Path.GetFileName(p).StartsWith(".ouzen-copy-")),"successful stages cleaned");
     if(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("OUZEN_CHECK_RECYCLE")=="1" &&
         Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted"){
@@ -191,3 +246,5 @@ try{
     try{if(Directory.Exists(linkPath)&&(File.GetAttributes(linkPath)&FileAttributes.ReparsePoint)!=0)Directory.Delete(linkPath,false);}catch{}
     Directory.Delete(temp,true);
 }
+
+sealed class InlineProgress<T>(Action<T> report):IProgress<T>{public void Report(T value)=>report(value);}

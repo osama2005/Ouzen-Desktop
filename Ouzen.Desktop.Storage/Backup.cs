@@ -32,6 +32,41 @@ internal static class Backup
             }
         }
     }
+    static void DockFolders(JsonObject dock, JsonNode? node)
+    {
+        var folders=node as JsonArray ?? throw new InvalidDataException("Invalid dock folders");
+        Require(folders.Count<=12);
+        var ids=new HashSet<string>(StringComparer.Ordinal);
+        var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pins=(dock["items"] as JsonArray ?? new JsonArray()).Select(x=>x?.GetValue<string>()??"").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var entry in folders)
+        {
+            var group=entry as JsonObject ?? throw new InvalidDataException("Invalid dock folder");
+            Require(group.Count==3&&group.All(x=>x.Key is "id" or "name" or "items"));
+            var id=S(group,"id");var name=S(group,"name");
+            Require(id.Length is >0 and <=100&&id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_')&&ids.Add(id));
+            Require(System.Text.Encoding.UTF8.GetByteCount(name) is >0 and <=160&&!name.Any(char.IsControl));
+            var items=group["items"] as JsonArray ?? throw new InvalidDataException("Invalid dock folder items");
+            Require(items.Count is >=2 and <=20);
+            foreach(var item in items)
+            {
+                var path=item!.GetValue<string>();
+                Require((ValidPath(path)||path.StartsWith(@"shell:AppsFolder\",StringComparison.Ordinal)&&
+                    !path.Contains("..")&&!path.Contains('"')&&!path.Any(char.IsControl))&&pins.Contains(path)&&used.Add(path));
+            }
+        }
+    }
+    static void ShortcutMap(JsonNode? node)
+    {
+        Require(node is JsonObject shortcuts&&shortcuts.Count<=32);
+        foreach(var pair in (JsonObject)node!)
+            Require(pair.Key.Length<=64&&!pair.Key.Any(char.IsControl)&&pair.Value is JsonValue value&&
+                value.TryGetValue<string>(out var chord)&&chord!=null&&chord.Length<=32&&!chord.Any(char.IsControl));
+        // Use the same runtime allow-list and duplicate rejection as the actual editor.
+        var sample=new JsonObject{[AppShortcutLogic.Key]=node!.DeepClone()};
+        _=AppShortcutLogic.Load(sample,out bool rejected);
+        Require(!rejected);
+    }
     public static JsonObject Parse(byte[] bytes)
     {
         Require(bytes.Length <= 4 * 1024 * 1024);
@@ -69,14 +104,41 @@ internal static class Backup
                         if (S(panel, "type") == "music")
                             Require(Path.GetExtension(f).ToLowerInvariant() is ".mp3" or ".wav");
                     }
+                    if(key=="widgets")
+                    {
+                        if(panel.ContainsKey("adaptiveWidget"))Require(S(panel,"adaptiveWidget") is "off" or "time" or "ac");
+                        if(panel.ContainsKey("adaptiveGlass"))Require(panel["adaptiveGlass"] is JsonValue glass&&glass.TryGetValue<bool>(out _));
+                        if(S(panel,"type")=="launchergroup")
+                        {
+                            var targets=panel["items"] as JsonArray;Require(targets==null||targets.Count<=8);
+                            if(targets!=null)foreach(var targetNode in targets){
+                                var target=targetNode!.GetValue<string>();
+                                Require(ValidPath(target)&&(Path.GetExtension(target).ToLowerInvariant() is ".exe" or ".lnk")&&!target.Contains('"'));
+                            }
+                        }
+                        if(S(panel,"type")=="appointments"&&panel.ContainsKey("appointments"))
+                            Require(AdvancedWidgetLogic.Appointments(S(panel,"appointments"))==S(panel,"appointments"));
+                        if(S(panel,"type")=="worldcities"&&panel.ContainsKey("cityZones")){
+                            var text=S(panel,"cityZones");
+                            var zones=AdvancedWidgetLogic.Lines(text,7);
+                            Require(text.Length<=1024&&zones.Length<=6&&zones.Distinct(StringComparer.Ordinal).Count()==zones.Length&&
+                                zones.All(z=>z.Length<=128&&!z.Any(char.IsControl)));
+                        }
+                        if(S(panel,"type")=="weeklyweather"){
+                            Require(S(panel,"weeklyLines").Length<=1024&&AdvancedWidgetLogic.Lines(S(panel,"weeklyLines"),8).Length<=7);
+                            Require(S(panel,"weeklyFetched").Length<=32);
+                        }
+                    }
                     if (S(panel, "type") == "clipboard")
                         panel["enabled"] = false;
                     foreach (var (name, value) in panel)
                         if(key=="docks"&&name=="adaptiveRules")AdaptiveRules(value);
+                        else if(key=="docks"&&name=="appFolders")DockFolders(panel,value);
                         else if (name != "items")
                             Require(value is JsonValue);
                 }
             }
+            else if(key==AppShortcutLogic.Key)ShortcutMap(v);
             else if (key == "walls")
             {
                 foreach (var pair in v!.AsObject())
@@ -93,6 +155,7 @@ internal static class Backup
         }
         if (S(o, "cursor") != "")
             Require(ValidPath(S(o, "cursor")) && Path.GetExtension(S(o, "cursor")).ToLowerInvariant() is ".cur" or ".ani");
+        o["onboardingPending"] = false;
         o["startup"] = false;
         o["githubUpdates"] = false;
         o["autoUpdates"] = false;

@@ -10,7 +10,9 @@ internal sealed partial class MainWindow
     // implicit-default profiles receive the new lime palette in the engine.
     const string DefaultWorkspacePalette = "graphite";
     string PaletteId => AppearanceStyle.S("workspacePalette",DefaultWorkspacePalette);
-    WorkspacePalette Palette => (PaletteId, light) switch
+    WorkspacePalette Palette => S.B("accessContrast") ? (light
+        ? new("#FFFFFF","#111111","#FFFFFF","#F0F0F0","#111111","#000000","#222222","#004B73")
+        : new("#000000","#000000","#101010","#202020","#FFFFFF","#FFFFFF","#F0F0F0","#E8FF39")) : (PaletteId, light) switch
     {
         ("theme",_) => PaletteFromTheme(),
         (LimeTheme.Palette,true) => new("#E8E7DF","#25292A","#F7F6F0","#E9EAE0","#C4C8B9","#222722","#535C45","#556800"),
@@ -66,13 +68,21 @@ internal sealed partial class MainWindow
     string WorkspaceDensity => AppearanceStyle.S("workspaceDensity","comfortable") switch {"compact"=>"compact","wide"=>"wide",_=>"comfortable"};
     string WorkspaceIconColor => AppearanceStyle.S("workspaceIconColor","theme") switch {"accent"=>"accent","monochrome"=>"monochrome",_=>"theme"};
     string WorkspaceButtonShape => AppearanceStyle.S("workspaceButtonShape","rounded") switch {"pill"=>"pill","soft"=>"soft",_=>"rounded"};
-    int WorkspaceGlass => Math.Clamp(AppearanceStyle.I("workspaceGlass",96),80,100);
+    int WorkspaceGlass => S.B("accessContrast") ? 100 : Math.Clamp(AppearanceStyle.I("workspaceGlass",96),80,100);
     int WorkspaceIconSize => Math.Clamp(AppearanceStyle.I("workspaceIconSize",100),85,130);
-    bool WorkspaceGlow => AppearanceStyle.B("workspaceGlow",true);
-    bool WorkspaceGradients => AppearanceStyle.B("workspaceGradients",true);
+    bool WorkspaceGlow => !S.B("accessContrast") && AppearanceStyle.B("workspaceGlow",true);
+    bool WorkspaceGradients => !S.B("accessContrast") && AppearanceStyle.B("workspaceGradients",true);
     double ContentInset => WorkspaceDensity switch {"compact"=>12,"wide"=>root.ActualWidth>=1200?28:16,_=>root.ActualWidth>=1200?22:16};
     double WorkspaceButtonRadius => WorkspaceButtonShape switch {"pill"=>25,"soft"=>9,_=>14};
-    double WorkspaceTileRadius => WorkspaceButtonShape=="soft"?10:17;
+    double WorkspaceTileRadius => VisualDesignLogic.CardRadius(AppearanceStyle.S("workspaceCardRadius","inherit"),WorkspaceButtonShape=="soft"?10:17);
+    int WorkspaceContentSpacing => VisualDesignLogic.Spacing(AppearanceStyle.S("workspaceSpacing","auto"),WorkspaceDensity=="compact"?8:14);
+    double WorkspaceSectionSpacing => AppearanceStyle.S("workspaceSpacing","auto")=="auto"
+        ? (WorkspaceDensity=="compact"?9:WorkspaceDensity=="wide"?15:12):WorkspaceContentSpacing;
+    double WorkspaceCardPadding(double padding)
+    {
+        double density=WorkspaceDensity=="compact"?Math.Max(6,padding-4):WorkspaceDensity=="wide"?padding+3:padding;
+        return AppearanceStyle.S("workspaceSpacing","auto") switch{"tight"=>Math.Max(6,density-3),"relaxed"=>density+4,_=>density};
+    }
     string RailIconInk => WorkspaceIconColor=="accent" && Contrast(RailHighlight,RailBase)>=4.5?RailHighlight:"#F5F6F1";
     string IconInk(string background, string fallback)
     {
@@ -85,10 +95,11 @@ internal sealed partial class MainWindow
         // Local alpha composition inside the stable workspace. This is
         // simulated glass layering, never a claim of OS desktop blur.
         var alpha=(byte)Math.Round(255*WorkspaceGlass/100d);
-        if(!WorkspaceGradients)return Brush(surface,alpha);
-        var tint=Tint(surface,elevated,.24);
+        string start=adaptivePaint is {Tinted:true} adapted?adapted.Start:surface;
+        if(!WorkspaceGradients)return Brush(start,alpha);
+        var tint=adaptivePaint is {Tinted:true} gradient?gradient.End:Tint(surface,elevated,.24);
         var fill=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
-        fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(surface,alpha)});
+        fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(start,alpha)});
         fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(tint,alpha)});
         return fill;
     }
@@ -228,6 +239,7 @@ internal sealed partial class MainWindow
         AutomationProperties.SetAutomationId(glass,"Ouzen.Appearance.Glass");
         panel.Children.Add(Hint(L("Glass changes card translucency inside the app only, not the Windows desktop behind it.",
             "الزجاجية تغيّر شفافية البطاقات داخل التطبيق فقط، وليس سطح ويندوز خلفه.")));
+        AdaptiveGlassOption(panel,draft);
     }
     void WorkspaceDetailOptions(StackPanel panel,Obj draft)
     {
@@ -251,6 +263,14 @@ internal sealed partial class MainWindow
                 draft["workspaceButtonShape"]=new[]{"rounded","pill","soft"}[i];QueueAppearancePreview();
             });
         AutomationProperties.SetAutomationId(buttonShape,"Ouzen.Appearance.ButtonShape");
+        string[] radiusIds=["inherit","square","rounded","soft"];
+        var cardShape=Select(panel,L("Card corners","زوايا البطاقات"),Ar?new[]{"حسب الأزرار","شبه مربعة","مستديرة","مستديرة أكثر"}:new[]{"Match buttons","Soft square","Rounded","Extra rounded"},
+            Array.IndexOf(radiusIds,draft.S("workspaceCardRadius","inherit")),i=>{draft["workspaceCardRadius"]=radiusIds[i];QueueAppearancePreview();});
+        AutomationProperties.SetAutomationId(cardShape,"Ouzen.Appearance.CardCorners");
+        string[] spaceIds=["auto","tight","regular","relaxed"];
+        var spacing=Select(panel,L("Spacing between cards","المسافات بين البطاقات"),Ar?new[]{"حسب الكثافة","ضيقة","متوسطة","واسعة"}:new[]{"Match density","Tight","Regular","Relaxed"},
+            Array.IndexOf(spaceIds,draft.S("workspaceSpacing","auto")),i=>{draft["workspaceSpacing"]=spaceIds[i];QueueAppearancePreview();});
+        AutomationProperties.SetAutomationId(spacing,"Ouzen.Appearance.CardSpacing");
         var glow=Toggle(panel,L("Subtle selected highlight","توهج خفيف للتحديد"),draft.B("workspaceGlow",true),value=>{if(!rendering){draft["workspaceGlow"]=value;QueueAppearancePreview();}});
         AutomationProperties.SetAutomationId(glow,"Ouzen.Appearance.Glow");
         var gradients=Toggle(panel,L("Quiet gradients","تدرجات هادئة"),draft.B("workspaceGradients",true),value=>{if(!rendering){draft["workspaceGradients"]=value;QueueAppearancePreview();}});

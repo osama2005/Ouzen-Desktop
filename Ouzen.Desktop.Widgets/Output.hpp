@@ -27,6 +27,6 @@ struct OutputEnvelope : PlaybackHistory {
 };
 inline OutputEnvelope output;
 inline bool reduced() {
-    return policy.low || flag(state, "reduceMotion");
+    return policy.low || flag(state, "reduceMotion") || ctx.adaptivePressure;
 }
 inline void pace();

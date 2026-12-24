@@ -3,6 +3,7 @@
 #include "WindowsPins.hpp"
 #include "DockIntelligence.hpp"
 #include "DesktopDockWindows.hpp"
+#include "DockFeatures.hpp"
 
 namespace ouzen {
 inline wstring localAppTarget(const wstring& file){
@@ -48,31 +49,66 @@ inline bool activateRunning(const dock_intelligence::Running& r){
     if(IsIconic(h)){ShowWindow(h,SW_RESTORE);if(!sameRunningOwner(r))return false;}
     return SetForegroundWindow(h)!=FALSE;
 }
+// Explicit opt-in provider, not undocumented taskbar scraping. Read at most
+// 4 KiB from our own local directory; publisher identifies the actual live
+// process creation time and periodically republishes (<=15 seconds old).
+inline dock_features::Progress reportedDownload(const dock_intelligence::Running& running){
+    if(!sameRunningOwner(running))return {};
+    DWORD parent=GetFileAttributesW(local.c_str());if(parent==INVALID_FILE_ATTRIBUTES||!(parent&FILE_ATTRIBUTE_DIRECTORY)||(parent&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE)))return {};
+    auto directory=local/L"dock-progress";
+    DWORD attrs=GetFileAttributesW(directory.c_str());
+    if(attrs==INVALID_FILE_ATTRIBUTES||!(attrs&FILE_ATTRIBUTE_DIRECTORY)||(attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE)))return {};
+    auto file=directory/(to_wstring(running.pid)+L".json");
+    HANDLE h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(h==INVALID_HANDLE_VALUE)return {};
+    BY_HANDLE_FILE_INFORMATION info{};DWORD count=0;char buf[4097]{};
+    bool ok=GetFileInformationByHandle(h,&info)&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE))&&
+        !info.nFileSizeHigh&&info.nFileSizeLow>0&&info.nFileSizeLow<=4096&&ReadFile(h,buf,info.nFileSizeLow,&count,nullptr)&&count==info.nFileSizeLow;
+    CloseHandle(h);if(!ok)return {};
+    FILETIME now{};GetSystemTimeAsFileTime(&now);
+    auto stamp=[](FILETIME t){return (uint64_t(t.dwHighDateTime)<<32)|t.dwLowDateTime;};
+    auto a=stamp(now),b=stamp(info.ftLastWriteTime);if(b>a)return {};
+    try{return dock_features::progress(J::parse(buf,buf+count),running.pid,running.processStart,(a-b)/10000);}catch(...){return {};}
+}
 struct Link {
     wstring file,label,matchExe;
     int favoriteIndex=-1;
     bool imported=false,active=false;
+    vector<dock_intelligence::Slot> members;string folderId;int progress=-1;string progressState;
     vector<dock_intelligence::Running> windows;
     HWND running{};
     HICON icon{};
     Link(const dock_intelligence::Slot& slot):file(slot.file){
         SHFILEINFOW info{};
-        if(SHGetFileInfoW(file.c_str(),0,&info,sizeof(info),SHGFI_ICON|SHGFI_LARGEICON))icon=info.hIcon;
+        if(!slot.folderId.empty()){
+            SHSTOCKICONINFO stock{sizeof(stock)};
+            if(SUCCEEDED(SHGetStockIconInfo(SIID_FOLDER,SHGSI_ICON|SHGSI_LARGEICON,&stock)))icon=stock.hIcon;
+        }else if(SHGetFileInfoW(file.c_str(),0,&info,sizeof(info),SHGFI_ICON|SHGFI_LARGEICON))icon=info.hIcon;
         if(!icon)icon=CopyIcon(LoadIconW(nullptr,IDI_APPLICATION));
         update(slot);
     }
     ~Link(){if(icon)DestroyIcon(icon);}
     void update(const dock_intelligence::Slot& slot){
         label=slot.label;matchExe=slot.matchExe;favoriteIndex=slot.favoriteIndex;imported=slot.imported;
-        windows=slot.windows;
+        windows=slot.windows;members=slot.members;folderId=slot.folderId;progress=slot.progress;progressState=slot.progressState;
         int selected=dock_intelligence::preferredWindow(slot);
         running=selected<0?nullptr:reinterpret_cast<HWND>(windows[selected].handle);
         active=selected>=0&&windows[selected].active;
     }
-    dock_intelligence::Slot snapshot()const{return {file,label,matchExe,favoriteIndex,imported,windows};}
+    dock_intelligence::Slot snapshot()const{return {file,label,matchExe,favoriteIndex,imported,windows,members,folderId,progress,progressState};}
     bool pinnable()const{return favoriteIndex<0&&!imported&&!windows.empty()&&
         std::any_of(windows.begin(),windows.end(),sameRunningOwner)&&localPath(utf(file))&&!_wcsicmp(fs::path(file).extension().c_str(),L".exe");}
     void open(bool chooseGroup=false){
+        if(!folderId.empty()){
+            HMENU menu=CreatePopupMenu();if(!menu)return;
+            for(size_t i=0;i<members.size();++i){auto caption=dock_intelligence::safeMenuLabel(members[i].label);
+                AppendMenuW(menu,MF_STRING,UINT_PTR(i+1),caption.c_str());}
+            POINT p{};GetCursorPos(&p);const HWND prior=GetForegroundWindow();const bool desktop=desktop_dock::visibleOnDesktop();SetForegroundWindow(host);
+            int selected=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|(ar?TPM_LAYOUTRTL:0),p.x,p.y,0,host,nullptr);DestroyMenu(menu);
+            if(selected>=1&&size_t(selected)<=members.size()){Link member(members[size_t(selected)-1]);member.open(chooseGroup);}
+            else if(desktop&&GetForegroundWindow()==host&&IsWindow(prior))SetForegroundWindow(prior);
+            return;
+        }
         vector<dock_intelligence::Running> verified;
         HWND foreground=GetForegroundWindow();
         for(const auto& entry:windows)if(sameRunningOwner(entry)){
@@ -138,7 +174,7 @@ inline bool populate(Links& links,const J& cfg,bool dock,bool replacement=false,
     }
     vector<Running> windows;
     bool running=flag(cfg,"running",replacement),indicator=flag(cfg,"indicator",true);
-    if(dock&&(running||indicator)){
+    if(dock&&(running||indicator||flag(cfg,"windowPreview")||flag(cfg,"showProgress"))){
         struct Args {vector<Running>* windows;HWND foreground;} args{&windows,GetForegroundWindow()};
         EnumWindows([](HWND h,LPARAM data)->BOOL {
             auto& a=*reinterpret_cast<Args*>(data);
@@ -166,6 +202,25 @@ inline bool populate(Links& links,const J& cfg,bool dock,bool replacement=false,
         return std::none_of(favorites.begin(),favorites.end(),[&](const auto& f){return dock_intelligence::same(f.matchExe,w.exe);});
     }),windows.end());
     auto slots=dock_intelligence::makeSlots(std::move(favorites),std::move(windows),dock&&running,flag(cfg,"groupRunning",true));
+    if(dock){
+        if(flag(cfg,"showProgress"))for(auto& slot:slots){
+            for(auto& win:slot.windows){auto p=reportedDownload(win);if(p.percent>=0){slot.progress=p.percent;slot.progressState=p.state;break;}}
+        }
+        auto folders=dock_features::folders(cfg,desktop_dock::equal);
+        vector<Slot> collapsed;std::set<string> emitted;
+        for(const auto& slot:slots){
+            auto folder=slot.favoriteIndex<0?folders.end():std::find_if(folders.begin(),folders.end(),[&](const auto& f){
+                return std::any_of(f.paths.begin(),f.paths.end(),[&](const auto& path){return desktop_dock::equal(path,utf(slot.file));});});
+            if(folder==folders.end()){collapsed.push_back(slot);continue;}
+            if(!emitted.insert(folder->id).second)continue;
+            Slot grouped;grouped.file=L"ouzen-folder:"+ws(folder->id);grouped.label=ws(folder->name);grouped.folderId=folder->id;
+            for(const auto& member:slots)if(member.favoriteIndex>=0&&std::any_of(folder->paths.begin(),folder->paths.end(),[&](const auto& path){return desktop_dock::equal(path,utf(member.file));})){
+                grouped.members.push_back(member);grouped.windows.insert(grouped.windows.end(),member.windows.begin(),member.windows.end());}
+            if(grouped.members.size()>=2)collapsed.push_back(std::move(grouped));
+            else collapsed.push_back(slot);
+        }
+        slots=std::move(collapsed);
+    }
     for(const auto& slot:slots){
         auto found=cache.find(slot.file);
         if(found==cache.end())links.push_back(std::make_unique<Link>(slot));

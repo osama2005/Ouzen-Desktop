@@ -59,6 +59,42 @@ internal sealed partial class MainWindow
         AutomationProperties.SetName(accentChip,WorkspacePrimaryFill.ToUpperInvariant());
         demo.Children.Add(accentChip);
 
+        // A miniature working-style specimen updates with the live draft.
+        // Its UI is illustrative, intentionally non-interactive; it never
+        // duplicates navigation or writes real desktop/widget preferences.
+        var mini=Stack(Math.Clamp(WorkspaceContentSpacing*.48,4,11));
+        mini.FlowDirection=Reading;
+        var miniRail=Row(5);
+        foreach(var (glyph,selected) in new[]{("\uE80F",true),("\uEB9F",false),("\uECA5",false),("\uE713",false)})
+        {
+            string fill=selected?WorkspacePrimaryFill:RailBase;
+            miniRail.Children.Add(new Border{Width=32,Height=26,CornerRadius=new(Math.Min(13,WorkspaceButtonRadius)),
+                Background=Brush(fill),Child=Symbol(glyph,12,selected?OnFill(fill):RailIconInk)});
+        }
+        mini.Children.Add(new Border{Background=Brush(RailBase),CornerRadius=new(Math.Min(14,WorkspaceTileRadius)),
+            Padding=new Thickness(6),Child=miniRail});
+        mini.Children.Add(new Border{Background=Brush(elevated),BorderBrush=Brush(border),BorderThickness=new(1),
+            CornerRadius=new(Math.Min(15,WorkspaceButtonRadius)),Padding=new Thickness(8,4,8,4),
+            Child=Pair(Txt(L("Search","البحث"),11,false,muted),Symbol("\uE721",13,muted))});
+        var miniatureCards=new[]{L("Widgets","الويدجت"),L("Files","الملفات")}.Select(label=>
+        {
+            var block=Stack(4);
+            block.Children.Add(Txt(label,11,true,fg));
+            block.Children.Add(new Border{Height=5,Width=30,HorizontalAlignment=HorizontalAlignment.Left,
+                CornerRadius=new(3),Background=Brush(WorkspacePrimaryFill)});
+            return (UIElement)new Border{Child=block,Background=WorkspaceSurfaceBrush(),BorderThickness=new(1),BorderBrush=Brush(border),
+                CornerRadius=new(Math.Min(16,WorkspaceTileRadius*.7)),Padding=new Thickness(8)};
+        });
+        mini.Children.Add(Across(miniatureCards,2,Math.Clamp(WorkspaceContentSpacing*.5,4,10)));
+        var miniRoot=new Border{Child=mini,Background=Brush(Palette.Background),BorderBrush=Brush(border),
+            BorderThickness=new(1),CornerRadius=new(Math.Min(18,WorkspaceTileRadius)),Padding=new Thickness(8),IsHitTestVisible=false};
+        var miniatureTitle=Txt(L("Mini workspace preview","معاينة مصغّرة للواجهة"),13,true,fg,true);
+        AutomationProperties.SetAutomationId(miniatureTitle,"Ouzen.Appearance.MiniWorkspace");
+        AutomationProperties.SetName(miniatureTitle,miniatureTitle.Text);
+        AutomationProperties.SetItemStatus(miniatureTitle,$"{WorkspaceTileRadius:0} DIP · {WorkspaceContentSpacing:0} DIP");
+        demo.Children.Add(miniatureTitle);
+        demo.Children.Add(miniRoot);
+
         FrameworkElement Mock(string title,string caption,string example,string glyph)
         {
             // This is illustrative only: these are not attached to native

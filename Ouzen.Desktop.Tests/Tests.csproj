@@ -6,15 +6,19 @@
   <Nullable>enable</Nullable>
  </PropertyGroup>
  <ItemGroup>
-  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs;WindowLayoutFixtures/**/*.cs;QuickToolsFixtures/**/*.cs;StudioFixtures/**/*.cs;DesktopMapFixtures/**/*.cs;InstalledWidgetFixtures/**/*.cs;DashboardFixtures/**/*.cs"/>
+  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs;WindowLayoutFixtures/**/*.cs;QuickToolsFixtures/**/*.cs;StudioFixtures/**/*.cs;DesktopMapFixtures/**/*.cs;InstalledWidgetFixtures/**/*.cs;DashboardFixtures/**/*.cs;AdvancedWidgetFixtures/**/*.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/Packages.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/AppearancePresetLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/LimeTheme.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/PersonalizationPreviewLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/Backup.cs"/>
+  <Compile Include="../Ouzen.Desktop.Widgets/AdvancedWidgetLogic.cs"/>
+  <Compile Include="../Ouzen.Desktop.Widgets/StudioLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.UI/LoginStartup.cs"/>
+  <Compile Include="../Ouzen.Desktop.UI/AppShortcutLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/WorkspaceSnapshots.cs"/>
   <Compile Include="../Ouzen.Desktop.Storage/Library.cs"/>
+  <Compile Include="../Ouzen.Desktop.Storage/FavoriteWallpaperLogic.cs"/>
   <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16"/>
  </ItemGroup>
 </Project>

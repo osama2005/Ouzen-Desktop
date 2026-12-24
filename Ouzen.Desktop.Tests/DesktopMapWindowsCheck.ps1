@@ -61,19 +61,40 @@ public static class MapQaNative {
  }
  public static uint Pid(IntPtr h){uint p;GetWindowThreadProcessId(h,out p);return p;}
  public static IntPtr[] Owned(uint pid){var list=new List<IntPtr>();EnumWindows((h,d)=>{if(Pid(h)==pid&&IsWindowVisible(h))list.Add(h);return true;},IntPtr.Zero);return list.ToArray();}
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+ [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint flag);
+ [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent,IntPtr child);
+ [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,int data,UIntPtr extra);
+ public static bool OrganizerWheel(IntPtr child,bool rtl,int delta){
+  if(child==IntPtr.Zero||!IsWindowVisible(child))return false;
+  var host=GetParent(child);
+  if(host==IntPtr.Zero)return false;
+  var a=Bounds(child);var b=Bounds(host);
+  int l=Math.Max(a.Left,b.Left),r=Math.Min(a.Right,b.Right),t=Math.Max(a.Top,b.Top),bb=Math.Min(a.Bottom,b.Bottom);
+  if(r-l<150||bb-t<60)return false;
+  int x=l+(int)((r-l)*(rtl?0.30:0.70)),y=t+(bb-t)/2;
+  var hit=WindowFromPoint(new Point(x,y));
+  if(hit!=child&&!IsChild(child,hit))return false;
+  if(!SetCursorPos(x,y))return false;
+  mouse_event(0x0800,0,0,delta,UIntPtr.Zero);
+  return true;
+ }
  public static IntPtr PecoSettingsWindow(uint pid,bool visibleOnly){
-  IntPtr result=IntPtr.Zero;
+  IntPtr result=IntPtr.Zero;int count=0;
   EnumWindows((h,d)=>{
-   if(Pid(h)!=pid||(visibleOnly&&!IsWindowVisible(h)))return true;
    var cls=new System.Text.StringBuilder(128);GetClassName(h,cls,cls.Capacity);
-   if(cls.ToString()=="PecoFence.Settings"){result=h;return false;}
+   if(cls.ToString()=="PecoFence.Settings" || (Pid(h)==pid && cls.ToString()=="OuzenDesktop.Organizer.InlineSettings"))throw new InvalidOperationException("Detached settings window");
+   if(cls.ToString()!="WinUIDesktopWin32WindowClass")return true;
+   var host=FindWindowEx(h,IntPtr.Zero,"Static","OuzenDesktop.Organizer.InlineHost");
+   if(host==IntPtr.Zero||GetParent(host)!=h||Pid(host)!=Pid(h))return true;
+   var child=FindWindowEx(host,IntPtr.Zero,"OuzenDesktop.Organizer.InlineSettings",null);
+   if(child!=IntPtr.Zero&&GetParent(child)==host&&Pid(child)==pid&&(!visibleOnly||IsWindowVisible(child))){result=child;count++;}
    return true;
   },IntPtr.Zero);
+  if(count>1)throw new InvalidOperationException("Duplicate integrated settings");
   return result;
- }
- public static bool ClosePecoSettings(uint pid){
-  var h=PecoSettingsWindow(pid,true);
-  return h!=IntPtr.Zero&&PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
  }
  public static void Focus(IntPtr h){ShowWindow(h,3);SetForegroundWindow(h);}
 }
@@ -229,6 +250,69 @@ function Capture-Actual([string]$label){
  if((Get-Item $path).Length-lt5000){throw 'Actual capture too small'}
  Write-Host "Captured $label $Language ($w x $h)"
 }
+# The real WebView provider belongs to a child process. Trust its ancestry,
+# not ProcessId equality with the WinUI host; exact native engine identity
+# and direct HWND containment have already been checked by PecoSettingsWindow.
+function Get-OrganizerControl([IntPtr]$h,[string]$name,[string]$type='', [switch]$Reveal){
+ $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name)
+ $script:organizerElement=$null
+ $script:organizerScrollAttempts=0
+ $script:organizerFoundCount=0
+ Wait-For {
+  try {
+   $root=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+   $all=@($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)|Where-Object {!$type-or$_.Current.ControlType.ProgrammaticName-eq"ControlType.$type"})
+   $script:organizerFoundCount=$all.Count
+   $matches=@($all|Where-Object {!$_.Current.IsOffscreen})
+   if($matches.Count-eq1){$script:organizerElement=$matches[0];return $true}
+   if($Reveal-and $matches.Count-eq0-and$script:organizerScrollAttempts-lt12){
+    $script:organizerScrollAttempts++
+    if($all.Count-eq1){
+     $item=$null
+     if($all[0].TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$item)){
+      $item.ScrollIntoView();Start-Sleep -Milliseconds 250
+      if(!$all[0].Current.IsOffscreen){$script:organizerElement=$all[0];return $true}
+     }
+    }
+    # If Chromium exposes only the visible accessibility viewport, scroll
+    # physically inside its precise owned child. Never send wheel to Windows
+    # Explorer or an unrelated surface; OrganizerWheel checks the hit HWND.
+    $delta=if($script:organizerScrollAttempts-le2){480}else{-360}
+    if([MapQaNative]::OrganizerWheel($h,($Language-eq'ar'),$delta)){Start-Sleep -Milliseconds 250}
+   }
+  }catch{}
+  return $false
+ } "Actual embedded native UIA control absent or ambiguous: $name (visible exact label required)" 45
+ return $script:organizerElement
+}
+function Select-OrganizerPage([IntPtr]$h,[string]$name){
+ $link=Get-OrganizerControl $h $name 'Hyperlink'
+ $invoke=$null
+ if(!$link.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)){throw 'Original embedded navigation has no invoke pattern'}
+ $invoke.Invoke();Start-Sleep -Milliseconds 400
+}
+function Capture-EmbeddedOrganizer([IntPtr]$h,[uint32]$nativePid){
+ $ui=Exact-Proc 'Ouzen.Desktop.UI';$ui.Refresh()
+ $main=$ui.MainWindowHandle
+ if($main-eq[IntPtr]::Zero-or [MapQaNative]::GetAncestor($h,2)-ne$main-or[MapQaNative]::PecoSettingsWindow($nativePid,$true)-ne$h){throw 'Original controls are not actually contained in the Ouzen main frame'}
+ # Ensure at least the original general nav and current panel are rendered.
+ $null=Get-OrganizerControl $h (L 'General' 'عام') 'Hyperlink'
+ $null=Get-OrganizerControl $h (L 'Show shortcut arrows' 'إظهار أسهم الاختصارات') 'Text' -Reveal
+ $full=[MapQaNative]::Bounds($main)
+ $x=$full.Left+8;$y=$full.Top+8;$w=$full.Width-16;$height=$full.Height-16
+ $virtual=[System.Windows.Forms.SystemInformation]::VirtualScreen
+ if($w-lt700-or$height-lt450-or$x-lt$virtual.Left-or$y-lt$virtual.Top-or($x+$w)-gt$virtual.Right-or($y+$height)-gt$virtual.Bottom){throw 'Integrated settings capture outside visible display'}
+ foreach($fx in @(0.08,0.5,0.92)){foreach($fy in @(0.08,0.5,0.92)){
+  $point=[MapQaNative+Point]::new(($x+[int]($fx*$w)),($y+[int]($fy*$height)))
+  $at=[MapQaNative]::WindowFromPoint($point)
+  if($at-eq[IntPtr]::Zero-or[MapQaNative]::GetAncestor($at,2)-ne$main){throw 'Integrated capture obscured by unrelated surface'}
+ }}
+ $b=[Drawing.Bitmap]::new($w,$height);$g=[Drawing.Graphics]::FromImage($b)
+ $path=Join-Path $output ("pecofence-settings-"+$Language.ToUpperInvariant()+".png")
+ try{$g.CopyFromScreen($x,$y,0,0,$b.Size);$b.Save($path,[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$b.Dispose()}
+ if((Get-Item $path).Length-lt5000){throw 'Integrated screenshot too small'}
+ Write-Host "Captured actual original embedded settings $Language ($w x $height)"
+}
 function Open-Map([string]$id='Ouzen.DesktopMap.Open') {
  Invoke-Button $id $true
  Get-One 'Ouzen.DesktopMap.Summary' $true|Out-Null
@@ -326,7 +410,7 @@ try{
   Invoke-Button (L 'Enable organizer' 'تفعيل المنظّم')
   Invoke-Button (L 'Continue' 'متابعة')
   Wait-For {Get-Process pecofence -ErrorAction SilentlyContinue} 'Embedded organizer did not start' 40
-  Wait-For {@(Find-Owned 'Ouzen.Organizer.OriginalSettings' $true 'Button'|Where-Object {$_.Current.IsEnabled}).Count-eq1} 'Organizer controls not ready' 60
+  Wait-For {@(Find-Owned 'Ouzen.Organizer.InlineHost' $true|Where-Object {$_.Current.IsEnabled}).Count-ge1} 'Organizer controls not ready' 60
   $pe=@(Get-Process pecofence -ErrorAction SilentlyContinue)
   if($pe.Count-ne1-or$pe[0].Path-ine(Join-Path $app 'OrganizerEngine\pecofence.exe')){throw 'Expected exact bundled PecoFence process'}
   $nativePid=[uint32]$pe[0].Id
@@ -336,9 +420,15 @@ try{
     (Test-Path -LiteralPath $nativeLog)-and
     @(Select-String -LiteralPath $nativeLog -SimpleMatch 'settings: page drawn' -ErrorAction SilentlyContinue).Count-gt0
   } 'Native PecoFence settings did not open and draw on activation' 60
-  if(![MapQaNative]::ClosePecoSettings($nativePid)){throw 'Could not close exact native settings window'}
-  Wait-For {[MapQaNative]::PecoSettingsWindow($nativePid,$false)-eq[IntPtr]::Zero} 'Native settings did not close' 20
-  Write-Host 'PASS original PecoFence settings opened automatically before map operations'
+  Write-Host 'PASS original native settings are directly embedded under the actual Ouzen main window'
+  $native=[MapQaNative]::PecoSettingsWindow($nativePid,$true)
+  Select-OrganizerPage $native (L 'Sorting rules' 'قواعد الفرز')
+  $null=Get-OrganizerControl $native (L 'Scheduled organization preview' 'معاينة تنظيم مجدولة') 'Text' -Reveal
+  Select-OrganizerPage $native (L 'Fences' 'اللوحات')
+  $null=Get-OrganizerControl $native (L 'New smart fence…' 'لوحة ذكية جديدة…') 'Button' -Reveal
+  Select-OrganizerPage $native (L 'General' 'عام')
+  Capture-EmbeddedOrganizer $native $nativePid
+
   $title='Ouzen-Map-Fence-'+[Guid]::NewGuid().ToString('N')
   $null=Peco @('fence','create','--title',$title)
   $f=Fence-Live $title

@@ -82,7 +82,7 @@ internal sealed partial class MainWindow
             }
             Canvas.SetTop(navigationWave,y);
             bool changedRoute=previousWaveRoute.Length>0&&previousWaveRoute!=vm.Page;
-            if(!motion||!sameShape||double.IsNaN(previousWaveX))
+            if(!motion||double.IsNaN(previousWaveX))
             {
                 visual.Properties.StopAnimation("Translation");
                 visual.Properties.InsertVector3("Translation",new((float)x,0,0));
@@ -95,9 +95,12 @@ internal sealed partial class MainWindow
                     // StartingValue keeps the curve continuous even if the
                     // user selects another tab during its previous glide.
                     move.InsertExpressionKeyFrame(0,"this.StartingValue");
+                    float overshoot=VisualDesignLogic.WaveOvershoot(previousWaveX,x,w,navigationTrack.ActualWidth);
+                    move.InsertKeyFrame(.76f,new(overshoot,0,0),
+                        visual.Compositor.CreateCubicBezierEasingFunction(new(.16f,.76f),new(.24f,1f)));
                     move.InsertKeyFrame(1,new((float)x,0,0),
-                        visual.Compositor.CreateCubicBezierEasingFunction(new(.20f,.82f),new(.26f,1f)));
-                    move.Duration=TimeSpan.FromMilliseconds(280);
+                        visual.Compositor.CreateCubicBezierEasingFunction(new(.20f,.75f),new(.26f,1f)));
+                    move.Duration=TimeSpan.FromMilliseconds(305);
                     visual.Properties.StartAnimation("Translation",move);
                 }
                 else

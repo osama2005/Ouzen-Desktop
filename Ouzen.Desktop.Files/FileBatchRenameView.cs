@@ -49,6 +49,13 @@ internal sealed partial class MainWindow
         };
         if(rows.FirstOrDefault(r=>r.Entry.Path==current.Selection?.Path) is {} selected)list.SelectedItems.Add(selected);
         form.Children.Add(list);
+        var selectAll=FileButton(L("Select visible eligible files","تحديد الملفات الظاهرة المؤهلة"),()=>{});
+        var clearSelection=FileButton(L("Clear selection","إلغاء التحديد"),()=>list.SelectedItems.Clear());
+        AutomationProperties.SetAutomationId(selectAll,"Ouzen.Files.BatchSelectAll");
+        AutomationProperties.SetAutomationId(clearSelection,"Ouzen.Files.BatchClear");
+        selectAll.IsEnabled=rows.Length<=LocalFileManager.BatchRenameLimit&&rows.Sum(r=>r.Entry.Bytes??0)<=LocalFileManager.BatchRenameBytes;
+        selectAll.Click+=(_,_)=>{list.SelectedItems.Clear();foreach(var row in rows)list.SelectedItems.Add(row);};
+        form.Children.Add(Strip(selectAll,clearSelection));
         var fields=new Grid{ColumnSpacing=8,RowSpacing=6};
         fields.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         fields.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});

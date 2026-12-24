@@ -9,6 +9,19 @@ internal sealed partial class MainWindow
     readonly Queue<Obj> recent = new();
     readonly List<Action<Obj>> liveDraw = new();
     string lastWarning = "";
+    long uiCpuAt;
+    TimeSpan uiCpuTime;
+    string UiResources(){
+        using var process=Process.GetCurrentProcess();
+        var now=Stopwatch.GetTimestamp();var cpu=process.TotalProcessorTime;
+        string utilization="—";
+        if(uiCpuAt>0&&now>uiCpuAt&&cpu>=uiCpuTime){
+            var elapsed=Stopwatch.GetElapsedTime(uiCpuAt,now).TotalMilliseconds;
+            if(elapsed>0)utilization=Math.Clamp(100*(cpu-uiCpuTime).TotalMilliseconds/elapsed/Math.Max(1,Environment.ProcessorCount),0,100).ToString("F1",CultureInfo.CurrentCulture)+"%";
+        }
+        uiCpuAt=now;uiCpuTime=cpu;
+        return utilization+" · "+(process.WorkingSet64/1048576)+" MB";
+    }
     static string Rate(Obj s, string key)
     {
         if (!double.TryParse(s.S(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double n))
@@ -112,6 +125,11 @@ internal sealed partial class MainWindow
             Set("network", "↓ " + Rate(m, "down") + "   ↑ " + Rate(m, "up"));
             Set("profile", ProfileName(vm.Active));
             Set("engine", V("engineMB", " MB") + "   ·   UI  " + (Process.GetCurrentProcess().WorkingSet64 / 1048576) + " MB");
+            var coreCpu=double.TryParse(m.S("engineCpu"),NumberStyles.Float,CultureInfo.InvariantCulture,out var value)&&value>=0?value.ToString("F1",CultureInfo.CurrentCulture)+"%":"—";
+            Set("ouzenCore",coreCpu+" · "+V("engineMB"," MB"));
+            Set("ouzenUi",UiResources());
+            Set("adaptiveMode",m.B("autoBatteryActive")?L("Battery saver active","توفير البطارية نشط"):
+                m.B("adaptivePressure")?L("Motion reduced under CPU pressure","الحركة مخفّضة بسبب ضغط المعالج"):L("Normal selected mode","الوضع المختار المعتاد"));
             Set("processor", V("cpuName") + "\n" + V("cores") + L(" cores  ·  ", " أنوية  ·  ") + V("threads") + L(" logical  ·  ", " منطقية  ·  ") + V("mhz", " MHz"));
             Set("graphics", V("gpuName") + "    ·    VRAM  " + V("vram", " GB"));
             Set("memory", V("used") + " / " + V("total", " GB") + "    ·    " + V("free", " GB ") + L("available", "متاحة"));
@@ -253,6 +271,13 @@ internal sealed partial class MainWindow
         items.Children.Add(Txt(L("Performance history","سجل الأداء"),17,true,fg,true));
         items.Children.Add(Across(new[]{HistoryChart("cpu",L("CPU usage","استخدام المعالج")),HistoryChart("ram",L("Memory usage","استخدام الذاكرة"))},SectionColumns(WidthAvailable,300,2),12));
         LocalSystemOverview();
+        var usageCard=Section(L("Ouzen resources","موارد أوزن"),
+            L("CPU is normalized across logical processors. RAM is each process working set, not private memory or system-wide totals. No reading is estimated.","استهلاك المعالج نسبة إلى جميع الأنوية المنطقية. الذاكرة هي الذاكرة العاملة لكل عملية وليست الذاكرة الخاصة أو الإجمالي. لا تُخمن القراءات."));
+        foreach(var (key,title) in new[]{("ouzenCore",L("Core CPU / RAM","معالج وذاكرة المحرك")),("ouzenUi",L("Interface CPU / RAM","معالج وذاكرة الواجهة")),("adaptiveMode",L("Adaptive state","الحالة التكيفية"))}){
+            var reading=Live(key,15,true);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(reading,"Ouzen.Performance."+key);
+            usageCard.Children.Add(Pair(Txt(title,13,true,null,true),reading));
+        }
         var more=new List<UIElement>();
         foreach(var (id,title,icon,c) in new[]{("network",L("Network","الشبكة"),"\uE968",accent),("power",L("Battery","البطارية"),"\uE850","#36B37E"),("io",L("Disk I/O","نشاط القرص"),"\uE958","#F2AC40")})
         {
@@ -612,7 +637,7 @@ internal sealed partial class MainWindow
         graphics.Children.Add(Live("gpuShort",12,true));
         items.Children.Add(Box(graphics,13));
 
-        var walls=vm.Walls.Where(w=>File.Exists(w.Cover)).Take(4).ToList();
+        var walls=db.All(64).Where(w=>File.Exists(w.Cover)).Take(4).ToList();
         if(walls.Count>0)
         {
             var section=Section(walls.Any(x=>x.Used>0)?L("Recent wallpapers","الخلفيات الأخيرة"):L("Wallpapers","الخلفيات"));
