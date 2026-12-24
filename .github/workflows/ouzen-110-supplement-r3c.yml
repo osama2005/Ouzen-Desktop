@@ -1,0 +1,817 @@
+name: Ouzen Desktop 1.10.0 exact R3 third same-byte supplemental verification
+'on':
+  push:
+    branches:
+    - ouzen-110-supplement-r3c
+    paths:
+    - .github/workflows/ouzen-110-supplement-r3c.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ouzen-110-supplement-r3c
+  cancel-in-progress: false
+env:
+  PINNED_BASE: 203dc014defc99b63418b50b97816e2e23fa6864
+  BASE_TREE_SHA: c5dd949b40fe88969523b6580e1eb075c912c709
+  STAGING_COMMIT: 3bd4005908a12c5e67333b3d6c03a66d2bc92edd
+  PRODUCT_PATCH_SHA: f71ac5a6dcd090d2d52f74a611aeed2f70586f6a34e34b827a4671ecf0acf963
+  PRODUCT_PATCH_BYTES: '701558'
+  PRODUCT_TREE_SHA: 72e2d88d467add30aec1b6430b65e2d943ccb976
+  PRODUCT_PATH_COUNT: '94'
+  PREVIOUS_SETUP_SHA: 97ec90b8a055d32a9993b9b5a48a9a85f39f005de793ce2d9213b5bdf0819ead
+  PREVIOUS_SETUP_BYTES: '74663743'
+  ICO_SHA: 01f54e9d62310e01ddbefeccfb30c4b8525ccd40b87a48d7364761dd31b260cc
+  PNG_SHA: 72bf8dd32e4517540caefc1c0b9c30ee65bf1326d4f6e32b9fa0abf50202a673
+  SVG_SHA: 3ad57dcc8b817dcd7d952392a27c900246d39451f1a0a3a5d6b1b389661beb37
+  TEST_SPECS: '{"AdaptiveDockPerformanceWindowsCheck.ps1":{"path":"external/AdaptiveDockPerformanceWindowsCheck.ps1","sha":"627d60923f226c6947560a5f949bcd2be35afed0ebaa85efab07a5d7adb346be","size":22668},"AutoUpdateWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/AutoUpdateWindowsCheck.ps1","sha":"d2d69897305e169653ca4fa71923d7c0383f0799176ab99928d74e7a11f978e5","size":7316},"Capture-Extras-2.ps1":{"path":"external/Capture-Extras-2.ps1","sha":"5f47f01f83851c2cd19cca7799974282b043199f5279c57230054b50a82de2b6","size":27055},"Capture-Ouzen180.ps1":{"path":"external/Capture-Ouzen180.ps1","sha":"86c867754e5c629eb69cba0693266f350c98d60151ea99db808e0726a04e8a06","size":26946},"CollectionFacesWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/CollectionFacesWindowsCheck.ps1","sha":"b2b1bfae5c1f7ee9de52fc1b68a5cab21ad1564374354d3345ff5e7dd89ff92f","size":25290},"DashboardWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/DashboardWindowsCheck.ps1","sha":"dd1bc4065aa10165bb282c2ee493688dd6aeb80d665bbabc10663ae86d58bb8c","size":17477},"DesktopDockWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/DesktopDockWindowsCheck.ps1","sha":"eb52354562db59d96f057e55a96e587a82ce84241f889db9661f610b6fd88e46","size":27915},"DesktopMapWindowsCheck.ps1":{"path":"external/DesktopMapWindowsCheck.ps1","sha":"79e3d3db3567a7420aa541b5c7cb9590178237d229e4054ffe844e5fc69e3b2c","size":32198},"DockMotionWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/DockMotionWindowsCheck.ps1","sha":"0e7f8cee7873611fcb220e00e8228654482c8926a71e1f15d5935d6777c1dbc0","size":23967},"FileBatchRenameExternalCheck.ps1":{"path":"external/FileBatchRenameExternalCheck.ps1","sha":"0972d69536a61290e36ad11d74d3ee4c3f67a51f8466f3d5018ee40e584d104b","size":20995},"FileManagerExternalCheck-R2.1.ps1":{"path":"external/FileManagerExternalCheck-R2.1.ps1","sha":"c092e08c6c27a9ba296b20a5d61ffc0884ac6ee8e73b93898b4515eccf835503","size":18376},"FileManagerWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1","sha":"6478eaf043b78b55207fbeb1c9bbb0ac13b208cc500115b532ccef19b73f75a0","size":3295},"FullWallpaperWindowsCheck.ps1":{"path":"external/FullWallpaperWindowsCheck.ps1","sha":"64c2d84c5ae7b481013ae2d7b3ce75dbdbd207ee6dde3b8bea6c56e27090643c","size":24919},"GridMotionWindowsCheck.ps1":{"path":"external/GridMotionWindowsCheck.ps1","sha":"f0b3dba6bae480fb3b7856ac569f4edb11ccc7fc17c00c911f30a653c653289e","size":44399},"LifecycleWindowsCheck-v2.ps1":{"path":"external/LifecycleWindowsCheck-v2.ps1","sha":"3a5a3ba13a7108291b12bbc39a1cd8d9bd135e7bcc858b60f9a3ea83185be337","size":21505},"LimeAppearanceWindowsCheck.ps1":{"path":"external/LimeAppearanceWindowsCheck.ps1","sha":"47c1d8ad236729ecf8cf08a2a6dcd6603c10aea3bbc3148cd3adbb488a6698dc","size":22557},"NamedAppearanceWindowsCheck.ps1":{"path":"external/NamedAppearanceWindowsCheck.ps1","sha":"4b176bf0b49cce5d6619723389cba888b0c5a0bf7e1969d3ba8509e6f6722892","size":20841},"NativeDockWidget18WindowsCheck.ps1":{"path":"external/NativeDockWidget18WindowsCheck.ps1","sha":"f7346e1a19e4aa91faa3df3cb0141fa71ad668d8b725c6f80710475b5064f926","size":57325},"OrganizerRollWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/OrganizerRollWindowsCheck.ps1","sha":"c01f5f66b4b6236ee4ed2986bc6848c68b6cd37df07a93a364c382913f0a3a1a","size":5642},"OrganizerWindowsCheck-R5.4-Roll.ps1":{"path":"external/OrganizerWindowsCheck-R5.4-Roll.ps1","sha":"99e565c7d0ac878175307cae6f663a3d9989f8a83e59f48114fe824ef9625164","size":34565},"PackBWindowsExternal.ps1":{"path":"external/PackBWindowsExternal.ps1","sha":"c00a67c601b7a5e2cd86d9bb880dd7a36e064cdbb392b146710a36152eefb7ca","size":37315},"QuickToolsWindowsCheck.ps1":{"path":"external/QuickToolsWindowsCheck.ps1","sha":"924d71bc581953cd760e8d3dbe01cd2e57722041f08cc70ca951afb68f44b0fc","size":35605},"StaticWallpaperWindowsCheck.ps1":{"path":"external/StaticWallpaperWindowsCheck.ps1","sha":"048df05bbe2285fdd8e7c19a17e9b67376d43da6b43eef45861f4664ea0bb921","size":17740},"StudioWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/StudioWindowsCheck.ps1","sha":"e4a587f7b65c57b309eaf57bb1dd22be5e9ee01408192d1869d972bcb2202e25","size":29902},"Test-DesktopChrome180.ps1":{"path":"external/Test-DesktopChrome180.ps1","sha":"c37091ececd9178beffb39afb24bb0289999be516ea0b551a0871da7b2dea5c0","size":19552},"Test-PackBLogic.ps1":{"path":"external/Test-PackBLogic.ps1","sha":"5f88796510628720c1b6e2b61b99ddcba145afde764f1e613cdead3628413c27","size":5935},"Test-QuickSearchLogic.ps1":{"path":"external/Test-QuickSearchLogic.ps1","sha":"f3e8a4d62208fe6e32252dc0ae7c8d4fe27bb65fd65a50e32212c8e6d13fbb31","size":7332},"Test-WindowsAccentLogic.ps1":{"path":"external/Test-WindowsAccentLogic.ps1","sha":"cbe797683151e69de411518248872970d26dd3c79909f4f072ad147b9e7ef132","size":3306},"TimeAppearanceTests.cpp":{"path":"external/TimeAppearanceTests.cpp","sha":"70295c430c79d4bb9871b149502f5385024e7c9b1fff9b824aa1c2528211beae","size":2444},"UnifiedPersonalizationWindowsCheck.ps1":{"path":"external/UnifiedPersonalizationWindowsCheck.ps1","sha":"edcff61c35a062cc7da338204df4a7caa637aa7c8e0166caa51853351dc424e2","size":25290},"WallpaperWindowsAccentCheck.ps1":{"path":"external/WallpaperWindowsAccentCheck.ps1","sha":"bac175fecf15577d14ed7f669c9e69cd00056e6ce1db2c9e3834152013ad9c54","size":23963},"WindowLayoutWindowsCheck.ps1":{"path":"external/WindowLayoutWindowsCheck.ps1","sha":"8dfefef1ec4a78cc788f4ee2d83a511ff0be3bbac560fdd4c148417b0dd79906","size":12427}}'
+  TEST_COUNT: '32'
+  QA_BUNDLE_SHA: c22d64435787cd01c6546860f7f02ee569cb069f5d5de8199bf0a972fc0452c8
+  QA_BUNDLE_BYTES: '181148'
+  QA_EXTERNAL_COUNT: '24'
+  WINDOW_LAYOUT_ORIGINAL_SHA: 8d9a4fa16e025f21de3401a089d913527fe72bbac13ee461716205826f16897d
+  WINDOW_LAYOUT_ORIGINAL_BYTES: '2284'
+  DOTNET_SDK: 10.0.405
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  CORRECTED_TEST_SPECS: '{"CollectionFacesWindowsCheck.ps1":{"blob":"4421d47dffad50a16fa4e409b9016caeae9e7b8a","path":".github/qa/CollectionFacesWindowsCheck.ps1","sha":"84f99a0a2c1fed704927a46739f1504961325806938fab4c5dfe358aae9a4709","size":35098},"DesktopDockWindowsCheck.ps1":{"blob":"0d0565d2a0c2a8253f18527362ad345d592537e8","path":".github/qa/DesktopDockWindowsCheck.ps1","sha":"957bbfa6fa08769337b979b4ff25374b79d84b0daaab4da57d78bd78c9b42f28","size":36843}}'
+  ORIGINAL_TEST_SPECS: '{"AdaptiveDockPerformanceWindowsCheck.ps1":{"path":"external/AdaptiveDockPerformanceWindowsCheck.ps1","sha":"627d60923f226c6947560a5f949bcd2be35afed0ebaa85efab07a5d7adb346be","size":22668},"AutoUpdateWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/AutoUpdateWindowsCheck.ps1","sha":"d2d69897305e169653ca4fa71923d7c0383f0799176ab99928d74e7a11f978e5","size":7316},"Capture-Extras-2.ps1":{"path":"external/Capture-Extras-2.ps1","sha":"5f47f01f83851c2cd19cca7799974282b043199f5279c57230054b50a82de2b6","size":27055},"Capture-Ouzen180.ps1":{"path":"external/Capture-Ouzen180.ps1","sha":"86c867754e5c629eb69cba0693266f350c98d60151ea99db808e0726a04e8a06","size":26946},"CollectionFacesWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/CollectionFacesWindowsCheck.ps1","sha":"b2b1bfae5c1f7ee9de52fc1b68a5cab21ad1564374354d3345ff5e7dd89ff92f","size":25290},"DashboardWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/DashboardWindowsCheck.ps1","sha":"dd1bc4065aa10165bb282c2ee493688dd6aeb80d665bbabc10663ae86d58bb8c","size":17477},"DesktopDockWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/DesktopDockWindowsCheck.ps1","sha":"eb52354562db59d96f057e55a96e587a82ce84241f889db9661f610b6fd88e46","size":27915},"DesktopMapWindowsCheck.ps1":{"path":"external/DesktopMapWindowsCheck.ps1","sha":"79e3d3db3567a7420aa541b5c7cb9590178237d229e4054ffe844e5fc69e3b2c","size":32198},"DockMotionWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/DockMotionWindowsCheck.ps1","sha":"0e7f8cee7873611fcb220e00e8228654482c8926a71e1f15d5935d6777c1dbc0","size":23967},"FileBatchRenameExternalCheck.ps1":{"path":"external/FileBatchRenameExternalCheck.ps1","sha":"0972d69536a61290e36ad11d74d3ee4c3f67a51f8466f3d5018ee40e584d104b","size":20995},"FileManagerExternalCheck-R2.1.ps1":{"path":"external/FileManagerExternalCheck-R2.1.ps1","sha":"c092e08c6c27a9ba296b20a5d61ffc0884ac6ee8e73b93898b4515eccf835503","size":18376},"FileManagerWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1","sha":"6478eaf043b78b55207fbeb1c9bbb0ac13b208cc500115b532ccef19b73f75a0","size":3295},"FullWallpaperWindowsCheck.ps1":{"path":"external/FullWallpaperWindowsCheck.ps1","sha":"64c2d84c5ae7b481013ae2d7b3ce75dbdbd207ee6dde3b8bea6c56e27090643c","size":24919},"GridMotionWindowsCheck.ps1":{"path":"external/GridMotionWindowsCheck.ps1","sha":"f0b3dba6bae480fb3b7856ac569f4edb11ccc7fc17c00c911f30a653c653289e","size":44399},"LifecycleWindowsCheck-v2.ps1":{"path":"external/LifecycleWindowsCheck-v2.ps1","sha":"3a5a3ba13a7108291b12bbc39a1cd8d9bd135e7bcc858b60f9a3ea83185be337","size":21505},"LimeAppearanceWindowsCheck.ps1":{"path":"external/LimeAppearanceWindowsCheck.ps1","sha":"47c1d8ad236729ecf8cf08a2a6dcd6603c10aea3bbc3148cd3adbb488a6698dc","size":22557},"NamedAppearanceWindowsCheck.ps1":{"path":"external/NamedAppearanceWindowsCheck.ps1","sha":"4b176bf0b49cce5d6619723389cba888b0c5a0bf7e1969d3ba8509e6f6722892","size":20841},"NativeDockWidget18WindowsCheck.ps1":{"path":"external/NativeDockWidget18WindowsCheck.ps1","sha":"f7346e1a19e4aa91faa3df3cb0141fa71ad668d8b725c6f80710475b5064f926","size":57325},"OrganizerRollWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/OrganizerRollWindowsCheck.ps1","sha":"c01f5f66b4b6236ee4ed2986bc6848c68b6cd37df07a93a364c382913f0a3a1a","size":5642},"OrganizerWindowsCheck-R5.4-Roll.ps1":{"path":"external/OrganizerWindowsCheck-R5.4-Roll.ps1","sha":"99e565c7d0ac878175307cae6f663a3d9989f8a83e59f48114fe824ef9625164","size":34565},"PackBWindowsExternal.ps1":{"path":"external/PackBWindowsExternal.ps1","sha":"c00a67c601b7a5e2cd86d9bb880dd7a36e064cdbb392b146710a36152eefb7ca","size":37315},"QuickToolsWindowsCheck.ps1":{"path":"external/QuickToolsWindowsCheck.ps1","sha":"924d71bc581953cd760e8d3dbe01cd2e57722041f08cc70ca951afb68f44b0fc","size":35605},"StaticWallpaperWindowsCheck.ps1":{"path":"external/StaticWallpaperWindowsCheck.ps1","sha":"048df05bbe2285fdd8e7c19a17e9b67376d43da6b43eef45861f4664ea0bb921","size":17740},"StudioWindowsCheck.ps1":{"path":"Ouzen.Desktop.Tests/StudioWindowsCheck.ps1","sha":"e4a587f7b65c57b309eaf57bb1dd22be5e9ee01408192d1869d972bcb2202e25","size":29902},"Test-DesktopChrome180.ps1":{"path":"external/Test-DesktopChrome180.ps1","sha":"c37091ececd9178beffb39afb24bb0289999be516ea0b551a0871da7b2dea5c0","size":19552},"Test-PackBLogic.ps1":{"path":"external/Test-PackBLogic.ps1","sha":"5f88796510628720c1b6e2b61b99ddcba145afde764f1e613cdead3628413c27","size":5935},"Test-QuickSearchLogic.ps1":{"path":"external/Test-QuickSearchLogic.ps1","sha":"f3e8a4d62208fe6e32252dc0ae7c8d4fe27bb65fd65a50e32212c8e6d13fbb31","size":7332},"Test-WindowsAccentLogic.ps1":{"path":"external/Test-WindowsAccentLogic.ps1","sha":"cbe797683151e69de411518248872970d26dd3c79909f4f072ad147b9e7ef132","size":3306},"TimeAppearanceTests.cpp":{"path":"external/TimeAppearanceTests.cpp","sha":"70295c430c79d4bb9871b149502f5385024e7c9b1fff9b824aa1c2528211beae","size":2444},"UnifiedPersonalizationWindowsCheck.ps1":{"path":"external/UnifiedPersonalizationWindowsCheck.ps1","sha":"edcff61c35a062cc7da338204df4a7caa637aa7c8e0166caa51853351dc424e2","size":25290},"WallpaperWindowsAccentCheck.ps1":{"path":"external/WallpaperWindowsAccentCheck.ps1","sha":"bac175fecf15577d14ed7f669c9e69cd00056e6ce1db2c9e3834152013ad9c54","size":23963},"WindowLayoutWindowsCheck.ps1":{"path":"external/WindowLayoutWindowsCheck.ps1","sha":"8dfefef1ec4a78cc788f4ee2d83a511ff0be3bbac560fdd4c148417b0dd79906","size":12427}}'
+  FAILED_LANE_JOBS: '{"collection-faces-ar":159447651621,"collection-faces-en":159447651359,"desktop-dock":159447653484}'
+  ORIGINAL_LANES: '["files-en","files-ar","files-capture","lifecycle","chrome-en","chrome-ar","organizer-roll","workspace","installer-upgrade","dock-widgets","grid-motion","quicktools-en","quicktools-ar","named-appearance-en","named-appearance-ar","windows-layout-guard","packb-theme-en","packb-theme-ar","packb-schedule-en","packb-schedule-ar","packb-shortcuts-en","packb-shortcuts-ar","packb-overview-en","packb-overview-ar","screens-en","screens-ar","batch-en","batch-ar","studio-en","studio-ar","desktop-map-en","desktop-map-ar","adaptive-performance","personalize-en","personalize-ar","extra-screens-en","extra-screens-ar","static-wallpaper","dock-motion","lime-appearance-en","lime-appearance-ar","dashboard-en","dashboard-ar","collection-faces-en","collection-faces-ar","full-wallpaper","wallpaper-accent-en","wallpaper-accent-ar","auto-update-check","desktop-dock"]'
+  FIRST_SUPPLEMENT_RUN: '51590553406'
+  FIRST_SUPPLEMENT_HEAD: 653871bbdf7dec800ea2721b9eed4713f76db22a
+  FIRST_SUPPLEMENT_STAGE: b309dc6255a2f867732b719739c4d450397482a3
+  FIRST_SUPPLEMENT_FAILED: '{"collection-faces-ar":159454553849,"collection-faces-en":159454553691,"desktop-dock":159454553373}'
+  PREVIOUS_SUPPLEMENT_RUN: '51591755869'
+  PREVIOUS_SUPPLEMENT_HEAD: 1a6e900c314ebaf4f5bfaadafe8bf4e6f2094fc0
+  PREVIOUS_SUPPLEMENT_STAGE: 358f8e915aedcf18f2c48605c97e510c3174c06b
+  PREVIOUS_SUPPLEMENT_FAILED: '{"collection-faces-ar":159458593099,"collection-faces-en":159458592567,"desktop-dock":159458593039}'
+  ORIGINAL_RUN_ID: '51584702331'
+  ORIGINAL_BUILD_JOB: '159435107100'
+  ORIGINAL_VERIFICATION_COMMIT: 27cd522962e41d7bd1dfeac10eed391f49e383b0
+  PRODUCT_ARTIFACT_ID: '17768794703'
+  PRODUCT_ARTIFACT_DIGEST: 2362670d9fe9b18bc03406e9c1938918b235c3873b837727ad00578cd47185c6
+  PRODUCT_ARTIFACT_BYTES: '198608493'
+  TEST_ARTIFACT_ID: '17769297651'
+  TEST_ARTIFACT_DIGEST: 38eab9c8bad74315916dc1d62f18afeaabff9b889b4b9cb430a0855ead5725f3
+  TEST_ARTIFACT_BYTES: '710814'
+  PORTABLE_SHA: 3099c7c0f1e391f6857a40798f079f2e47b5c9cdee10d92fba5be73ca17fa3d6
+  PORTABLE_SIZE: '109595746'
+  SOURCE_SHA: 2f0babc2f8eaaedabc0c1e52f869e796d93b5f3f990209806e30e0d8feb1c04f
+  SOURCE_SIZE: '14249298'
+  SETUP_SHA: 9e71747f5520949ed1cda1718c7df5924f15244b81f6584cfeff90698b02f168
+  SETUP_SIZE: '74762018'
+  EXPECTED_UI_SHA: b1a74e244a03bc8947704aa5e185e2a6c9a1dea7338a1942094695d7964b97eb
+  EXPECTED_CORE_SHA: 47dd6cd83621259c3a33ee3c92f90379e02dba3c7d75f7c655ca07c9612e85de
+  EXPECTED_LAUNCHER_SHA: 4ba1321a8a459bba35f05e1b23bb162f5365435e152ebaabea76ead20fdfa37e
+jobs:
+  production-runtime:
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-110-supplement-r3c'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        lane:
+        - desktop-dock
+        - collection-faces-en
+        - collection-faces-ar
+    steps:
+    - name: Require fresh disposable runtime account
+      id: fresh
+      shell: pwsh
+      run: |
+        if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted'){throw 'Refuse non-hosted runtime'}
+        if(Test-Path -LiteralPath "$env:LOCALAPPDATA\OuzenDesktop"){throw 'Expected unused profile'}
+        if(Get-Process OuzenDesktop,Ouzen.Desktop.UI,Ouzen.Desktop.Core,pecofence -ErrorAction SilentlyContinue){throw 'Expected no Ouzen or PecoFence process'}
+        "OUZEN_RUNTIME_STATE=$env:LOCALAPPDATA\OuzenDesktop" >> $env:GITHUB_ENV
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Confirm exact supplemental two-commit scope and reviewed fixture syntax
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        if($env:STAGING_COMMIT -cnotmatch '^[a-f0-9]{40}$'){throw 'Unresolved supplemental stage commit'}
+        $corrected=$env:CORRECTED_TEST_SPECS|ConvertFrom-Json -AsHashtable
+        $original=$env:ORIGINAL_TEST_SPECS|ConvertFrom-Json -AsHashtable
+        if($corrected.Count -lt 1 -or $corrected.Count -gt $original.Count){throw 'Invalid corrected-only scope'}
+        foreach($name in $corrected.Keys){
+          $spec=$corrected[$name]
+          if(!$original.ContainsKey($name) -or $name -cnotmatch '^[A-Za-z][A-Za-z0-9.-]+[.]ps1$' -or $spec.path -cne ".github/qa/$name" -or $spec.sha -cnotmatch '^[a-f0-9]{64}$' -or $spec.blob -cnotmatch '^[a-f0-9]{40}$' -or [string]$spec.size -cnotmatch '^[1-9][0-9]*$'){throw "Unexpected corrected manifest entry $name"}
+        }
+        $head=(@(git rev-list --parents -n 1 HEAD)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA -or $head[1] -cne $env:STAGING_COMMIT){throw 'Unexpected supplemental workflow head'}
+        $stage=(@(git rev-list --parents -n 1 $head[1])[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE -ne 0 -or $stage.Count -ne 2 -or $stage[0] -cne $env:STAGING_COMMIT -or $stage[1] -cne $env:PINNED_BASE){throw 'Unexpected supplemental stage ancestry'}
+        if((git rev-parse "$env:PINNED_BASE^{tree}") -cne $env:BASE_TREE_SHA -or $LASTEXITCODE -ne 0){throw 'Pinned base tree differs'}
+        if((git rev-parse refs/remotes/origin/main) -cne $env:PINNED_BASE -or $LASTEXITCODE -ne 0){throw 'Published base changed'}
+        $headPaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $head[0])
+        if($LASTEXITCODE -ne 0 -or $headPaths.Count -ne 1 -or $headPaths[0] -cne "A`t.github/workflows/ouzen-110-supplement-r3c.yml"){throw 'Unexpected workflow mutation'}
+        $stagePaths=@(git diff-tree --no-commit-id --no-renames --name-status -r $stage[0])
+        $allow=@(foreach($spec in $corrected.Values){"A`t$($spec.path)"})
+        if($LASTEXITCODE -ne 0 -or $stagePaths.Count -ne $allow.Count -or @(Compare-Object $allow $stagePaths -CaseSensitive).Count){throw 'Unexpected staged path'}
+        $env:GIT_CONFIG_COUNT='2'
+        $env:GIT_CONFIG_KEY_0='core.autocrlf';$env:GIT_CONFIG_VALUE_0='false'
+        $env:GIT_CONFIG_KEY_1='core.eol';$env:GIT_CONFIG_VALUE_1='lf'
+        $worktree=Join-Path $env:RUNNER_TEMP 'ouzen-supplemental-inputs'
+        if(Test-Path -LiteralPath $worktree){throw 'Refuse worktree reuse'}
+        git worktree add --detach -- $worktree $head[0]
+        if($LASTEXITCODE -ne 0){throw 'Cannot materialize exact supplemental inputs'}
+        $syntaxFailures=0
+        foreach($name in $corrected.Keys){
+          $spec=$corrected[$name]
+          $entry=@(git ls-tree $env:STAGING_COMMIT -- $spec.path)
+          if($LASTEXITCODE -ne 0 -or $entry.Count -ne 1 -or $entry[0] -cne ("100644 blob $($spec.blob)"+[char]9+$spec.path)){throw "Corrected fixture stage mode/blob differs: $name"}
+          $file=Get-Item -LiteralPath (Join-Path $worktree $spec.path)
+          if($file.Length -ne [long]$spec.size -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $spec.sha -or (git hash-object $file.FullName) -cne $spec.blob){throw "Corrected fixture bytes differ: $name"}
+          $tokens=$null;$errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)|Out-Null
+          foreach($parseError in @($errors|Where-Object {$_})){
+            $syntaxFailures++
+            Write-Warning ("Reviewed fixture {0}, {1} at {2}:{3}: {4}" -f $name,$parseError.ErrorId,$parseError.Extent.StartLineNumber,$parseError.Extent.StartColumnNumber,$parseError.Message)
+          }
+        }
+        if($syntaxFailures){throw 'Reviewed supplemental syntax gate failed'}
+        "OUZEN_SUPPLEMENTAL_STAGE=$worktree" >> $env:GITHUB_ENV
+        Write-Host "Exact corrected-only stage and $($corrected.Count) actual parser checks passed"
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: OuzenDesktop-1.10.0-verified-build-not-release
+        path: ${{ runner.temp }}/ouzen-110-input
+        run-id: 51584702331
+        repository: osama2005/Ouzen-Desktop
+        github-token: ${{ github.token }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: OuzenDesktop-1.10.0-regression-scripts-not-release
+        path: ${{ runner.temp }}/ouzen-110-qa-input
+        run-id: 51584702331
+        repository: osama2005/Ouzen-Desktop
+        github-token: ${{ github.token }}
+    - name: Verify exact official artifact identity and package/test hashes before any product execution
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        LANE: ${{ matrix.lane }}
+      run: |
+        $ErrorActionPreference='Stop'
+        $failed=$env:FAILED_LANE_JOBS|ConvertFrom-Json -AsHashtable
+        if(!$failed.ContainsKey($env:LANE)){throw 'Lane not in exact reviewed failed-only matrix'}
+        $origJobId=$failed[$env:LANE]
+        $origJob=gh api "repos/osama2005/Ouzen-Desktop/actions/jobs/$origJobId"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $origJob.id -ne $origJobId -or [string]$origJob.run_id -cne $env:ORIGINAL_RUN_ID -or $origJob.name -cne "production-runtime ($env:LANE)" -or $origJob.status -cne 'completed' -or $origJob.conclusion -cne 'failure'){throw 'Original failed lane not independently verified'}
+        $exercise=@($origJob.steps|Where-Object {$_.name -ceq 'Exercise actual same-byte uninstrumented production lane'})
+        if($exercise.Count -ne 1 -or $exercise[0].conclusion -cne 'failure'){throw 'Original lane did not fail actual exercise'}
+        foreach($name in @('Verify exact official artifact identity and package/test hashes before any product execution','Reject actual motion errors in candidate-owned log','Stage bounded synthetic runtime evidence within workspace','Retain scoped actual runtime logs and actual fixture screenshots')){
+          $observed=@($origJob.steps|Where-Object {$_.name -ceq $name})
+          if($observed.Count -ne 1 -or $observed[0].conclusion -cne 'success'){throw "Original exact baseline evidence gate missing: $name"}
+        }
+        $originalRun=gh api "repos/osama2005/Ouzen-Desktop/actions/runs/$env:ORIGINAL_RUN_ID"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or [string]$originalRun.id -cne $env:ORIGINAL_RUN_ID -or $originalRun.head_sha -cne $env:ORIGINAL_VERIFICATION_COMMIT -or $originalRun.head_branch -cne 'ouzen-110-verify-r3' -or $originalRun.run_attempt -ne 1 -or $originalRun.status -cne 'completed'){throw 'Original workflow identity/attempt not verified'}
+        $allJobs=gh api "repos/osama2005/Ouzen-Desktop/actions/runs/$env:ORIGINAL_RUN_ID/jobs?per_page=100"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $allJobs.total_count -ne 51){throw 'Original exact complete 50-lane matrix not verified'}
+        $runtime=@($allJobs.jobs|Where-Object {$_.name -like 'production-runtime (*)'})
+        if($runtime.Count -ne 50 -or @($runtime|Where-Object {$_.status -cne 'completed'}).Count -or @($runtime|Where-Object {$_.conclusion -cnotin @('success','failure')}).Count -or @($runtime|Where-Object {$_.id -eq $origJobId -and $_.conclusion -ceq 'failure'}).Count -ne 1){throw 'Original matrix not exactly 26 passed and 11 reviewed failed lanes'}
+        $expected=$env:ORIGINAL_LANES|ConvertFrom-Json
+        if(@(Compare-Object @($expected|ForEach-Object {"production-runtime ($_)"} ) @($runtime.name) -CaseSensitive).Count){throw 'Original exact 50 lane matrix differs'}
+        foreach($l in $failed.Keys){
+          if(@($runtime|Where-Object {$_.id -eq $failed[$l] -and $_.name -ceq "production-runtime ($l)" -and $_.conclusion -ceq 'failure'}).Count -ne 1){throw "Reviewed failed identity missing: $l"}
+        }
+        $build=gh api "repos/osama2005/Ouzen-Desktop/actions/jobs/$env:ORIGINAL_BUILD_JOB"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or [string]$build.id -cne $env:ORIGINAL_BUILD_JOB -or [string]$build.run_id -cne $env:ORIGINAL_RUN_ID -or $build.name -cne 'build' -or $build.status -cne 'completed' -or $build.conclusion -cne 'success'){throw 'Original successful product build not verified'}
+        foreach($required in @('Confirm exact two-commit stage and materialize isolated LF product source','Build exact uninstrumented product, pinned Rust organizer, and installer','Independently verify actual PE metadata and package exact immutable bytes','Retain verified uninstrumented candidate assets (not a release)','Retain separate exact regression scripts, never publish')){
+          $steps=@($build.steps|Where-Object {$_.name -ceq $required})
+          if($steps.Count -ne 1 -or $steps[0].conclusion -cne 'success'){throw "Original exact build gate failed: $required"}
+        }
+        $previousFailed=$env:FIRST_SUPPLEMENT_FAILED|ConvertFrom-Json -AsHashtable
+        if($previousFailed.Count -ne 3 -or !$previousFailed.ContainsKey($env:LANE)){throw 'Second supplement restricted to exact previous failed lanes'}
+        $previousRun=gh api "repos/osama2005/Ouzen-Desktop/actions/runs/$env:FIRST_SUPPLEMENT_RUN"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or [string]$previousRun.id -cne $env:FIRST_SUPPLEMENT_RUN -or $previousRun.head_sha -cne $env:FIRST_SUPPLEMENT_HEAD -or $previousRun.head_branch -cne 'ouzen-110-supplement-r3' -or $previousRun.run_attempt -ne 1 -or $previousRun.status -cne 'completed' -or $previousRun.conclusion -cne 'failure'){throw 'Previous exact supplement run identity differs'}
+        $previousHead=gh api "repos/osama2005/Ouzen-Desktop/commits/$env:FIRST_SUPPLEMENT_HEAD"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $previousHead.sha -cne $env:FIRST_SUPPLEMENT_HEAD -or $previousHead.parents.Count -ne 1 -or $previousHead.parents[0].sha -cne $env:FIRST_SUPPLEMENT_STAGE -or $previousHead.files.Count -ne 1 -or $previousHead.files[0].filename -cne '.github/workflows/ouzen-110-supplement-r3.yml' -or $previousHead.files[0].sha -cne '87b43139340885e1b00eb7174e4ced9320c97162' -or $previousHead.files[0].status -cne 'added'){throw 'Previous supplement exact head ancestry/workflow differs'}
+        $previousStage=gh api "repos/osama2005/Ouzen-Desktop/commits/$env:FIRST_SUPPLEMENT_STAGE"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $previousStage.sha -cne $env:FIRST_SUPPLEMENT_STAGE -or $previousStage.parents.Count -ne 1 -or $previousStage.parents[0].sha -cne $env:PINNED_BASE -or $previousStage.files.Count -ne 3){throw 'Previous exact fixture stage ancestry differs'}
+        $priorFiles=@{'.github/qa/CollectionFacesWindowsCheck.ps1'='49ab2bbbfcb3a6fe112559113a71ae5ed8538ac5';'.github/qa/DesktopDockWindowsCheck.ps1'='ba391c6146ba4072871cff1abc42b2a6b46a12f6';'.github/qa/DockMotionWindowsCheck.ps1'='9aa65e5452c647d1573b19e0bf9dbf68fef1b43d'}
+        foreach($f in $previousStage.files){if(!$priorFiles.ContainsKey($f.filename) -or $f.sha -cne $priorFiles[$f.filename] -or $f.status -cne 'added'){throw 'Previous exact reviewed fixture blob differs'}}
+        $previousJobs=gh api "repos/osama2005/Ouzen-Desktop/actions/runs/$env:FIRST_SUPPLEMENT_RUN/jobs?per_page=100"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $previousJobs.total_count -ne 4){throw 'First supplement exact four lanes missing'}
+        $prev=@($previousJobs.jobs)
+        if(@($prev|Where-Object {$_.status -cne 'completed'}).Count -or @($prev|Where-Object {$_.conclusion -ceq 'success' -and $_.name -ceq 'production-runtime (dock-motion)'}).Count -ne 1 -or @($prev|Where-Object {$_.conclusion -ceq 'failure'}).Count -ne 3){throw 'First supplement exact 1 success / 3 failures missing'}
+        foreach($l in $previousFailed.Keys){
+          if(@($prev|Where-Object {$_.id -eq $previousFailed[$l] -and $_.name -ceq "production-runtime ($l)" -and $_.conclusion -ceq 'failure'}).Count -ne 1){throw "Previous exact failed job missing: $l"}
+        }
+        foreach($job in $prev){
+          $verify=@($job.steps|Where-Object {$_.name -ceq 'Verify exact official artifact identity and package/test hashes before any product execution'})
+          $exercise=@($job.steps|Where-Object {$_.name -ceq 'Exercise actual same-byte uninstrumented production lane'})
+          if($verify.Count -ne 1 -or $verify[0].conclusion -cne 'success' -or $exercise.Count -ne 1 -or $exercise[0].conclusion -cne $job.conclusion){throw 'Previous exact same-byte evidence gate differs'}
+        }
+        $lastFailed=$env:PREVIOUS_SUPPLEMENT_FAILED|ConvertFrom-Json -AsHashtable
+        if($lastFailed.Count -ne 3 -or !$lastFailed.ContainsKey($env:LANE)){throw 'Third supplement restricted to exact previous failures'}
+        $lastRun=gh api "repos/osama2005/Ouzen-Desktop/actions/runs/$env:PREVIOUS_SUPPLEMENT_RUN"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or [string]$lastRun.id -cne $env:PREVIOUS_SUPPLEMENT_RUN -or $lastRun.head_sha -cne $env:PREVIOUS_SUPPLEMENT_HEAD -or $lastRun.head_branch -cne 'ouzen-110-supplement-r3b' -or $lastRun.run_attempt -ne 1 -or $lastRun.status -cne 'completed' -or $lastRun.conclusion -cne 'failure'){throw 'Exact second supplement identity differs'}
+        $lastHead=gh api "repos/osama2005/Ouzen-Desktop/commits/$env:PREVIOUS_SUPPLEMENT_HEAD"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $lastHead.sha -cne $env:PREVIOUS_SUPPLEMENT_HEAD -or $lastHead.parents.Count -ne 1 -or $lastHead.parents[0].sha -cne $env:PREVIOUS_SUPPLEMENT_STAGE -or $lastHead.files.Count -ne 1 -or $lastHead.files[0].filename -cne '.github/workflows/ouzen-110-supplement-r3b.yml' -or $lastHead.files[0].sha -cne 'a33b2535876a08eff3c8fa31812e57f3749cc772' -or $lastHead.files[0].status -cne 'added'){throw 'Second exact workflow ancestry differs'}
+        $lastStage=gh api "repos/osama2005/Ouzen-Desktop/commits/$env:PREVIOUS_SUPPLEMENT_STAGE"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $lastStage.sha -cne $env:PREVIOUS_SUPPLEMENT_STAGE -or $lastStage.parents.Count -ne 1 -or $lastStage.parents[0].sha -cne $env:PINNED_BASE -or $lastStage.files.Count -ne 2){throw 'Second exact fixture stage differs'}
+        $lastFiles=@{'.github/qa/CollectionFacesWindowsCheck.ps1'='063c34bf6ad2eb5b1850a47759c22829178da229';'.github/qa/DesktopDockWindowsCheck.ps1'='42a9785e30e29feb9512669509f90d72640c5770'}
+        foreach($f in $lastStage.files){if(!$lastFiles.ContainsKey($f.filename) -or $f.sha -cne $lastFiles[$f.filename] -or $f.status -cne 'added'){throw 'Second reviewed fixture blob differs'}}
+        $lastJobs=gh api "repos/osama2005/Ouzen-Desktop/actions/runs/$env:PREVIOUS_SUPPLEMENT_RUN/jobs?per_page=100"|ConvertFrom-Json
+        if($LASTEXITCODE -ne 0 -or $lastJobs.total_count -ne 3){throw 'Second exact three lanes missing'}
+        $last=@($lastJobs.jobs)
+        if(@($last|Where-Object {$_.status -cne 'completed' -or $_.conclusion -cne 'failure'}).Count){throw 'Second three failed outcomes differ'}
+        foreach($l in $lastFailed.Keys){
+         if(@($last|Where-Object {$_.id -eq $lastFailed[$l] -and $_.name -ceq "production-runtime ($l)" -and $_.conclusion -ceq 'failure'}).Count -ne 1){throw "Immediate previous failed job differs: $l"}
+        }
+        foreach($j in $last){
+         if(@($j.steps|Where-Object {$_.name -ceq 'Verify exact official artifact identity and package/test hashes before any product execution' -and $_.conclusion -ceq 'success'}).Count -ne 1 -or @($j.steps|Where-Object {$_.name -ceq 'Exercise actual same-byte uninstrumented production lane' -and $_.conclusion -ceq 'failure'}).Count -ne 1){throw 'Second original package/exercise evidence differs'}
+        }
+        foreach($digest in @($env:PRODUCT_ARTIFACT_DIGEST,$env:TEST_ARTIFACT_DIGEST)){if($digest -cnotmatch '^(sha256:)?[a-f0-9]{64}$'){throw 'Missing official Actions artifact digest'}}
+        foreach($artifact in @(@($env:PRODUCT_ARTIFACT_ID,$env:PRODUCT_ARTIFACT_DIGEST,'OuzenDesktop-1.10.0-verified-build-not-release'),@($env:TEST_ARTIFACT_ID,$env:TEST_ARTIFACT_DIGEST,'OuzenDesktop-1.10.0-regression-scripts-not-release'))){
+          if($artifact[0] -cnotmatch '^[1-9][0-9]*$'){throw 'Official Actions artifact ID missing'}
+          $meta=gh api "repos/osama2005/Ouzen-Desktop/actions/artifacts/$($artifact[0])"|ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or [string]$meta.id -cne $artifact[0] -or $meta.expired -or $meta.workflow_run.id -ne [long]$env:ORIGINAL_RUN_ID -or $meta.workflow_run.head_sha -cne $env:ORIGINAL_VERIFICATION_COMMIT -or $meta.name -cne $artifact[2] -or $meta.size_in_bytes -ne $(if($artifact[0] -ceq $env:PRODUCT_ARTIFACT_ID){[long]$env:PRODUCT_ARTIFACT_BYTES}else{[long]$env:TEST_ARTIFACT_BYTES}) -or $meta.digest -cne ('sha256:' + ($artifact[1] -replace '^sha256:',''))){throw 'Official artifact identity mismatch'}
+        }
+        $base=Join-Path $env:RUNNER_TEMP 'ouzen-110-input'
+        $testBase=Join-Path $env:RUNNER_TEMP 'ouzen-110-qa-input'
+        $scripts=$env:TEST_SPECS|ConvertFrom-Json -AsHashtable
+        $pins=@(
+          @{p=(Join-Path $base 'OuzenDesktop-1.10.0-x64-Portable.zip');h=$env:PORTABLE_SHA;size=$env:PORTABLE_SIZE},
+          @{p=(Join-Path $base 'OuzenDesktop-1.10.0-x64-Setup.exe');h=$env:SETUP_SHA;size=$env:SETUP_SIZE},
+          @{p=(Join-Path $base 'OuzenDesktop-1.10.0-Source.zip');h=$env:SOURCE_SHA;size=$env:SOURCE_SIZE}
+        )
+        $pins+=@(foreach($name in $scripts.Keys){$spec=$scripts[$name];@{p=(Join-Path $testBase $name);h=$spec.sha;size=$spec.size}})
+        foreach($pin in $pins){
+          $file=Get-Item -LiteralPath $pin.p
+          if($pin.h -cnotmatch '^[a-f0-9]{64}$' -or [string]$pin.size -cnotmatch '^[1-9][0-9]*$' -or $file.Length -ne [long]$pin.size -or (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() -cne $pin.h){throw "Artifact bytes differ: $($pin.p)"}
+        }
+        if(@(Get-ChildItem -LiteralPath $testBase -Recurse -File -Force).Count -ne $scripts.Count){throw 'Unexpected test artifact files'}
+        if(@(Get-ChildItem -LiteralPath $base -Recurse -File -Force).Count -ne 5){throw 'Unexpected product artifact files'}
+        $sums=@(Get-Content -LiteralPath (Join-Path $base 'SHA256SUMS.txt'))
+        $expectedSums=@(foreach($pin in $pins[0..2]){"$($pin.h)  $([IO.Path]::GetFileName($pin.p))"})
+        if($sums.Count -ne 3 -or @(Compare-Object $sums $expectedSums -CaseSensitive).Count){throw 'Product checksum list differs'}
+        $prov=@(Get-Content -LiteralPath (Join-Path $base 'run-provenance.txt'))
+        foreach($line in @("base=$env:PINNED_BASE","baseTree=$env:BASE_TREE_SHA","productTree=$env:PRODUCT_TREE_SHA","productPatch=$env:PRODUCT_PATCH_SHA","verificationCommit=$env:ORIGINAL_VERIFICATION_COMMIT")){
+          if($line -cnotin $prov){throw 'Product provenance differs'}
+        }
+        $app=Join-Path $env:RUNNER_TEMP 'ouzen-110-production-app'
+        if(Test-Path -LiteralPath $app){throw 'Refuse runtime path reuse'}
+        Expand-Archive -LiteralPath $pins[0].p -DestinationPath $app
+        foreach($item in @(@('Ouzen.Desktop.UI.exe',$env:EXPECTED_UI_SHA),@('Ouzen.Desktop.Core.exe',$env:EXPECTED_CORE_SHA),@('OuzenDesktop.exe',$env:EXPECTED_LAUNCHER_SHA))){
+          if((Get-FileHash -LiteralPath (Join-Path $app $item[0])).Hash.ToLowerInvariant() -cne $item[1]){throw 'Portable executable evidence hash mismatch'}
+        }
+        "OUZEN_PORTABLE_SHA=$env:PORTABLE_SHA" >> $env:GITHUB_ENV
+        "OUZEN_UI_SHA=$env:EXPECTED_UI_SHA" >> $env:GITHUB_ENV
+        "OUZEN_CORE_SHA=$env:EXPECTED_CORE_SHA" >> $env:GITHUB_ENV
+        "OUZEN_LAUNCHER_SHA=$env:EXPECTED_LAUNCHER_SHA" >> $env:GITHUB_ENV
+        "OUZEN_APP=$app" >> $env:GITHUB_ENV
+        $effective=Join-Path $env:RUNNER_TEMP 'ouzen-110-effective-QA'
+        if(Test-Path -LiteralPath $effective){throw 'Refuse effective fixture reuse'}
+        New-Item -ItemType Directory -Path $effective|Out-Null
+        $corrected=$env:CORRECTED_TEST_SPECS|ConvertFrom-Json -AsHashtable
+        foreach($name in @($scripts.Keys)){
+          $spec=$scripts[$name]
+          $from=Join-Path $testBase $name
+          if($corrected.ContainsKey($name)){
+            $spec=$corrected[$name]
+            $from=Join-Path $env:OUZEN_SUPPLEMENTAL_STAGE $spec.path
+
+          }
+          if((Get-Item -LiteralPath $from).Length -ne [long]$spec.size -or (Get-FileHash -LiteralPath $from).Hash.ToLowerInvariant() -cne $spec.sha){throw "Effective fixture bytes differ: $name"}
+          $to=Join-Path $effective $name
+          Copy-Item -LiteralPath $from -Destination $to
+          if((Get-Item -LiteralPath $to).Length -ne [long]$spec.size -or (Get-FileHash -LiteralPath $to).Hash.ToLowerInvariant() -cne $spec.sha){throw "Effective fixture copy differs: $name"}
+        }
+        if(@(Get-ChildItem -LiteralPath $effective -File).Count -ne $scripts.Count){throw 'Unexpected effective fixture count'}
+
+        "OUZEN_TESTS=$effective" >> $env:GITHUB_ENV
+        "OUZEN_SETUP=$($pins[1].p)" >> $env:GITHUB_ENV
+        "OUZEN_SOURCE=$($pins[2].p)" >> $env:GITHUB_ENV
+        Write-Host "Official product artifact digest $env:PRODUCT_ARTIFACT_DIGEST; portable SHA $env:PORTABLE_SHA ($env:PORTABLE_SIZE bytes)"
+    - name: Install pinned SDK only for the separate same-byte UI capture and native file fixture
+      if: contains(fromJSON('["files-capture","quicktools-en","quicktools-ar","windows-layout-guard","screens-en","screens-ar","desktop-map-en","desktop-map-ar"]'), matrix.lane)
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+      with:
+        dotnet-version: 10.0.405
+    - name: Unpack exact source only for file-manager screenshot/native Recycle Bin fixture
+      if: contains(fromJSON('["files-capture","quicktools-en","quicktools-ar","windows-layout-guard","screens-en","screens-ar","desktop-map-en","desktop-map-ar"]'), matrix.lane)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        $capsule=Join-Path $env:RUNNER_TEMP 'ouzen-110-files-qa'
+        if(Test-Path -LiteralPath $capsule){throw 'Refuse fixture source reuse'}
+        New-Item -ItemType Directory -Path $capsule | Out-Null
+        $sdkPin=Join-Path $capsule 'global.json'
+        Set-Content -LiteralPath $sdkPin -NoNewline -Encoding utf8NoBOM -Value '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}'
+        if((Get-FileHash -LiteralPath $sdkPin).Hash.ToLowerInvariant() -cne 'cbf77432b1d3b24fa874c44054941a63f55982763de7996cad828df12486728e'){throw 'SDK pin bytes differ'}
+        $src=Join-Path $capsule 'source'
+        Expand-Archive -LiteralPath $env:OUZEN_SOURCE -DestinationPath $src
+        if(Test-Path -LiteralPath (Join-Path $src 'global.json')){throw 'Unexpected SDK override'}
+        $scripts=$env:TEST_SPECS|ConvertFrom-Json -AsHashtable
+        foreach($spec in $scripts.Values){
+          if($spec.path.StartsWith('Ouzen.Desktop.Tests/')){
+            $f=Join-Path $src $spec.path
+            if((Get-Item -LiteralPath $f).Length -ne [long]$spec.size -or (Get-FileHash -LiteralPath $f).Hash.ToLowerInvariant() -cne $spec.sha){throw 'Source fixture bytes differ inside exact archive'}
+          }
+        }
+        $original=Get-Item -LiteralPath (Join-Path $src 'Ouzen.Desktop.Tests/FileManagerWindowsCheck.ps1')
+        $captureSpec=$scripts['FileManagerWindowsCheck.ps1']
+        $originalSha=(Get-FileHash -LiteralPath $original.FullName).Hash.ToLowerInvariant()
+        if($original.Length -ne [long]$captureSpec.size -or $originalSha -cne $captureSpec.sha){throw 'Canonical source capture fixture differs'}
+        $canonical=Join-Path $env:OUZEN_TESTS 'FileManagerWindowsCheck.ps1'
+        if((Get-Item -LiteralPath $canonical).Length -ne [long]$captureSpec.size -or (Get-FileHash -LiteralPath $canonical).Hash.ToLowerInvariant() -cne $captureSpec.sha){throw 'Canonical exact test bytes differ'}
+        $capture=Join-Path $original.DirectoryName 'FileManagerWindowsCheck-canonical-verified.ps1'
+        if(Test-Path -LiteralPath $capture){throw 'Refuse existing capture sibling'}
+        Copy-Item -LiteralPath $canonical -Destination $capture
+        if((Get-Item -LiteralPath $capture).Length -ne [long]$captureSpec.size -or (Get-FileHash -LiteralPath $capture).Hash.ToLowerInvariant() -cne $captureSpec.sha -or (Get-FileHash -LiteralPath $original.FullName).Hash.ToLowerInvariant() -cne $originalSha){throw 'Capture sibling or original differs'}
+        Push-Location -LiteralPath $src
+        try{if((dotnet --version) -cne $env:DOTNET_SDK -or $LASTEXITCODE -ne 0){throw 'Wrong capture fixture SDK'}}finally{Pop-Location}
+        "OUZEN_CAPTURE_SOURCE=$src" >> $env:GITHUB_ENV
+        "OUZEN_CAPTURE_SCRIPT=$capture" >> $env:GITHUB_ENV
+    - name: Exercise actual same-byte uninstrumented production lane
+      id: exercise
+      shell: pwsh
+      env:
+        LANE: ${{ matrix.lane }}
+      run: |
+        $ErrorActionPreference='Stop'
+        $app=$env:OUZEN_APP
+        $tests=$env:OUZEN_TESTS
+        $state=Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
+        $enginePath=Join-Path $app 'Ouzen.Desktop.Core.exe'
+        $uiPath=Join-Path $app 'Ouzen.Desktop.UI.exe'
+        Add-Type @'
+        using System;
+        using System.Runtime.InteropServices;
+        public static class Ouzen160Runtime {
+          [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+          [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+          public static bool CloseOwned(IntPtr h,uint expected) {
+            uint owner; return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out owner)!=0 && owner==expected && PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero);
+          }
+        }
+        '@
+        function Wait-For([scriptblock]$check,[string]$reason,[int]$seconds=45){
+          $deadline=[DateTime]::UtcNow.AddSeconds($seconds)
+          while([DateTime]::UtcNow -lt $deadline){
+            $found=& $check
+            if($found){return $found}
+            Start-Sleep -Milliseconds 250
+          }
+          throw $reason
+        }
+        function Candidate([string]$name,[string]$file){
+          $p=@(Get-Process -Name $name -ErrorAction SilentlyContinue)
+          if($p.Count -gt 1){throw "Duplicate $name"}
+          if($p.Count -eq 0){return $null}
+          if($p[0].Path -ine $file){throw "Unexpected executable path for $name"}
+          return $p[0]
+        }
+        function Seed([string]$lang){
+          if(Test-Path -LiteralPath $state){throw 'Unexpected app data before fixture'}
+          New-Item -ItemType Directory -Path $state | Out-Null
+          @{schema=1;lang=$lang;profile='desktop';theme='Ouzen Blue';walls=@{};widgets=@();docks=@();groups=@();rules=@();
+            startup=$false;minimized=$true;tray=$true;confirmExit=$false;githubUpdates=$false;automatic=$false;
+            organizerStartup=$false;workspaceHotkeys='off'} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $state 'settings.json') -Encoding utf8NoBOM
+        }
+        function Open-Full {
+          Start-Process -FilePath (Join-Path $app 'OuzenDesktop.exe') -ArgumentList '--full' | Out-Null
+          return (Wait-For {
+            $p=Candidate 'Ouzen.Desktop.UI' $uiPath
+            if($p){$p.Refresh();if($p.MainWindowTitle -eq 'Ouzen Desktop' -and $p.MainWindowHandle -ne [IntPtr]::Zero -and $p.Responding -and (Test-Path -LiteralPath (Join-Path $state 'ui.log')) -and (Select-String -LiteralPath (Join-Path $state 'ui.log') -SimpleMatch 'Library ready,' -Quiet)){return $p}}
+            return $null
+          } 'Actual candidate WinUI did not initialize')
+        }
+        function Stop-Exact {
+          $core=Candidate 'Ouzen.Desktop.Core' $enginePath
+          if($core){
+            $h=[Ouzen160Runtime]::FindWindow('Ouzen.Desktop.Engine','Ouzen Engine')
+            if(![Ouzen160Runtime]::CloseOwned($h,[uint32]$core.Id) -or !$core.WaitForExit(18000)){throw 'Exact core normal cleanup failed'}
+          }
+          $null=Wait-For {!(Candidate 'Ouzen.Desktop.UI' $uiPath) -and !(Test-Path -LiteralPath (Join-Path $state 'running.lock'))} 'Candidate UI or engine lock remained' 20
+        }
+        try{
+          switch($env:LANE){
+            {$_ -in @('batch-en','batch-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'FileBatchRenameExternalCheck.ps1') -App $app -Language $lang -EvidenceDir (Join-Path $env:RUNNER_TEMP 'BatchEvidence')
+              if($LASTEXITCODE -ne 0){throw 'Actual batch rename fixture failed'}
+            }
+            {$_ -in @('studio-en','studio-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'StudioWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Output (Join-Path $env:RUNNER_TEMP 'StudioEvidence') -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual widget studio fixture failed'}
+            }
+            {$_ -in @('desktop-map-en','desktop-map-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'DesktopMapWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Source $env:OUZEN_CAPTURE_SOURCE -Output (Join-Path $env:RUNNER_TEMP 'DesktopMapEvidence') -Language $lang -CheckFence
+              if($LASTEXITCODE -ne 0){throw 'Actual desktop map fixture failed'}
+            }
+            'adaptive-performance' {
+              & pwsh -NoProfile -File (Join-Path $tests 'AdaptiveDockPerformanceWindowsCheck.ps1') -App $app -FixtureRoot (Join-Path $env:RUNNER_TEMP 'AdaptiveDockFixture')
+              if($LASTEXITCODE -ne 0){throw 'Actual adaptive dock/performance fixture failed'}
+            }
+            {$_ -in @('personalize-en','personalize-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'UnifiedPersonalizationWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -EvidenceDir (Join-Path $env:RUNNER_TEMP 'PersonalizeEvidence') -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual personalization fixture failed'}
+            }
+            {$_ -in @('extra-screens-en','extra-screens-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'Capture-Extras-2.ps1') -PortableZip (Join-Path $env:RUNNER_TEMP 'ouzen-110-input/OuzenDesktop-1.10.0-x64-Portable.zip') -ExpectedPortableSha $env:OUZEN_PORTABLE_SHA -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Language $lang -OutputDir (Join-Path $env:RUNNER_TEMP 'ExtraScreens')
+              if($LASTEXITCODE -ne 0){throw 'Extra exact package screenshots failed'}
+            }
+            {$_ -in @('collection-faces-en','collection-faces-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'CollectionFacesWindowsCheck.ps1') -App $app -FixtureRoot (Join-Path $env:RUNNER_TEMP 'collection-faces-qa') -ExpectedCoreSHA256 $env:OUZEN_CORE_SHA -ExpectedUiSHA256 $env:OUZEN_UI_SHA -ExpectedLauncherSHA256 $env:OUZEN_LAUNCHER_SHA -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual 22 new collection widget faces fixture failed'}
+            }
+            {$_ -in @('dashboard-en','dashboard-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'DashboardWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Output (Join-Path $env:RUNNER_TEMP 'DashboardEvidence') -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual Dashboard wide/narrow UI fixture failed'}
+            }
+            {$_ -in @('lime-appearance-en','lime-appearance-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'LimeAppearanceWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Language $lang -EvidenceDir (Join-Path $env:RUNNER_TEMP 'LimeAppearanceEvidence')
+              if($LASTEXITCODE -ne 0){throw 'Actual default/selected logo lime appearance fixture failed'}
+            }
+            'dock-motion' {
+              & pwsh -NoProfile -File (Join-Path $tests 'DockMotionWindowsCheck.ps1') -App $app -FixtureRoot (Join-Path $env:RUNNER_TEMP 'dock-motion-qa') -ExpectedCoreSHA256 $env:OUZEN_CORE_SHA
+              if($LASTEXITCODE -ne 0){throw 'Actual Dock hover/replacement motion fixture failed'}
+            }
+            'static-wallpaper' {
+              # Real Quick launcher + native wallpaper API, full exit/restart/restore.
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'StaticWallpaperWindowsCheck.ps1') -App $app -ExpectedCoreSha $env:OUZEN_CORE_SHA -ExpectedLauncherSha $env:OUZEN_LAUNCHER_SHA
+              if($LASTEXITCODE -ne 0){throw 'Actual static wallpaper persistence and explicit restore fixture failed'}
+            }
+            'full-wallpaper' {
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'FullWallpaperWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -ExpectedLauncherSha $env:OUZEN_LAUNCHER_SHA -Output (Join-Path $env:RUNNER_TEMP 'FullWallpaperEvidence') -CheckRestore
+              if($LASTEXITCODE -ne 0){throw 'Actual full-wallpaper fixture failed'}
+            }
+            'wallpaper-accent-en' {
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'WallpaperWindowsAccentCheck.ps1') -App $app -Language en
+              if($LASTEXITCODE -ne 0){throw 'Actual wallpaper-accent-en fixture failed'}
+            }
+            'wallpaper-accent-ar' {
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'WallpaperWindowsAccentCheck.ps1') -App $app -Language ar
+              if($LASTEXITCODE -ne 0){throw 'Actual wallpaper-accent-ar fixture failed'}
+            }
+            'auto-update-check' {
+              & pwsh -NoProfile -File (Join-Path $tests 'AutoUpdateWindowsCheck.ps1') -App $app -ExpectedCoreSha $env:OUZEN_CORE_SHA -Output (Join-Path $env:RUNNER_TEMP 'AutoUpdateEvidence')
+              if($LASTEXITCODE -ne 0){throw 'Actual auto-update-check fixture failed'}
+            }
+            'desktop-dock' {
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'DesktopDockWindowsCheck.ps1') -App $app -FixtureRoot (Join-Path $env:RUNNER_TEMP 'desktop-dock-qa') -ExpectedCoreSHA256 $env:OUZEN_CORE_SHA
+              if($LASTEXITCODE -ne 0){throw 'Actual desktop-dock fixture failed'}
+            }
+            'files-en' {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tests 'FileManagerExternalCheck-R2.1.ps1') -App $app -Language en
+              if($LASTEXITCODE -ne 0){throw "Actual English file-manager UIA fixture failed ($LASTEXITCODE)"}
+            }
+            'files-ar' {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tests 'FileManagerExternalCheck-R2.1.ps1') -App $app -Language ar
+              if($LASTEXITCODE -ne 0){throw "Actual Arabic file-manager UIA fixture failed ($LASTEXITCODE)"}
+            }
+            'files-capture' {
+              # Uses exactly the packaged executable, never rebuilds managed app. Only the native recycle fixture is compiled.
+              Push-Location -LiteralPath $env:OUZEN_CAPTURE_SOURCE
+              try{& $env:OUZEN_CAPTURE_SCRIPT -App $app}
+              finally{Pop-Location}
+            }
+            'lifecycle' {
+              & (Join-Path $tests 'LifecycleWindowsCheck-v2.ps1') -AppDir $app
+            }
+            'organizer-roll' {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tests 'OrganizerWindowsCheck-R5.4-Roll.ps1') -App $app -RollCheck (Join-Path $tests 'OrganizerRollWindowsCheck.ps1')
+              if($LASTEXITCODE -ne 0){throw "External organizer probe failed ($LASTEXITCODE)"}
+            }
+            'chrome-en' {
+              Seed 'en'
+              $ui=Open-Full
+              & (Join-Path $tests 'Test-DesktopChrome180.ps1') -UiHwnd ($ui.MainWindowHandle.ToInt64()) -Arabic $false -ExpectedUiExe $uiPath -CheckActualDrag
+              Stop-Exact
+            }
+            'chrome-ar' {
+              Seed 'ar'
+              $ui=Open-Full
+              & (Join-Path $tests 'Test-DesktopChrome180.ps1') -UiHwnd ($ui.MainWindowHandle.ToInt64()) -Arabic $true -ExpectedUiExe $uiPath -CheckActualDrag
+              Stop-Exact
+            }
+            'workspace' {
+              Seed 'en'
+              $env:OUZEN_CHECK_UI='1'
+              $env:OUZEN_CHECK_WORKSPACE='1'
+              $ui=Open-Full
+              $null=Wait-For {Select-String -LiteralPath (Join-Path $state 'ui.log') -SimpleMatch 'PASS workspace real native hide/restore, no disk mutation, snapshot persistence/restore, OS hotkey conflict/retry and synthetic native dispatch' -Quiet} 'Workspace exact native assertions not reached' 120
+              Write-Host 'PASS exact production workspace integration assertions'
+              Stop-Exact
+            }
+            {$_ -in @('quicktools-en','quicktools-ar')} {
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'QuickToolsWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Source $env:OUZEN_CAPTURE_SOURCE -Output (Join-Path $env:RUNNER_TEMP 'QuickToolsEvidence') -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual QuickTools UI failed'}
+            }
+            'dock-widgets' {
+              & pwsh -NoProfile -File (Join-Path $tests 'NativeDockWidget18WindowsCheck.ps1') -App $app -FixtureRoot (Join-Path $env:RUNNER_TEMP 'OuzenNativeFixture')
+              if($LASTEXITCODE -ne 0){throw 'Actual native Dock/widgets UI failed'}
+            }
+            {$_ -in @('named-appearance-en','named-appearance-ar')} {
+              # Exact fresh UI + SQL named-appearance fixture; hashes supplied by build job.
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'NamedAppearanceWindowsCheck.ps1') -App $app -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual named appearance preset fixture failed'}
+            }
+            'grid-motion' {
+              # Exact candidate geometry/model smoke and persisted layout, with
+              # sampled interpolation reported separately. No subjective motion proof.
+              & pwsh -NoProfile -File (Join-Path $tests 'GridMotionWindowsCheck.ps1') -App $app
+              if($LASTEXITCODE -ne 0){throw 'Actual grid transition smoke failed'}
+            }
+            'windows-layout-guard' {
+              # Actual synthetic HWND eligibility and safety guard; ordinary positive only if genuine standard token; elevated pair must be refused.
+              $original=Join-Path $env:OUZEN_CAPTURE_SOURCE 'Ouzen.Desktop.Tests/WindowLayoutWindowsCheck.ps1'
+              if((Get-Item -LiteralPath $original).Length -ne [long]$env:WINDOW_LAYOUT_ORIGINAL_BYTES -or (Get-FileHash -LiteralPath $original).Hash.ToLowerInvariant() -cne $env:WINDOW_LAYOUT_ORIGINAL_SHA){throw 'Original source layout fixture changed'}
+              $ordinary=Join-Path (Split-Path -Parent $original) 'WindowLayoutWindowsCheck-Honest.ps1'
+              if(Test-Path -LiteralPath $ordinary){throw 'Refuse existing fixture sibling'}
+              Copy-Item -LiteralPath (Join-Path $tests 'WindowLayoutWindowsCheck.ps1') -Destination $ordinary
+              $expected=($env:TEST_SPECS|ConvertFrom-Json -AsHashtable)['WindowLayoutWindowsCheck.ps1']
+              if((Get-Item -LiteralPath $ordinary).Length -ne $expected.size -or (Get-FileHash -LiteralPath $ordinary).Hash.ToLowerInvariant() -cne $expected.sha -or (Get-FileHash -LiteralPath $original).Hash.ToLowerInvariant() -cne $env:WINDOW_LAYOUT_ORIGINAL_SHA){throw 'Window layout fixture sibling/original identity mismatch'}
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ordinary
+              if($LASTEXITCODE -ne 0){throw 'Window layout eligibility/safety guard fixture failed'}
+            }
+            {$_ -match '^packb-(theme|schedule|shortcuts|overview)-(en|ar)$'} {
+              # Each independent part/locale gets a fresh runner and exact payload.
+              $bits=$env:LANE.Split('-');$lang=$bits[-1]
+              $part=@{theme='Theme';schedule='Schedule';shortcuts='Shortcuts';overview='Overview'}[$bits[1]]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'PackBWindowsExternal.ps1') -App $app -Part $part -Language $lang
+              if($LASTEXITCODE -ne 0){throw 'Actual Pack B UI fixture failed'}
+            }
+            {$_ -in @('screens-en','screens-ar')} {
+              # Exact screenshot-only script revalidates immutable ZIP and executables; no reference images.
+              $lang=$env:LANE.Split('-')[-1]
+              & pwsh -NoProfile -STA -File (Join-Path $tests 'Capture-Ouzen180.ps1') -PortableZip (Join-Path $env:RUNNER_TEMP 'ouzen-110-input/OuzenDesktop-1.10.0-x64-Portable.zip') -ExpectedPortableSha $env:OUZEN_PORTABLE_SHA -ExpectedUiSha $env:OUZEN_UI_SHA -ExpectedCoreSha $env:OUZEN_CORE_SHA -Language $lang -OutputDir (Join-Path $env:RUNNER_TEMP 'Ouzen180Screens')
+              if($LASTEXITCODE -ne 0){throw 'Actual owned-window screenshot capture failed'}
+            }
+            'installer-upgrade' {
+              # Prior stable exact official installer, downloaded only in hosted CI.
+              $previous=Join-Path $env:RUNNER_TEMP 'OuzenDesktop-1.9.0-prior.exe'
+              Invoke-WebRequest -Uri 'https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.9.0/OuzenDesktop-1.9.0-x64-Setup.exe' -OutFile $previous
+              if((Get-Item -LiteralPath $previous).Length -ne [long]$env:PREVIOUS_SETUP_BYTES -or (Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:PREVIOUS_SETUP_SHA){throw 'Prior stable installer SHA mismatch'}
+              $install=Join-Path $env:RUNNER_TEMP 'Ouzen actual upgrade'
+              if(Test-Path -LiteralPath $install){throw 'Unexpected install destination'}
+              function Install([string]$file){
+                $process=Start-Process -FilePath $file -ArgumentList "/S /D=$install" -PassThru
+                if(!$process.WaitForExit(180000) -or $process.ExitCode -ne 0){throw 'Actual installer failed'}
+              }
+              Install $previous
+              if(!(Test-Path -LiteralPath (Join-Path $install 'OuzenDesktop.exe'))){throw 'Prior installer missing program'}
+              $priorReg=Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop'
+              if($priorReg.DisplayVersion -cne '1.9.0'){throw 'Actual prior stable install did not register 1.9.0'}
+              Seed 'ar'
+              $config=Join-Path $state 'settings.json'
+              $preset=Get-Content -LiteralPath $config -Raw|ConvertFrom-Json -AsHashtable
+              $preset.widgets=@(
+                @{id='upgrade-note';type='notes';name='Upgrade note';text='synthetic retained note';enabled=$false;x=42;y=42;width=292;height=246},
+                @{id='upgrade-task';type='todo';name='Upgrade tasks';text='[x] retained task';enabled=$false;x=52;y=52;width=292;height=246}
+              )
+              $preset.docks=@(@{id='upgrade-dock';type='dock';name='Upgrade dock';style='glass';enabled=$false;side='bottom';items=@()})
+              $preset|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $config -Encoding utf8NoBOM
+              $pinFolder=Join-Path $env:RUNNER_TEMP 'Retained file manager pin'
+              New-Item -ItemType Directory -Path $pinFolder,(Join-Path $state 'FileManager')|Out-Null
+              $pinsPath=Join-Path $state 'FileManager/pins.json'
+              ConvertTo-Json -InputObject @($pinFolder) -Compress|Set-Content -LiteralPath $pinsPath -Encoding utf8NoBOM
+              $before=(Get-FileHash -LiteralPath $config).Hash
+              $pinsBefore=(Get-FileHash -LiteralPath $pinsPath).Hash
+              Install $env:OUZEN_SETUP
+              if((Get-FileHash -LiteralPath $config).Hash -cne $before -or (Get-FileHash -LiteralPath $pinsPath).Hash -cne $pinsBefore){throw 'Upgrade changed saved settings/file-manager pin'}
+              $payload=@(Get-ChildItem -LiteralPath $app -Recurse -File -Force)
+              foreach($file in $payload){
+                $relative=[IO.Path]::GetRelativePath($app,$file.FullName)
+                $installed=Join-Path $install $relative
+                if(!(Test-Path -LiteralPath $installed -PathType Leaf) -or (Get-FileHash -LiteralPath $installed).Hash -cne (Get-FileHash -LiteralPath $file.FullName).Hash){throw "Installed payload differs: $relative"}
+              }
+              $link=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Ouzen Desktop.lnk'
+              $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+              if($shortcut.TargetPath -ine (Join-Path $install 'OuzenDesktop.exe')){throw 'Wrong upgraded shortcut target'}
+              # Resolve actual installed Start entries and their decoded small shell icons.
+              # No taskbar pinning, Explorer restart/cache deletion, or system modification.
+              $installedIco=Join-Path $install 'Assets/Ouzen.ico'
+              $programs=[Environment]::GetFolderPath('Programs')
+              $startLinks=@(
+                @{Path=(Join-Path $programs 'Ouzen Desktop.lnk');Args=''},
+                @{Path=(Join-Path $programs 'Ouzen Desktop - Quick.lnk');Args='--quick'},
+                @{Path=(Join-Path $programs 'Ouzen Desktop - Full.lnk');Args='--full'}
+              )
+              Add-Type -AssemblyName System.Drawing
+              Add-Type -TypeDefinition @'
+              using System;
+              using System.Runtime.InteropServices;
+              public static class OuzenShellIconQA {
+                [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+                struct FileInfo { public IntPtr icon; public int index; public uint attributes;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string display;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst=80)] public string type; }
+                [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+                static extern IntPtr SHGetFileInfoW(string path,uint attr,ref FileInfo info,uint size,uint flags);
+                [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
+                [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h,uint message,IntPtr wp,IntPtr lp,uint flags,uint ms,out IntPtr result);
+                public static IntPtr Small(string path) {
+                  var fi=new FileInfo();
+                  if(SHGetFileInfoW(path,0,ref fi,(uint)Marshal.SizeOf<FileInfo>(),0x101)==IntPtr.Zero || fi.icon==IntPtr.Zero)
+                    throw new InvalidOperationException("Shell returned no icon for exact file");
+                  return fi.icon; // caller owns handle
+                }
+                public static IntPtr OwnedSmallWindow(IntPtr hwnd) {
+                  foreach(int kind in new[]{2,0,1}) {
+                    IntPtr h; if(SendMessageTimeoutW(hwnd,0x7f,(IntPtr)kind,IntPtr.Zero,2,2000,out h)!=IntPtr.Zero && h!=IntPtr.Zero)
+                      return h; // borrowed from owning window
+                  }
+                  return IntPtr.Zero;
+                }
+              }
+        '@
+              function SampleIcon([IntPtr]$handle,[bool]$owns){
+                if($handle -eq [IntPtr]::Zero){throw 'No decoded icon'}
+                $icon=$null;$bitmap=$null
+                try {
+                  $icon=[System.Drawing.Icon]::FromHandle($handle).Clone()
+                  $bitmap=$icon.ToBitmap()
+                  $count=0
+                  for($y=0;$y -lt $bitmap.Height;$y++){for($x=0;$x -lt $bitmap.Width;$x++){if($bitmap.GetPixel($x,$y).A -gt 0){$count++}}}
+                  if($bitmap.Width -lt 12 -or $bitmap.Height -lt 12 -or $count -lt 10){throw 'Empty or invalid decoded icon'}
+                  return "$($bitmap.Width)x$($bitmap.Height) rendered, $count visible pixels"
+                }finally{
+                  if($bitmap){$bitmap.Dispose()}
+                  if($icon){$icon.Dispose()}
+                  if($owns){[OuzenShellIconQA]::DestroyIcon($handle)|Out-Null}
+                }
+              }
+              $shell=New-Object -ComObject WScript.Shell
+              foreach($item in $startLinks){
+                if(!(Test-Path -LiteralPath $item.Path -PathType Leaf)){throw 'Actual Start shortcut missing'}
+                $sc=$shell.CreateShortcut($item.Path)
+                if($sc.TargetPath -ine (Join-Path $install 'OuzenDesktop.exe') -or $sc.Arguments -cne $item.Args -or $sc.IconLocation -ine "$installedIco,0"){throw 'Start shortcut target/args/icon path mismatch'}
+                # Shell may apply a shortcut overlay or cached icon; sampled
+                # nonempty pixels prove rendering, not equality to raw ICO.
+                Write-Host ("Verified actual Start shortcut small shell icon: "+(SampleIcon ([OuzenShellIconQA]::Small($item.Path)) $true))
+              }
+              if($shortcut.IconLocation -ine "$installedIco,0"){throw 'Desktop shortcut icon path mismatch'}
+              Write-Host ("Verified actual installed icon small shell decode: "+(SampleIcon ([OuzenShellIconQA]::Small($installedIco)) $true))
+              Write-Host ("Verified actual Desktop shortcut small shell icon: "+(SampleIcon ([OuzenShellIconQA]::Small($link)) $true))
+              Write-Host 'Boundary: shortcut shell cache/overlay appearance is not pixel-equivalence; no live Start/taskbar pin or tray icon pixel claim.'
+
+              Write-Host "PASS actual v1.9.0 to 1.10.0 upgrade, $($payload.Count) exact installed files, prior preferences and shortcut"
+              $un=Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -ArgumentList '/S' -PassThru
+              if(!$un.WaitForExit(90000)){throw 'Uninstaller timeout'}
+              $null=Wait-For {!(Test-Path -LiteralPath (Join-Path $install 'OuzenDesktop.exe')) -and !(Test-Path -LiteralPath $link)} 'Uninstaller left product or shortcut'
+              if((Get-FileHash -LiteralPath $config).Hash -cne $before -or (Get-FileHash -LiteralPath $pinsPath).Hash -cne $pinsBefore){throw 'Uninstaller changed user data'}
+              Install $env:OUZEN_SETUP
+              foreach($file in $payload){
+                $installed=Join-Path $install ([IO.Path]::GetRelativePath($app,$file.FullName))
+                if(!(Test-Path -LiteralPath $installed -PathType Leaf) -or (Get-FileHash -LiteralPath $installed).Hash -cne (Get-FileHash -LiteralPath $file.FullName).Hash){throw 'Fresh installer payload mismatch'}
+              }
+              $found=Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop'
+              if($found.DisplayName -cne 'Ouzen Desktop' -or $found.DisplayVersion -cne '1.10.0'){throw 'Actual installed per-user DisplayVersion 1.10.0 missing'}
+              # Run actual installed binaries, never portable substitutes, on the synthetic saved profile.
+              $enginePath=Join-Path $install 'Ouzen.Desktop.Core.exe';$uiPath=Join-Path $install 'Ouzen.Desktop.UI.exe'
+              try{
+                Start-Process -FilePath (Join-Path $install 'OuzenDesktop.exe') -ArgumentList '--full'|Out-Null
+                $installedUI=Wait-For {$p=Candidate 'Ouzen.Desktop.UI' $uiPath;if($p){$p.Refresh();if($p.MainWindowHandle -ne [IntPtr]::Zero -and $p.Responding -and (Test-Path (Join-Path $state 'ui.log')) -and (Select-String -Path (Join-Path $state 'ui.log') -SimpleMatch 'Library ready,' -Quiet)){return $p}};$null} 'Actual installed UI did not initialize' 75
+                $installedCore=Candidate 'Ouzen.Desktop.Core' $enginePath
+                if(!$installedCore){throw 'Actual installed native core unavailable'}
+                if($installedUI.MainWindowHandle -ne [IntPtr]::Zero){
+                  $h=[OuzenShellIconQA]::OwnedSmallWindow($installedUI.MainWindowHandle)
+                  if($h -ne [IntPtr]::Zero){Write-Host ("Actual exact owned installed UI icon handle: "+(SampleIcon $h $false))}
+                  else{Write-Host 'Owned window icon unproven: WM_GETICON returned no icon handle'}
+                }
+                Write-Host 'Actual taskbar/tray shell pixels remain unproven: shell-owned UI surface is not attributable to exact candidate PID on this runner; no shell injection.'
+                Stop-Exact
+                $after=Get-Content -LiteralPath $config -Raw|ConvertFrom-Json -AsHashtable
+                if($after.lang -cne 'ar' -or @($after.widgets|Where-Object {$_.id -ceq 'upgrade-note' -and $_.text -ceq 'synthetic retained note'}).Count -ne 1 -or @($after.widgets|Where-Object {$_.id -ceq 'upgrade-task' -and $_.text -ceq '[x] retained task'}).Count -ne 1 -or @($after.docks|Where-Object {$_.id -ceq 'upgrade-dock' -and $_.style -ceq 'glass'}).Count -ne 1 -or (Get-FileHash -LiteralPath $pinsPath).Hash -cne $pinsBefore){throw 'Installed launch failed to retain synthetic previous settings'}
+              }finally{if(Candidate 'Ouzen.Desktop.Core' $enginePath){Stop-Exact}}
+              Write-Host 'PASS actual clean program reinstall, installed editor/native launch, retained synthetic settings and per-user 1.10.0 metadata'
+            }
+            default {throw 'Unknown test lane'}
+          }
+          if(-not $?){throw "Native runtime test failed: $env:LANE"}
+        }finally{
+          Remove-Item Env:\OUZEN_CHECK_UI,Env:\OUZEN_CHECK_WORKSPACE,Env:\OUZEN_CHECK_FILES,Env:\OUZEN_CHECK_RECYCLE -ErrorAction SilentlyContinue
+          $log=Join-Path $state 'ui.log'
+          if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 45}
+          if($env:LANE -in @('chrome-en','chrome-ar','workspace') -and (Candidate 'Ouzen.Desktop.Core' $enginePath)){Stop-Exact}
+        }
+    - name: Reject actual motion errors in candidate-owned log
+      if: always() && steps.fresh.outcome == 'success'
+      shell: pwsh
+      env:
+        EXERCISE_OUTCOME: ${{ steps.exercise.outcome }}
+      run: |
+        $ErrorActionPreference='Stop'
+        $root=Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
+        $log=Join-Path $root 'ui.log'
+        if(Test-Path -LiteralPath $log -PathType Leaf){
+          $f=Get-Item -LiteralPath $log -Force
+          if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 32MB){throw 'Unsafe candidate log'}
+          $known=@(Select-String -LiteralPath $f.FullName -SimpleMatch -Pattern @('Transition unavailable','Dialog motion unavailable'))
+          foreach($line in $known){Write-Warning ("Actual candidate motion error at log line "+$line.LineNumber+": "+$line.Line)}
+          if($known.Count){throw 'Actual candidate reported a page/dialog motion failure'}
+          Write-Host 'No page/dialog motion error in the candidate-owned synthetic UI log. This alone is not visual motion proof.'
+        }else{Write-Host "No UI log generated by this fixture (exercise=$env:EXERCISE_OUTCOME); no UI-motion inference."}
+    - name: Stage bounded synthetic runtime evidence within workspace
+      if: always() && steps.fresh.outcome == 'success'
+      id: stageevidence
+      shell: pwsh
+      env:
+        LANE: ${{ matrix.lane }}
+        EXERCISE_OUTCOME: ${{ steps.exercise.outcome }}
+      run: |
+        $ErrorActionPreference='Stop'
+        if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:LANE -cnotmatch '^[a-z][a-z0-9-]{2,40}$'){throw 'Refuse non-disposable evidence scope'}
+        if($env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$'){throw 'Missing exact Actions identity'}
+        $workspace=(Get-Item -LiteralPath $env:GITHUB_WORKSPACE -Force)
+        if(!$workspace.PSIsContainer -or ($workspace.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe Actions workspace'}
+        $evidence=Join-Path $workspace.FullName ("ouzen-runtime-evidence-"+$env:GITHUB_RUN_ID+"-"+$env:GITHUB_RUN_ATTEMPT+"-"+$env:LANE)
+        if(Test-Path -LiteralPath $evidence){throw 'Refuse evidence directory reuse'}
+        New-Item -ItemType Directory -Path $evidence|Out-Null
+        $copies=[Collections.Generic.List[object]]::new()
+        function Copy-Bounded([string]$Origin,[string]$Group,[string[]]$Fixed,[string[]]$Patterns){
+          if(!(Test-Path -LiteralPath $Origin)){return}
+          $folder=Get-Item -LiteralPath $Origin -Force
+          if(!$folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe evidence source'}
+          $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach($f in @(Get-ChildItem -LiteralPath $folder.FullName -File -Force)){
+            if($f.Name -cnotin $Fixed -and !@($Patterns|Where-Object {$f.Name -cmatch $_}).Count){continue}
+            if(!$seen.Add($f.Name) -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 32MB){throw 'Out-of-bound or unsafe scoped evidence entry'}
+            if($copies.Count -ge 64){throw 'Evidence count exceeds tested fixture bounds'}
+            $destDir=Join-Path $evidence $Group
+            if(!(Test-Path -LiteralPath $destDir)){New-Item -ItemType Directory -Path $destDir|Out-Null}
+            $dest=Join-Path $destDir $f.Name
+            $before=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Copy-Item -LiteralPath $f.FullName -Destination $dest
+            $after=(Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+            if($before -cne $after -or (Get-Item -LiteralPath $dest).Length -ne $f.Length){throw "Evidence bytes changed during copy: $($f.Name)"}
+            $copies.Add([ordered]@{file="$Group/$($f.Name)";bytes=$f.Length;sha256=$after})
+          }
+        }
+        # Strictly limited to known synthetic lane outputs. Never copy settings,
+        # databases, clipboard contents, registry exports or arbitrary directories.
+        $state=Join-Path $env:LOCALAPPDATA 'OuzenDesktop'
+        if($env:LANE -in @('collection-faces-en','collection-faces-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'collection-faces-qa') 'collection-faces' @() @('^Collection-[A-Za-z0-9_-]+[.]png$')
+        }
+        if($env:LANE -in @('dashboard-en','dashboard-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'DashboardEvidence') 'dashboard' @('Dashboard-Wide-en.png','Dashboard-Wide-ar.png','Dashboard-Narrow-en.png','Dashboard-Narrow-ar.png') @()
+        }
+        if($env:LANE -in @('lime-appearance-en','lime-appearance-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'LimeAppearanceEvidence') 'lime-appearance' @('Lime-Dark-Applied-EN.png','Lime-Dark-Applied-AR.png') @()
+        }
+        if($env:LANE -ceq 'organizer-roll'){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'OrganizerEvidence') 'organizer' @('pecofence-settings-EN.png') @()
+        }
+        if($env:LANE -in @('batch-en','batch-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'BatchEvidence') 'batch' @('batch-rename-EN.json','batch-rename-AR.json') @('^batch-rename-(EN|AR)[.]png$')
+        }
+        if($env:LANE -in @('studio-en','studio-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'StudioEvidence') 'studio' @() @('^Studio-[A-Za-z0-9_-]+[.]png$')
+        }
+        if($env:LANE -in @('desktop-map-en','desktop-map-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'DesktopMapEvidence') 'desktop-map' @() @('^desktop-map-[A-Za-z0-9_-]+[.]png$')
+        }
+        if($env:LANE -in @('personalize-en','personalize-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'PersonalizeEvidence') 'personalization' @() @('^Personalization-Center[A-Za-z0-9_-]*[.]png$')
+        }
+        if($env:LANE -in @('extra-screens-en','extra-screens-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'ExtraScreens') 'extra-screens' @('capture-manifest-EN.json','capture-manifest-AR.json') @('^[A-Za-z0-9_-]+[.]png$')
+        }
+        if($env:LANE -ceq 'full-wallpaper'){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'FullWallpaperEvidence') 'full-wallpaper' @('full-wallpaper-results.json') @()
+        }
+        if($env:LANE -ceq 'auto-update-check'){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'AutoUpdateEvidence') 'auto-update' @('auto-update-evidence.json') @()
+        }
+        if($env:LANE -ceq 'desktop-dock'){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'desktop-dock-qa') 'desktop-dock' @('DesktopDock-DirectSettings.png','DesktopDock-Live.png') @()
+        }
+        Copy-Bounded $state 'runtime' @('ui.log','engine.log','startup.log') @('^Files-[A-Za-z0-9_-]+[.]png$')
+        if($env:LANE -in @('quicktools-en','quicktools-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'QuickToolsEvidence') 'quicktools' @() @('^[A-Za-z0-9_-]+[.]png$')
+        }
+        if($env:LANE -in @('screens-en','screens-ar')){
+          Copy-Bounded (Join-Path $env:RUNNER_TEMP 'Ouzen180Screens') 'screens' @('capture-manifest-EN.json','capture-manifest-AR.json') @('^[A-Za-z0-9_-]+[.]png$')
+        }
+        [ordered]@{schema=1;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;verificationCommit=$env:GITHUB_SHA;productTree=$env:PRODUCT_TREE_SHA;portableSha=$env:OUZEN_PORTABLE_SHA;uiSha=$env:OUZEN_UI_SHA;coreSha=$env:OUZEN_CORE_SHA;launcherSha=$env:OUZEN_LAUNCHER_SHA;originalVerificationCommit=$env:ORIGINAL_VERIFICATION_COMMIT;originalRunId=$env:ORIGINAL_RUN_ID;originalFailedJobId=($env:FAILED_LANE_JOBS|ConvertFrom-Json -AsHashtable)[$env:LANE];previousSupplementRunId=$env:PREVIOUS_SUPPLEMENT_RUN;previousSupplementFailedJobId=($env:PREVIOUS_SUPPLEMENT_FAILED|ConvertFrom-Json -AsHashtable)[$env:LANE];productArtifactId=$env:PRODUCT_ARTIFACT_ID;productArtifactDigest=$env:PRODUCT_ARTIFACT_DIGEST;qaArtifactId=$env:TEST_ARTIFACT_ID;qaArtifactDigest=$env:TEST_ARTIFACT_DIGEST;sourceSha=$env:SOURCE_SHA;sourceBytes=$env:SOURCE_SIZE;lane=$env:LANE;exerciseOutcome=$env:EXERCISE_OUTCOME;files=@($copies.ToArray())} |
+          ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'evidence-receipt.json') -Encoding utf8NoBOM
+        "path=$evidence" >> $env:GITHUB_OUTPUT
+        Write-Host "Copied $($copies.Count) exact scoped evidence files under Actions workspace; exercise outcome remains $env:EXERCISE_OUTCOME"
+    - name: Retain scoped actual runtime logs and actual fixture screenshots
+      if: always() && steps.stageevidence.outcome == 'success'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: OuzenDesktop-1.10.0-supplemental-r3c-${{ matrix.lane }}-evidence
+        path: ${{ steps.stageevidence.outputs.path }}
+        if-no-files-found: error
+        retention-days: 3
