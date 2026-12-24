@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Verify inert stage and extract exact Linux candidate
         run: |
           set -euo pipefail
@@ -32,19 +32,22 @@ jobs:
           from pathlib import Path, PurePosixPath
           import hashlib, json, os, stat, subprocess, zipfile
           base=Path(os.environ["GITHUB_WORKSPACE"])
-          stage="c0f392f9416aadfe8ec7dc46b3e4bbacfb6f189a"; stable="e060bfec2e44043b9eb31044cc8f66a7210e3779"; head=os.environ["GITHUB_SHA"]
+          stage="c0f392f9416aadfe8ec7dc46b3e4bbacfb6f189a"; stable="e060bfec2e44043b9eb31044cc8f66a7210e3779"; head=os.environ["GITHUB_SHA"]; prior="90f5b67c1a6253f1e9c6d1d7b867e145bef19bee"; prior_workflow_sha="39db814117b7c2c6ada1c78d1e088798ae4d8122a581eaf4088793fc74baf941"
           zip_name="OuzenDesktop-Linux-source-r1.zip"; workflow=".github/workflows/ouzen-linux-verify.yml"; expected_sha="26eeca18261b41c1370fcf9200f31b01a9f346786c4963967e267a1ea0fab61d"; expected_bytes=39140
           expected=json.loads(r"""{"linux/README.md":{"sha256":"2340b99928e8f60f259a64f6b6f6acea6248f56e94197b7dcf194fce812c6ee9","bytes":4173},"linux/assets/ouzen-desktop-linux.svg":{"sha256":"3ad57dcc8b817dcd7d952392a27c900246d39451f1a0a3a5d6b1b389661beb37","bytes":1064},"linux/packaging/build-deb.sh":{"sha256":"9a7a45145f5ae2a0d765ab9eaa03e9eefdf451baf95618bbe8c66994a6c64b75","bytes":2249},"linux/packaging/ouzen-desktop-linux":{"sha256":"7cd8a0ce0cbc2d279ad4bbd92fdcd4f339270deb8a74ee4b7a39a365014e4956","bytes":138},"linux/packaging/ouzen-desktop-linux.desktop":{"sha256":"0b1ba7ae97ab53d5bb3e4e730f693d6a891147f49e50e71bc9f41dd29a846041","bytes":330},"linux/requirements.txt":{"sha256":"855570f6a80ee6b32bf82fe8a72123339322e8be0ee2c57937e989f72b01d7ab","bytes":45},"linux/src/ouzen_linux/__init__.py":{"sha256":"1f4495f1c25d90101b828b84282c4947fe9d27a5e4d48286979c699d6daec9ce","bytes":55},"linux/src/ouzen_linux/app.py":{"sha256":"3062d4dc6d5dc90bc31337eaad59bb728eeb3381b0905b8e7c3056068f320cc6","bytes":30064},"linux/src/ouzen_linux/core.py":{"sha256":"916f3877092ddb7a92b8153a3d360cda5a0083feb1562f4eb2068e1906d4d3e3","bytes":6151},"linux/src/ouzen_linux/plasma.py":{"sha256":"8b2035939b37c256617461665507f7f512f14350972c21bff03b47324b1d2295","bytes":14897},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/contents/config/main.xml":{"sha256":"7af892ab57729f3a01b3ba342199339ab97e9936c7632c8180cd883670a134d5","bytes":299},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/contents/ui/main.qml":{"sha256":"2f8f579637fa2081c07ba3f984589bce816700a6a09074d75ac864aa233cd9c4","bytes":3343},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.calendar/metadata.json":{"sha256":"5d6b17c081e1cd925ed2c8e1f3b7eedd14274b24df8c34330ccb19983f2368ee","bytes":523},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/contents/config/main.xml":{"sha256":"98e6b8f715fda15e10c85be2c6b422c861368df8ef47ddedb1bf2aa8dc4d2a75","bytes":365},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/contents/ui/main.qml":{"sha256":"b404b100f7a5b8dd475f7dd105182fa64557db98aa3892d8da9ac066a59120a9","bytes":2031},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.clock/metadata.json":{"sha256":"fc72c0c4d380918e6fff0daa1c825d829d78c37367d3ae5b035927594be35d21","bytes":507},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/contents/config/main.xml":{"sha256":"e2a0fdfce8bf22707f9e08429dbce828f27ce7b6d676e25ef101a1aea6397cd6","bytes":361},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/contents/ui/main.qml":{"sha256":"109d65040585043fe7dc2bd4a88a6d66a57dc8aac0f415f8e322c31f9e52e79c","bytes":3559},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.focus/metadata.json":{"sha256":"9cc1dddad48900a4a4d088bfb6b44eac50eeaf4745e545b2243db81016254d9c","bytes":515},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.marker/contents/ui/main.qml":{"sha256":"9e101890fa4e050ca1c44dc026f8a43f63f70911244b0bf96e1e1226b627f64a","bytes":688},"linux/src/ouzen_linux/plasmoids/com.ouzen.desktop.marker/metadata.json":{"sha256":"2b3e8c355500654678b4c920df97fa257ed0241ed7492986ef7c9c987881c18b","bytes":528},"linux/tests/ci/plasma-session.sh":{"sha256":"b9e7cbfbb979555db0c22684cbd4a4bd7cb97ba073854fc3fa1976889a953e95","bytes":2205},"linux/tests/ci/plasma_runtime.py":{"sha256":"2b2734e70c9bcd618b6cd2b854d3d9744003325554890745d86fbe2286a88fa6","bytes":12001},"linux/tests/ci/verify-linux.yml":{"sha256":"89ea7bec5f93b8c6fdf86c15a1ed72aaa84d6efa449d494a18f784d3979e2b02","bytes":3154},"linux/tests/test_core.py":{"sha256":"e4e3a21bf93b48e5ccda97914865e027c6f7bcb1ee31821c4a9c7a6773b883dc","bytes":1604},"linux/tests/test_plasma_model.py":{"sha256":"08d81297c3def7185b54a405d5c5ef456e678655069c44a1ea620c4d56545a74","bytes":4473}}""")
           sha=lambda b:hashlib.sha256(b).hexdigest()
-          def git(*args):return subprocess.check_output(["git",*args],cwd=base)
+          def git(*args):return subprocess.check_output(["git","-c",f"safe.directory={base.resolve()}",*args],cwd=base)
           def parents(commit):return git("rev-list","--parents","-n1",commit).decode().split()
           def change(before,after):
               return git("diff-tree","--no-commit-id","--name-status","-z","-r",before,after).decode().rstrip("\0").split("\0")
           assert git("rev-parse","HEAD").decode().strip()==head
           assert parents(stage)==[stage,stable], "Stage is not exact single child of stable base"
-          assert parents(head)==[head,stage], "Workflow is not exact single child of inert stage"
+          assert parents(prior)==[prior,stage], "Original workflow is not exact single child of inert stage"
+          assert parents(head)==[head,prior], "Retry is not exact single child of original workflow"
           assert change(stable,stage)==["A",zip_name], "Stage is not an inert ZIP-only commit"
-          assert change(stage,head)==["A",workflow], "Workflow commit changes unexpected paths"
+          assert change(stage,prior)==["A",workflow], "Original workflow commit changes unexpected paths"
+          assert sha(git("show",prior+":"+workflow))==prior_workflow_sha, "Original verified workflow bytes changed"
+          assert change(prior,head)==["M",workflow], "Retry commit modifies unexpected paths"
           for name in (zip_name,workflow):
               assert git("ls-tree",head,"--",name).decode().startswith("100644 blob "), "Expected regular non-executable committed file"
           archive_path=base/zip_name
@@ -78,7 +81,7 @@ jobs:
               with dest.open("xb") as f:f.write(raw)
               assert sha(dest.read_bytes())==expected[name]["sha256"]
           out=base/"linux-evidence";out.mkdir()
-          (out/"source-receipt.json").write_text(json.dumps({"schema":1,"source_archive_sha256":expected_sha,"source_archive_bytes":expected_bytes,"stable":stable,"staging_commit":stage,"checkout":head,"files":expected},indent=2)+"\n")
+          (out/"source-receipt.json").write_text(json.dumps({"schema":1,"source_archive_sha256":expected_sha,"source_archive_bytes":expected_bytes,"stable":stable,"staging_commit":stage,"prior_workflow":prior,"prior_workflow_sha256":prior_workflow_sha,"checkout":head,"files":expected},indent=2)+"\n")
           print("PASS inert stage, exact verification child, exact extracted source",len(verified),"members")
           PYTHON
       - name: Build and install exact candidate package
