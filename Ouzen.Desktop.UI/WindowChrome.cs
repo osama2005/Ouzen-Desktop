@@ -38,7 +38,7 @@ internal sealed partial class MainWindow
         var outer=new Grid{FlowDirection=FlowDirection.LeftToRight};
         outer.RowDefinitions.Add(new(){Height=GridLength.Auto});
         outer.RowDefinitions.Add(new(){Height=new(1,GridUnitType.Star)});
-        captionBand=new Grid{Height=48,Visibility=Visibility.Collapsed,
+        captionBand=new Grid{Height=40,Visibility=Visibility.Collapsed,
             Background=Brush("#111514"),BorderBrush=Brush("#38433B"),BorderThickness=new(0,0,0,1),
             FlowDirection=FlowDirection.LeftToRight,RequestedTheme=ElementTheme.Dark};
         captionLeft=new ColumnDefinition{Width=new(16)};
@@ -51,7 +51,7 @@ internal sealed partial class MainWindow
         // A dedicated noninteractive drag surface, with a real Button in a
         // distinct adjacent client region. The OS owns its caption insets.
         captionDrag=new Grid{Background=Brush("#000000",0)};
-        var identity=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,
+        var identity=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Left,
             VerticalAlignment=VerticalAlignment.Center,Margin=new(12,0,8,0),IsHitTestVisible=false};
         captionLogo=Picture(Path.Combine(Library.Assets,"Ouzen.png"),26,26);
         captionLogo.Stretch=Stretch.Uniform;
@@ -63,8 +63,8 @@ internal sealed partial class MainWindow
         captionDrag.Children.Add(identity);
         Grid.SetColumn(captionDrag,1);
         captionBand.Children.Add(captionDrag);
-        captionAppearance=new Button{Height=35,MinHeight=0,Padding=new(14,4,14,4),
-            Margin=new(4,0,12,0),CornerRadius=new(20),BorderThickness=new(1),
+        captionAppearance=new Button{Height=28,MinHeight=0,Padding=new(11,2,11,2),
+            Margin=new(4,0,12,0),CornerRadius=new(7),BorderThickness=new(1),
             VerticalAlignment=VerticalAlignment.Center};
         var controlRow=Row(8);
         captionAppearanceGlyph=new FontIcon{Glyph="\uE9E9",FontSize=17,FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets")};
@@ -240,9 +240,9 @@ internal sealed partial class MainWindow
             if(!captionAttached)
             {
                 captionBand!.Visibility=Visibility.Visible;
-                captionBand.Height=48;
+                captionBand.Height=40;
                 ExtendsContentIntoTitleBar=true;
-                titleBar.PreferredHeightOption=TitleBarHeightOption.Tall;
+                titleBar.PreferredHeightOption=TitleBarHeightOption.Standard;
                 SetTitleBar(captionDrag);
                 captionAttached=true;
                 ReportCaptionMode("custom","native-api-supported");
@@ -266,6 +266,7 @@ internal sealed partial class MainWindow
             captionBand!.Background=Brush(captionActive?caption:inactive);
             captionBand.BorderBrush=Brush(Tint(caption,ink,.19));
             captionTitle!.Foreground=Brush(ink);
+            if(captionDrag!.Children[0] is StackPanel identity)identity.HorizontalAlignment=Ar?HorizontalAlignment.Right:HorizontalAlignment.Left;
             captionAppearance!.Background=Brush(Tint(caption,"#FFFFFF",.10));
             captionAppearance.BorderBrush=Brush(Tint(caption,"#FFFFFF",.24));
             captionAppearance.Foreground=Brush(ink);

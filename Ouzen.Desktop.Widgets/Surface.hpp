@@ -2,6 +2,8 @@
 #include "Values.hpp"
 #include "AdvancedWidgetNative.hpp"
 #include "Envelope.hpp"
+#include "PrayerTimes.hpp"
+#include "ReactiveDiscMotion.hpp"
 #include "Arrangement.hpp"
 #include "WidgetAppearance.hpp"
 #include "NativeMotion.hpp"
@@ -21,6 +23,7 @@
 #include "../Ouzen.Desktop.Dock/DesktopDockWindows.hpp"
 #include "../Ouzen.Desktop.Dock/DockDropTarget.hpp"
 #include "../Ouzen.Desktop.Dock/DockPeek.hpp"
+#include "../Ouzen.Desktop.Dock/ControlStripWindows.hpp"
 #include "SmartPerformance.hpp"
 namespace ouzen::panels {
 inline ComPtr<ID2D1Factory> d2d;
@@ -62,6 +65,7 @@ struct Canvas {
     ComPtr<ID2D1RadialGradientBrush> glow;
     int glowTone=0;
     bool glowDark=false;
+    bool fitCompactWidgetText=false;
     int w, h;
     float scale;
     Canvas(int width, int height, float zoom) : w(width), h(height), scale(zoom) {
@@ -139,6 +143,24 @@ struct Canvas {
         const bool rtl=ar||forceArabic;
         if (width <= 0 || height <= 0 || s.empty())
             return;
+        if(fitCompactWidgetText&&s.find(L'\n')==wstring::npos&&scale>0){
+            // A small widget's real text rectangle is authoritative. Fit
+            // single-line labels, retain clip/ellipsis as the final guard.
+            float requested=std::min(sz,height/(scale*1.20f));
+            if(requested>0){
+                HFONT measure=CreateFontW(-std::max(1,int(requested*scale)),0,0,0,FW_SEMIBOLD,0,0,0,
+                    rtl?ARABIC_CHARSET:DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,
+                    family==L"Harmattan"&&!harmattan?L"Segoe UI":family.c_str());
+                if(measure){
+                    auto prior=SelectObject(dc,measure);SIZE measured{};
+                    if(GetTextExtentPoint32W(dc,s.c_str(),int(std::min<size_t>(s.size(),2048)),&measured)&&measured.cx>width&&measured.cx>0)
+                        requested*=float(width)/measured.cx;
+                    SelectObject(dc,prior);DeleteObject(measure);
+                }
+                // Never enlarge text that the original design made smaller.
+                sz=std::min(sz,std::max(std::min(8.f,height/(scale*1.20f)),requested));
+            }
+        }
         if (!rt) {
             RECT box{int(x), int(y), int(x + width), int(y + height)};
             HFONT font = CreateFontW(-int(sz * scale), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
@@ -158,6 +180,12 @@ struct Canvas {
         }
         ComPtr<IDWriteTextFormat> f;
         if(family==L"Harmattan" && !harmattan)family=L"Segoe UI";
+        // Saved families may no longer be installed after migrating settings.
+        if(family!=L"Harmattan"&&family!=L"Segoe UI"){
+            ComPtr<IDWriteFontCollection> collection;UINT32 index=0;BOOL exists=FALSE;
+            if(SUCCEEDED(fonts->GetSystemFontCollection(&collection))&&SUCCEEDED(collection->FindFamilyName(family.c_str(),&index,&exists))&&!exists)
+                family=harmattan?L"Harmattan":L"Segoe UI";
+        }
         if (FAILED(fonts->CreateTextFormat(family.c_str(), family==L"Harmattan"?harmattan.Get():nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * scale,
                                            rtl ? L"ar-EG" : L"en-US", &f))) {
@@ -329,7 +357,16 @@ struct Panel {
     HWND window = nullptr;
     bool replaces=false,replacementPaintOk=false,desktopSuppressed=false;
     dock_drop::Target* oleDrop=nullptr;
-    int dockClockSpace=0,dockSearchSpace=0;
+    int dockClockSpace=0,dockSearchSpace=0,dockControlSpace=0;
+    vector<control_strip::Cell> dockControls;
+    control_strip::Audio stripAudio;
+    uint64_t lastStripAudio=0;
+    int controlStart()const{return (vertical?h:w)-dockClockSpace-dockSearchSpace-dockControlSpace-px(vertical?5:4);}
+    const control_strip::Cell* controlHit(int a,int b)const{
+        if(!dock||replaces||a<0||b<0||a>=w||b>=h)return nullptr;
+        return control_strip::hit(dockControls,(vertical?b:a)-controlStart());
+    }
+    bool stripHasAudio()const{return !dockControls.empty()&&std::any_of(dockControls.begin(),dockControls.end(),[](const auto& c){return control_strip::audio(c.action);});}
     int dockDragFrom=-1,dockDragTarget=-1;vector<int> dockDragIndices;J dockDragItems;
     uint64_t hoverStarted=0;bool peekShown=false;
     bool dockSearchHit(int a,int b)const{return dock&&!replaces&&dockSearchSpace>0&&(vertical?b>=h-dockClockSpace-dockSearchSpace-px(5)&&b<h-dockClockSpace-px(5):a>=w-dockClockSpace-dockSearchSpace-px(4)&&a<w-dockClockSpace-px(4));}
@@ -534,8 +571,14 @@ struct Panel {
             dockClockSpace=flag(item,"showClock")?px(vertical?52:88):0;
             dockSearchSpace=flag(item,"quickSearch")?px(42):0;
             if(vertical&&dock_features::reserveLabels(item))unit+=px(18);
-            slots = std::max(1, ((vertical ? ah : aw) - px(24)-dockClockSpace-dockSearchSpace) / std::max(1,unit));
-            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16)+dockClockSpace+dockSearchSpace;
+            // Keep room for at least one existing pin even at high DPI.
+            const auto stripMode=control_strip::effective(str(item,"controlStrip","off"),desktopOnlyDock(),replaces);
+            dockControls=control_strip::layout(stripMode,vertical,scale,
+                std::max(0,std::min(4096,(vertical?ah:aw))-px(24)-dockClockSpace-dockSearchSpace-unit));
+            dockControlSpace=control_strip::extent(dockControls);
+            if(stripHasAudio()&&!lastStripAudio){stripAudio=control_strip::readAudio();lastStripAudio=ticks();}
+            slots = std::max(1, (std::min(4096,(vertical ? ah : aw)) - px(24)-dockClockSpace-dockSearchSpace-dockControlSpace) / std::max(1,unit));
+            int length = std::max(1, std::min(slots, (int)links.size())) * unit + px(16)+dockClockSpace+dockSearchSpace+dockControlSpace;
             int breadth = icon + px(dock_features::reserveLabels(item) ? 42 : 22);
             w = vertical ? breadth : length;
             h = vertical ? length : breadth;
@@ -553,7 +596,7 @@ struct Panel {
             slots = std::max(1, (h - titleH()) / unit);
         }
         if(replaces){
-            dockClockSpace=0;dockSearchSpace=0;
+            dockClockSpace=0;dockSearchSpace=0;dockControlSpace=0;dockControls.clear();
             a=display.bounds;aw=a.right-a.left;ah=a.bottom-a.top;
             h=std::clamp(int(a.bottom-display.work.bottom),px(38),px(76));
             w=aw;x=a.left;y=a.bottom-h;vertical=false;
@@ -608,6 +651,7 @@ struct Panel {
         if (!canvas || canvas->w != w || canvas->h != h)
             canvas = std::make_unique<Canvas>(w, h, scale);
         auto &c = *canvas;
+        c.fitCompactWidgetText=!dock&&!group&&std::min(w,h)<px(165);
         c.begin();
         int fg = rgb(item, "fg", 0xf4f5f7), bg = rgb(item, "bg", 0x20242e),
             accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
@@ -619,6 +663,11 @@ struct Panel {
             bg=rgb(item,"bg",dark?0x0b0b0d:0xffffff);
             fg=rgb(item,"fg",dark?0xffffff:0x111217);
             if(!item.contains("accent"))accent=dark?0x6594ff:0x2557de;
+        }
+        const auto dockFace=dock&&!replaces?control_strip::face(style):control_strip::Face::original;
+        const auto facePalette=control_strip::palette(dockFace);
+        if(dockFace!=control_strip::Face::original){
+            bg=rgb(item,"bg",facePalette.background);fg=rgb(item,"fg",facePalette.foreground);
         }
         float radius = (float)px(num(item, "radius", 14, 0, 90));
         if(replaces){bg=0x111825;fg=0xffffff;radius=0;style="solid";}
@@ -637,8 +686,21 @@ struct Panel {
         if(card()&&item.contains("face")&&style=="modern")alpha=.98f;
         if (!c.rt)
             c.fill({0, 0, w, h}, bg);
-        else
+        else if(dockFace==control_strip::Face::prism){
+            // Original translucent palette, not a captured third-party asset.
+            // Respect saved background as the first stop and window opacity.
+            D2D1_GRADIENT_STOP stops[]={{0.f,D2D1::ColorF(UINT32(bg),.82f)},
+                {.48f,D2D1::ColorF(0xF6D5B5,.72f)},{1.f,D2D1::ColorF(UINT32(facePalette.end),.82f)}};
+            ComPtr<ID2D1GradientStopCollection> collection;ComPtr<ID2D1LinearGradientBrush> gradient;
+            if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,3,D2D1_GAMMA_2_2,D2D1_EXTEND_MODE_CLAMP,&collection))&&
+                SUCCEEDED(c.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.f,0.f),D2D1::Point2F(float(w),float(h))),collection.Get(),&gradient)))
+                c.rt->FillRoundedRectangle(frame,gradient.Get());
+            else c.rt->FillRoundedRectangle(frame,c.color(bg,.76f));
+            c.rt->DrawRoundedRectangle(frame,c.color(facePalette.edge,.92f),float(px(1)));
+        }else{
             c.rt->FillRoundedRectangle(frame, c.color(bg, alpha));
+            if(dockFace!=control_strip::Face::original)c.rt->DrawRoundedRectangle(frame,c.color(facePalette.edge,.85f),float(px(1)));
+        }
         if (outline && c.rt)
             c.rt->DrawRoundedRectangle(frame, c.color(accent, .9f), 1.5f);
         int top = liveFace(type)?0:titleH();
@@ -665,11 +727,30 @@ struct Panel {
             if(vertical)c.label(L"\uE721",0,start,w,dockSearchSpace,20,fg,L"Segoe MDL2 Assets");
             else c.label(L"\uE721",start,0,dockSearchSpace,h,20,fg,L"Segoe MDL2 Assets");
         }
+        if(dock&&!replaces&&!dockControls.empty()){
+            const int base=controlStart();
+            for(auto cell:dockControls){
+                const int start=base+cell.begin,end=base+cell.end;
+                const bool available=control_strip::actionable(cell.action,stripAudio.available);
+                const bool textOnly=cell.action==control_strip::Action::volume;
+                const int ink=available||textOnly?0xF4F5F7:0x9CA3AF;
+                const RECT r=vertical?RECT{px(3),start+px(2),w-px(3),end-px(2)}:RECT{start+px(2),px(5),end-px(2),h-px(5)};
+                if(r.right<=r.left||r.bottom<=r.top)continue;
+                const int tone=control_strip::color(cell.action);
+                if(c.rt)c.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(float(r.left),float(r.top),float(r.right),float(r.bottom)),float(px(6)),float(px(6))),c.color(tone,available||textOnly?.98f:.62f));
+                else c.fill(r,tone);
+                if(control_strip::transport(cell.action)){
+                    // Deliberately disabled: no verified transport session in native engine.
+                    c.label(control_strip::caption(cell.action,stripAudio,vertical),r.left,r.top,r.right-r.left,(r.bottom-r.top)*.61f,13,ink,L"Segoe UI Symbol");
+                    c.label(tr(L"N/A",L"غير متاح"),r.left,r.top+(r.bottom-r.top)*.58f,r.right-r.left,(r.bottom-r.top)*.40f,8,ink);
+                }else c.label(control_strip::caption(cell.action,stripAudio,vertical),r.left,r.top,r.right-r.left,r.bottom-r.top,vertical?10:12,ink);
+            }
+        }
         if(liveFace(type)&&!dock&&!group){drawLive(c,fg,bg,accent,preview);}
         else if (dock || group) {
             if (links.empty() && !folded)
                 c.label(dock?tr(L"Drop app shortcuts",L"اسحب اختصارات التطبيقات"):tr(L"Drop files here", L"اسحب الملفات هنا"),0,top,
-                    std::max(1,w-(dock&&!vertical?dockClockSpace+dockSearchSpace:0)),std::max(1,h-top-(dock&&vertical?dockClockSpace+dockSearchSpace:0)),10,fg);
+                    std::max(1,w-(dock&&!vertical?dockClockSpace+dockSearchSpace+dockControlSpace:0)),std::max(1,h-top-(dock&&vertical?dockClockSpace+dockSearchSpace+dockControlSpace:0)),10,fg);
             for (int i = 0; !folded && i < slots && i + page < (int)links.size(); i++) {
                 auto &link = *links[i + page];
                 bool hot = hover == i + page;
@@ -685,6 +766,19 @@ struct Panel {
                         up = vertical ? start + (unit - sz-(dock_features::reserveLabels(item)?px(18):0)) / 2 : replaces
                             ? std::max(0,(h-(dock_features::reserveLabels(item)?px(15):0)-sz)/2)
                             : px(10) + (icon - sz) / 2;
+                    if(dockFace!=control_strip::Face::original){
+                        const float xx=vertical?float(px(3)):float(start+px(2)),yy=vertical?float(start+px(2)):float(px(3));
+                        const float tw=vertical?float(w-px(6)):float(unit-px(4)),th=vertical?float(unit-px(4)):float(h-px(6));
+                        if(tw>0&&th>0){
+                            const auto tile=D2D1::RoundedRect(D2D1::RectF(xx,yy,xx+tw,yy+th),float(px(6)),float(px(6)));
+                            if(c.rt){
+                                c.rt->FillRoundedRectangle(tile,c.color(facePalette.tile,dockFace==control_strip::Face::prism?.40f:.97f));
+                                c.rt->DrawRoundedRectangle(tile,c.color(facePalette.edge,dockFace==control_strip::Face::prism?.36f:.44f),float(px(1)));
+                                if(dockFace!=control_strip::Face::prism&&tw>px(8))
+                                    c.rt->DrawLine(D2D1::Point2F(xx+px(4),yy+px(2)),D2D1::Point2F(xx+tw-px(4),yy+px(2)),c.color(facePalette.edge,.38f),float(px(1)));
+                            }else c.fill({int(xx),int(yy),int(xx+tw),int(yy+th)},facePalette.tile);
+                        }
+                    }
                     // Keep hit slots fixed while hover grows, including compact
                     // replacements. A short crossfade emphasizes app switching.
                     if(c.rt && (amount>0 || selected>0)){
@@ -979,10 +1073,15 @@ struct Panel {
             if(adaptiveGaming&&!hidden&&!drag&&periodicPanel(item)&&normalDue&&now>=normalDue)smart_performance::count(smartThrottledTicks);
             return;
         }
-        const int normal=std::max(policy.low ? 5 : 1, num(item,"refresh",dock?4:1,1,3600));
+        const int defaultInterval=dock?4:group?1:smart_performance::defaultWidgetInterval(smartEnabled(),type,flag(item,"seconds",true));
+        const int normal=std::max(policy.low ? 5 : 1, num(item,"refresh",defaultInterval,1,3600));
         normalDue=now+1000ull*normal;
         due=now+1000ull*smart_performance::intervalSeconds(smartEnabled()&&!dock&&!group,ctx.game,normal);
         if (dock) {
+            if(stripHasAudio()&&(!lastStripAudio||now-lastStripAudio>=1000)){
+                auto fresh=control_strip::readAudio();lastStripAudio=now;
+                if(fresh!=stripAudio){stripAudio=fresh;paint();}
+            }
             if (hasDockClock() || flag(item, "running") || flag(item, "indicator", true)||flag(item,"windowPreview")||flag(item,"showProgress")) {
                 SYSTEMTIME tm{};GetLocalTime(&tm);
                 vector<wstring> prior;
@@ -1013,7 +1112,7 @@ struct Panel {
             return -1;
         if(a<0||a>=w||b<0||b>=h)return -1;
         if(replaces&&taskbar::replacementHit(a,b,w,h,px(53),px(116),px(112))!=taskbar::BarHit::Links)return -1;
-        if(dock&&!replaces&&(dockClockSpace+dockSearchSpace)>0&&(vertical?b>=h-dockClockSpace-dockSearchSpace-px(5):a>=w-dockClockSpace-dockSearchSpace-px(4)))return -1;
+        if(dock&&!replaces&&(dockClockSpace+dockSearchSpace+dockControlSpace)>0&&(vertical?b>=h-dockClockSpace-dockSearchSpace-dockControlSpace-px(5):a>=w-dockClockSpace-dockSearchSpace-dockControlSpace-px(4)))return -1;
         int t = dock ? (vertical ? b : a) - (replaces?lead:px(8)) : b - titleH();
         if (t < 0 || t / unit >= slots || t / unit + page >= (int)links.size())
             return -1;
@@ -1330,7 +1429,18 @@ struct Panel {
                         try{saveState();}catch(...){current=old;throw;}applied=J();requestRefresh();}}}
                 dockDragFrom=dockDragTarget=-1;dockDragIndices.clear();dockDragItems=J();paint();return 0;
             }
-            if(dock&&dockSearchHit(a,b)&&!didMove){openDockSearch();return 0;}
+            if(dock&&!didMove){
+                if(auto cell=controlHit(a,b)){
+                    // Recheck desktop classification at click, not solely on the timer.
+                    if(desktop_dock::visibleOnDesktop()&&control_strip::actionable(cell->action,stripAudio.available)){
+                        const auto action=cell->action;
+                        control_strip::invoke(action);
+                        if(control_strip::audio(action)){stripAudio=control_strip::readAudio();lastStripAudio=ticks();paint();}
+                    }
+                    return 0;
+                }
+                if(dockSearchHit(a,b)){openDockSearch();return 0;}
+            }
             if (moved) {
                 auto d = screen(str(item, "screen"));
                 for (auto &mon : displays)

@@ -9,5 +9,7 @@
  <ItemGroup>
   <Compile Include="Program.fixture" />
   <Compile Include="../../Ouzen.Desktop.Widgets/InstalledWidgetLogic.cs" />
+  <Compile Include="../../Ouzen.Desktop.Widgets/WidgetLayoutLogic.cs" />
+  <Compile Include="../../Ouzen.Desktop.Widgets/CollectionWidgetDesigns.cs" />
  </ItemGroup>
 </Project>

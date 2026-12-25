@@ -163,6 +163,17 @@ try{
     for(int i=0;i<LocalFileManager.ResultLimit+2;i++)File.WriteAllText(Path.Combine(bulk,$"name{i:D5}.txt"),"");
     var bounded=await LocalFileManager.ListAsync(bulk,"",default);
     Check(bounded.Limited&&bounded.Entries.Length==LocalFileManager.ResultLimit,"bounded large folder listing");
+    Check(ReferenceEquals(LocalFileManager.OrderListing(bounded,0,false),bounded.Entries),"default large-folder order reuses the exact bounded listing");
+    var reverse=LocalFileManager.OrderListing(bounded,0,true);
+    Check(reverse.Length==bounded.Entries.Length&&reverse.Select(e=>e.Name).SequenceEqual(bounded.Entries.Reverse().Select(e=>e.Name)),"descending bounded listing preserves every exact entry");
+    var mixedOrder=LocalFileManager.OrderListing(await LocalFileManager.ListAsync(source,"",default),2,true);
+    Check(mixedOrder[0].Directory&&mixedOrder.Skip(1).All(e=>!e.Directory)&&mixedOrder.Skip(1).Select(e=>e.Bytes??0).SequenceEqual(mixedOrder.Skip(1).Select(e=>e.Bytes??0).OrderDescending()),"descending size keeps directories first");
+    var indexedEntry=bounded.Entries[0];
+    var indexedLabels=new[]{new LocalFileManager.FileLabel(indexedEntry.Path,"red",indexedEntry.Directory,indexedEntry.Bytes,indexedEntry.LastWriteUtc.Ticks-1),
+        new LocalFileManager.FileLabel(indexedEntry.Path,"blue",indexedEntry.Directory,indexedEntry.Bytes,indexedEntry.LastWriteUtc.Ticks)};
+    var index=LocalFileManager.IndexLabels(indexedLabels);
+    Check(LocalFileManager.LabelFor(index,indexedEntry)=="blue"&&LocalFileManager.LabelFor(index,indexedEntry)==LocalFileManager.LabelFor(indexedLabels,indexedEntry),"indexed labels preserve first exact metadata match");
+    Check(LocalFileManager.LabelFor(index,indexedEntry with{Link=true}) is null&&LocalFileManager.LabelFor(index,indexedEntry with{LastWriteUtc=indexedEntry.LastWriteUtc.AddSeconds(1)}) is null,"indexed labels refuse linked and stale entries");
     var shown=bounded.Entries.Select(e=>e.Name).ToHashSet(StringComparer.Ordinal);
     var missing=Enumerable.Range(0,LocalFileManager.ResultLimit+2).Select(i=>$"name{i:D5}.txt").First(n=>!shown.Contains(n));
     Check((await LocalFileManager.ListAsync(bulk,missing,default)).Entries.Single().Name==missing,"narrowing filter finds item beyond initial result limit");

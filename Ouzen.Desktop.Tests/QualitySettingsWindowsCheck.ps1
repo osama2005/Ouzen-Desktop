@@ -236,6 +236,22 @@ try{
  if(Exists 'Ouzen.Welcome.Start' $true){throw 'First-run card should no longer be present'}
  Write-Host 'PASS actual guided setup persisted completion'
  Invoke-Button 'Ouzen.Nav.settings' $true
+ Invoke-Button 'Ouzen.Settings.Tab.appearance' $true
+ $fold='Ouzen.Settings.Fold.appearance-layout'
+ $beforeAppearance=Get-Content -LiteralPath $settings -Raw|ConvertFrom-Json
+ if((Get-One $fold $true 'Button').Current.ItemStatus-ne(L 'Collapsed' 'مطوي')){throw 'Advanced appearance controls must start folded'}
+ if(@(Find-Owned 'Ouzen.Appearance.Glow' $true|Where-Object {!$_.Current.IsOffscreen}).Count){throw 'Advanced glow controls unexpectedly visible before expanding'}
+ Invoke-Button 'Ouzen.Appearance.Jump.Layout' $true
+ if((Get-One $fold $true 'Button').Current.ItemStatus-ne(L 'Expanded' 'موسّع')){throw 'Layout shortcut did not expand the original controls'}
+ $null=Get-One 'Ouzen.Appearance.Glow' $true
+ Invoke-Button $fold $true
+ if((Get-One $fold $true 'Button').Current.ItemStatus-ne(L 'Collapsed' 'مطوي')){throw 'Advanced appearance fold did not close'}
+ $afterAppearance=Get-Content -LiteralPath $settings -Raw|ConvertFrom-Json
+ foreach($key in @('appearance','workspacePalette','workspaceGlow','workspaceGlowColor','workspaceGlowIntensity','reduceMotion','accent')){
+  if([string]$beforeAppearance.$key -cne [string]$afterAppearance.$key){throw "Opening advanced settings changed stored $key"}
+ }
+ Write-Host 'PASS actual compact settings disclosure, shortcut reveal, and unchanged saved appearance'
+ Invoke-Button 'Ouzen.Settings.Tab.general' $true
  Set-Text 'Ouzen.Settings.Search' (L 'high contrast' 'تباين')
  $res=Get-One 'Ouzen.Settings.Search.Result.accessibility' $true 'Button'
  if($res.Current.Name-ne(L 'Text scale and contrast' 'تكبير الخط والتباين')){throw 'Unexpected setting match'}

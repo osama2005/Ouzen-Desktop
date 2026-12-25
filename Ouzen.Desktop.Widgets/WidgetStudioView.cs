@@ -129,7 +129,7 @@ internal sealed partial class MainWindow
         var readings=new List<(string name,string data)>{(L("No saved reading","بدون قراءة محفوظة"),"")};
         var oldWeather=StudioLogic.Weather(draft.S("studioWeather"));
         if(oldWeather!="")readings.Add((L("Keep current saved reading","الاحتفاظ بالقراءة الحالية"),oldWeather));
-        foreach(var src in S.A("widgets").OfType<Obj>().Where(w=>w.S("type") is "weather" or "forecast" or "ref_weather_color"))
+        foreach(var src in S.A("widgets").OfType<Obj>().Where(w=>(w.S("type") is "weather" or "forecast")||CollectionWidgetDesigns.Weather(w.S("type"))))
         {
             var data=StudioLogic.Weather(src.S("text"));
             if(data!=""&&!readings.Any(x=>x.data==data))readings.Add((src.S("name",StudioName("weather"))+" · "+(readings.Count),data));

@@ -31,6 +31,8 @@ inline J monitorList() {
                           {"primary", d.primary},
                           {"width", d.bounds.right - d.bounds.left},
                           {"height", d.bounds.bottom - d.bounds.top},
+                          {"workWidth", d.work.right - d.work.left},
+                          {"workHeight", d.work.bottom - d.work.top},
                           {"dpi", d.dpi},
                           {"current", path}});
     }

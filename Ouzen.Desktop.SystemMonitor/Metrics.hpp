@@ -254,7 +254,7 @@ struct Metrics {
                 networkInterfaces.clear();networkTime=0;in=out=0;
             }
         }
-        if (detail || metricWant("rings") || metricWant("instrument") || metricWant("gpu") || metricWant("disk")) {
+        if (detail || metricWant("rings") || metricWant("instrument") || metricWant("soft_resource_dial") || metricWant("gpu") || metricWant("disk")) {
             if (!query && PdhOpenQueryW(nullptr, 0, &query) == ERROR_SUCCESS) {
                 PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &gpu);
                 PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", 0, &read);

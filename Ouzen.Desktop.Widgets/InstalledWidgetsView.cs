@@ -112,20 +112,20 @@ internal sealed partial class MainWindow
     {
         owner.Children.Add(Txt(L("Appearance preview","معاينة المظهر"),15,true));
         var plate=new Border{CornerRadius=new(14),Padding=new(6),Background=Brush(elevated),
-            Height=142};
+            Height=118};
         AutomationProperties.SetAutomationId(plate,"Ouzen.Widgets.InstancePreview");
         owner.Children.Add(plate);
         var previewName=Txt(draft.S("name",WidgetDesignName(draft.S("type"))),12,true,muted,true);
         AutomationProperties.SetAutomationId(previewName,"Ouzen.Widgets.InstancePreviewName");
         owner.Children.Add(previewName);
-        owner.Children.Add(Hint(L("Preview is a visual guide; live content and gestures work on the desktop. Apply changes to update this same widget.",
-            "المعاينة لتوضيح الشكل؛ المحتوى الحي والإيماءات تعمل على سطح المكتب. طبّق التغييرات لتحديث نفس الويدجت.")));
+        owner.Children.Add(Hint(L("Visual preview only. Apply to update this widget; live controls work on the desktop.",
+            "معاينة للشكل فقط. طبّق لتحديث الويدجت؛ التحكم الحي على سطح المكتب.")));
         string last="";
         void Paint()
         {
             string type=draft.S("type");
             double width=Math.Clamp(draft.I("width",260),96,1600),height=Math.Clamp(draft.I("height",120),52,1600);
-            double scale=Math.Min(208/width,115/height);
+            double scale=Math.Min(208/width,93/height);
             double w=Math.Max(8,width*scale),h=Math.Max(8,height*scale);
             string background=CardBackground(draft);
             string ink=draft.S("fg",draft.B("night",true)?"#FFFFFF":"#131623");
@@ -155,8 +155,16 @@ internal sealed partial class MainWindow
             }
         }
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(280)};
-        timer.Tick+=(_,_)=>{if(!closed && plate.IsLoaded)RedrawIfChanged();};
-        plate.Loaded+=(_,_)=>{RedrawIfChanged();timer.Start();};
+        int unchanged=0;
+        timer.Tick+=(_,_)=>{
+            if(closed||!plate.IsLoaded){timer.Stop();return;}
+            var before=last;RedrawIfChanged();
+            unchanged=before==last?Math.Min(6,unchanged+1):0;
+            // Idle drafts need no frequent reserialization. Return to the
+            // responsive preview cadence as soon as a changed draft is observed.
+            timer.Interval=TimeSpan.FromMilliseconds(unchanged>=4?850:280);
+        };
+        plate.Loaded+=(_,_)=>{unchanged=0;timer.Interval=TimeSpan.FromMilliseconds(280);RedrawIfChanged();timer.Start();};
         plate.Unloaded+=(_,_)=>timer.Stop();
         RedrawIfChanged();
     }

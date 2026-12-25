@@ -31,16 +31,26 @@ internal sealed partial class MainWindow
             var matches=QualitySettingsLogic.Search(input.Text,Ar);
             if(input.Text.Trim().Length==0)return;
             if(matches.Count==0){results.Children.Add(Hint(L("No matching settings","لا توجد إعدادات مطابقة")));return;}
-            results.Children.Add(Hint(L($"{matches.Count} matching settings",$"{matches.Count} إعدادات مطابقة")));
-            foreach(var match in matches.Take(12))
+            var groups=matches.GroupBy(match=>match.Tab,StringComparer.Ordinal).ToArray();
+            results.Children.Add(Hint(L($"{matches.Count} matching settings · {groups.Length} sections",$"{matches.Count} إعدادات مطابقة · {groups.Length} أقسام")));
+            foreach(var group in groups.Take(12))
             {
-                var b=Act(L(match.English,match.Arabic),()=>
+                var match=group.First();
+                var label=string.Join(" · ",group.Take(2).Select(entry=>L(entry.English,entry.Arabic)));
+                var b=Act(label,()=>
                 {
-                    if(tab==match.Tab){settingsSearchText="";input.Text="";scroll.ChangeView(null,0,null,true);return;}
+                    if(tab==match.Tab){
+                        settingsSearchText="";input.Text="";
+                        if(match.Tab=="appearance"){RevealAppearanceSearchResults();JumpTop();}
+                        else scroll.ChangeView(null,0,null,true);
+                        return;
+                    }
                     async Task Jump()
                     {
                         if(AppearanceDirty&&!await Confirm(L("Leave the unsaved appearance preview?","مغادرة معاينة المظهر غير المحفوظة؟")))return;
-                        settingsSearchText="";tab=match.Tab;JumpTop();
+                        settingsSearchText="";
+                        if(match.Tab=="appearance")RevealAppearanceSearchResults();
+                        tab=match.Tab;JumpTop();
                     }
                     Run(Jump);
                 });
@@ -52,6 +62,13 @@ internal sealed partial class MainWindow
         input.TextChanged+=(_,_)=>PaintResults();
         PaintResults();
         items.Children.Add(Box(panel,11));
+    }
+    // Search opens appearance subsections so the actual matching options are
+    // never hidden behind the progressive disclosure UI.
+    void RevealAppearanceSearchResults()
+    {
+        foreach(var section in new[]{"appearance-preview","appearance-typography","appearance-layout","appearance-saved"})
+            expandedSettingsSections.Add(section);
     }
     void SearchSettingsFromToolbar(string text)
     {
@@ -174,6 +191,10 @@ internal sealed partial class MainWindow
     {
         p.Children.Add(Txt("Ouzen Desktop "+GitHubInstall.RunningVersion,22,true));
         p.Children.Add(Hint(L("Release notes included with this installation. Online checks only look for official stable releases.", "ملاحظات الإصدار المرفقة بهذه النسخة. يبحث التحقق عبر الإنترنت عن الإصدارات الرسمية المستقرة فقط.")));
+        p.Children.Add(Txt(L("Ouzen Minimal","تصميم أوزن المبسّط"),17,true));
+        p.Children.Add(Hint(L("A quieter dark interface, compact navigation and a clearer desktop overview. Advanced appearance choices are grouped, with all existing preferences retained.","واجهة داكنة أهدأ وقائمة مختصرة ونظرة أوضح على سطح المكتب. جُمعت خيارات المظهر المتقدمة مع الاحتفاظ بالتفضيلات الموجودة.")));
+        p.Children.Add(Hint(L("99 widget designs · responsive size presets · local calculated prayer times · two live endpoint-peak audio faces. PecoFence now opens in the normal page, and the optional dock looks and control strips use supported Windows actions.", "99 تصميم ويدجت · أحجام متجاوبة · أوقات صلاة محسوبة محليًا · ويدجت صوتية تتفاعل مع ذروة خرج الصوت. يفتح بيكو فنس داخل الصفحة، وتستخدم أنماط الشريط وشرائط التحكم الاختيارية إجراءات ويندوز المدعومة.")));
+        p.Children.Add(Txt("1.12.0",17,true));
         p.Children.Add(Txt(L("Unified organizer appearance","مظهر تنظيم موحّد"),17,true));
         p.Children.Add(Hint(L("The original organizer controls are styled inside Ouzen, following the application appearance without replacing the appearance of saved desktop fences.", "إعدادات المنظّم الأصلية تتناسق بصريًا داخل أوزن، دون تغيير مظهر لوحات سطح المكتب المحفوظة.")));
         p.Children.Add(Txt(L("Clearer controls and navigation","قوائم وأزرار أوضح"),17,true));

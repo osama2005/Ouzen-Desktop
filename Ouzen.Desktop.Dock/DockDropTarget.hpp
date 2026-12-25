@@ -44,7 +44,11 @@ struct Target final:IDropTarget{
     HRESULT STDMETHODCALLTYPE DragLeave()override{supported=false;offered=0;return S_OK;}
     HRESULT STDMETHODCALLTYPE Drop(IDataObject* data,DWORD,POINTL point,DWORD* effect)override{
         if(!effect)return E_POINTER;auto allow=*effect;*effect=DROPEFFECT_NONE;
-        if(!data||!(offered&DROPEFFECT_COPY)||!(allow&DROPEFFECT_COPY)||!inside(point))return S_OK;
+        // A drag is a single gesture. Consume its offer even on cancellation
+        // or an invalid point; a later Drop cannot inherit a stale copy offer.
+        const bool eligible=supported&&(offered&DROPEFFECT_COPY)&&(allow&DROPEFFECT_COPY);
+        supported=false;offered=0;
+        if(!data||!eligible||!inside(point))return S_OK;
         auto f=format();STGMEDIUM medium{};
         if(SUCCEEDED(data->GetData(&f,&medium))){
             try{
@@ -53,7 +57,7 @@ struct Target final:IDropTarget{
             }catch(...){*effect=DROPEFFECT_NONE;}
             ReleaseStgMedium(&medium);
         }
-        supported=false;offered=0;return S_OK;
+        return S_OK;
     }
 };
 inline Target* install(HWND window,std::function<int(const vector<wstring>&)> accept){

@@ -5,7 +5,7 @@ internal sealed partial class MainWindow
 {
     int WidgetCategory(string type) => CollectionWidgetDesigns.Is(type)?CollectionWidgetDesigns.Category(type):type switch
     {
-        "worldcities" or "appointments" or "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
+        "worldcities" or "appointments" or "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "arabic_prayer" or "metro" or "matrixclock" or "flip" or "solar" or "orbit" or "clock" or "analog" or "date" or "world" or "calendar" or "week" or "planner" or "vertical" or "dayprogress" or "yearprogress" => 1,
         "powerdetail" or "instrument" or "bento" or "prism" or "terminaltrace" or "dial" or "trace" or "rings" or "stream" or "cells" or "cpu" or "gpu" or "ram" or "storage" or "network" or "battery" or "temperature" or "fps" or "disk" or "uptime" => 2,
         "zenplayer" or "waves" or "player" or "media" or "volume" or "music" => 3,
         "glassfocus" or "focus" or "agenda" or "meeting" or "notes" or "todo" or "pomodoro" or "stopwatch" or "countdown" => 4,
@@ -149,66 +149,71 @@ internal sealed partial class MainWindow
         var categories=Ar?new[]{"الكل","الوقت والتاريخ","النظام","الوسائط","الإنتاجية","الأدوات","التخصيص"}:
             new[]{"All","Time","System","Media","Productivity","Tools","Personal"};
         int.TryParse(tab,out int which);
-        var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();},prominent:true);
+        var filters=FilterBar(categories,which,i=>{tab=i.ToString();Draw();},revealSelection:true);
         var actions=Row(4);
         var studio=Btn(L("Widget Studio","استوديو الويدجت"),()=>OpenWidgetStudio(),true,"\uE70F");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studio,"Ouzen.Widgets.Studio");
         actions.Children.Add(studio);
         if(undo.Count>0)actions.Children.Add(IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo))));
         if(redo.Count>0)actions.Children.Add(IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo))));
-        if(actions.Children.Count>0)heading.Children.Add(Pair(filters,actions));
+        if(actions.Children.Count>0)heading.Children.Add(Pair(filters,actions,8));
         else heading.Children.Add(filters);
         bool dark=cardDark??!light;
         var modes=FilterBar(Ar?["فاتح","داكن"]:["White","Dark"],dark?1:0,i=>{cardDark=i==1;JumpTop();});
-        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة","عربية","المجموعات"]:["Studio","Dots","Live","Arabic","Collections"],collectionMode?4:arabicMode?3:liveMode?2:dotFace?1:0,i=>{arabicMode=i==3;collectionMode=i==4;liveMode=i>=2;dotFace=i==1;collectionGroup=0;tab="";JumpTop();},prominent:true);
-        heading.Children.Add(Pair(modes,faces));
+        var faces=FilterBar(Ar?["ناعم","منقّط","حيّة","عربية","المجموعات"]:["Studio","Dots","Live","Arabic","Collections"],collectionMode?4:arabicMode?3:liveMode?2:dotFace?1:0,i=>{arabicMode=i==3;collectionMode=i==4;liveMode=i>=2;dotFace=i==1;collectionGroup=0;tab="";JumpTop();},prominent:true,revealSelection:true);
+        heading.Children.Add(Pair(modes,faces,8));
         if(collectionMode){
-            heading.Children.Add(FilterBar(Ar?CollectionWidgetDesigns.Arabic:CollectionWidgetDesigns.English,collectionGroup,i=>{collectionGroup=i;JumpTop();},prominent:true));
-            heading.Children.Add(Hint(L("22 original interactive designs in eight visual collections. Live figures are actual local readings; no demo health/social/financial data.","٢٢ تصميمًا تفاعليًا أصليًا ضمن ثماني مجموعات بصرية. القراءات محلية وحقيقية؛ لا بيانات صحية أو اجتماعية أو مالية وهمية.")));
+            heading.Children.Add(FilterBar(Ar?CollectionWidgetDesigns.Arabic:CollectionWidgetDesigns.English,collectionGroup,i=>{collectionGroup=i;JumpTop();},revealSelection:true));
+            heading.Children.Add(Hint(L("33 original interactive designs in ten visual collections. Live figures are actual local readings; no demo health/social/financial data.","٣٣ تصميمًا تفاعليًا أصليًا ضمن عشر مجموعات بصرية. القراءات محلية وحقيقية؛ لا بيانات صحية أو اجتماعية أو مالية وهمية.")));
         }
         if(widgets.Count>0)heading.Children.Add(Hint(L("Tip: right-click any interactive desktop widget to customize just that widget.", "تلميح: اضغط بالزر الأيمن على أي ويدجت تفاعلي على سطح المكتب لتخصيصه وحده.")));
-        int cols=WidthAvailable>=840?4:WidthAvailable>=590?3:2;
+        int cols=WidgetLayoutLogic.Columns(WidthAvailable);
         var tiles=new List<UIElement>();
         string[] order=["clock","calendar","dayprogress","yearprogress","agenda","week","date","steps","analog","vertical","media","battery","planner","forecast","weather","meeting","compass","volume","cpu","ram","gpu","pomodoro"];
         var generation=++galleryGeneration;
         if(liveMode)order=Array.Empty<string>();
         var matches=(liveMode?LiveDesigns:Widgets).Where(x=>!liveMode||(collectionMode?CollectionWidgetDesigns.Is(x.id)&&(collectionGroup==0||CollectionWidgetDesigns.Group(x.id)==collectionGroup):!CollectionWidgetDesigns.Is(x.id)&&ArabicDesign(x.id)==arabicMode)).OrderBy(x=>Array.IndexOf(order,x.id) is int i && i>=0 ? i : order.Length)
             .Where(x=>(which==0||WidgetCategory(x.id)==which)&&(x.en+" "+x.ar+" "+x.id).Contains(vm.Query,StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        // Type grouping is stable within the chosen design family. Collection
+        // galleries retain their original eight collection groups, not duplicates.
+        if(!collectionMode&&which==0)matches=matches.OrderBy(x=>WidgetCategory(x.id)).ToArray();
         if(matches.Length==0){items.Children.Add(Hint(L("No widgets match the current filter.","لا يوجد ويدجت يطابق البحث.")));return;}
         int next=0;
         void AddRow(){
             if(generation!=galleryGeneration||closed||vm.Page!="widgets"||widgetEditor||next>=matches.Length)return;
             tiles.Clear();
             int take=cols;
-            if(collectionMode){
-                int group=CollectionWidgetDesigns.Group(matches[next].id);
-                if(next==0||CollectionWidgetDesigns.Group(matches[next-1].id)!=group){
-                    var title=Txt((Ar?CollectionWidgetDesigns.Arabic:CollectionWidgetDesigns.English)[group],19,true);
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title,"Ouzen.Widgets.Collection."+group);
+            if(collectionMode||which==0){
+                int Group(string id)=>collectionMode?CollectionWidgetDesigns.Group(id):WidgetCategory(id);
+                int group=Group(matches[next].id);
+                if(next==0||Group(matches[next-1].id)!=group){
+                    var title=Txt(collectionMode?(Ar?CollectionWidgetDesigns.Arabic:CollectionWidgetDesigns.English)[group]:categories[group],17,true);
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title,(collectionMode?"Ouzen.Widgets.Collection.":"Ouzen.Widgets.TypeGroup.")+group);
                     items.Children.Add(title);
                 }
-                take=Math.Min(cols,matches.Skip(next).TakeWhile(x=>CollectionWidgetDesigns.Group(x.id)==group).Count());
+                take=Math.Min(cols,matches.Skip(next).TakeWhile(x=>Group(x.id)==group).Count());
             }
             foreach(var (id,en,ar,icon) in matches.Skip(next).Take(take)){
             string name=L(en,ar);
-            var col=Stack(5);
-            var art=new Grid { Height=Math.Clamp((root.ActualHeight-472)/3,108,138) };
+            var col=Stack(4);
+            var art=new Grid { Height=WidgetLayoutLogic.PreviewHeight(WidthAvailable,cols) };
             Button? liveTile=null;bool nativeReady=false;
             void PreviewReady(){
                 nativeReady=true;
                 if(liveTile!=null)Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(liveTile,L("Native preview ready","المعاينة الأصلية جاهزة"));
             }
-            art.Children.Add(collectionMode?LiveArt(id,dark,null,PreviewReady):WidgetArt(id,icon));
+            var preview=collectionMode||id=="arabic_prayer"?LiveArt(id,dark,null,PreviewReady):WidgetArt(id,icon);
+            art.Children.Add(new Viewbox{Child=preview,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false});
             col.Children.Add(art);
 
             var plus=new Border { Width=26, Height=26, CornerRadius=new(14),Background=Brush(dotFace?(dark?"#35363A":"#1B1C21"):accent),
                 Child=Symbol("\uE710",13,dotFace?"#FFFFFF":OnFill(accent)) };
             col.Children.Add(Pair(Txt(name,15,true,dark?"#FFFFFF":"#111217"),plus));
-            var tile=Tile(name,col,()=>Run(()=>CreatePanel(id,name)),false,14);
+            var tile=Tile(name,col,()=>Run(()=>CreatePanel(id,name)),false,10);
             if(AdvancedWidgetLogic.Types.Contains(id))Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Widget.Advanced."+id);
-            if(collectionMode){
+            if(collectionMode||id=="arabic_prayer"){
                 liveTile=tile;
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Widgets.CollectionFace."+id);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,id=="arabic_prayer"?"Ouzen.Widgets.ArabicPrayer":"Ouzen.Widgets.CollectionFace."+id);
                 if(nativeReady)PreviewReady();
             }
             tile.Background=Brush(dark?"#0B0B0D":"#FFFFFF");tile.BorderBrush=Brush(dark?"#21242B":"#E9EBF0");
@@ -223,7 +228,7 @@ internal sealed partial class MainWindow
             tiles.Add(tile);
         }
             next+=take;
-            items.Children.Add(Across(tiles,collectionMode?Math.Max(1,take):cols,14));
+            items.Children.Add(Across(tiles,cols,10));
             if(next<matches.Length)DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,AddRow);
         }
         AddRow();
@@ -240,6 +245,20 @@ internal sealed partial class MainWindow
         pane.Children.Add(new Border {Background=Brush("#0B1936",40)});
         var layer=new Canvas { Height=height };
         pane.Children.Add(layer);
+        var guides=new Canvas{IsHitTestVisible=false};
+        pane.Children.Add(guides);
+        var status=Txt("",12,true,muted);
+        var statusPlate=new Border{Background=Brush(surface),CornerRadius=new(7),Padding=new(8,3,8,3),Child=status,
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(10),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+        pane.Children.Add(statusPlate);
+        void ClearGuides(){guides.Children.Clear();statusPlate.Visibility=Visibility.Collapsed;}
+        void ShowGuides(WidgetLayoutLogic.Placement result,double sx,double sy){
+            ClearGuides();
+            if(result.GuideX is double gx)guides.Children.Add(new Line{X1=gx*sx,Y1=0,X2=gx*sx,Y2=height,Stroke=Brush(accent),StrokeThickness=1.5});
+            if(result.GuideY is double gy)guides.Children.Add(new Line{X1=0,Y1=gy*sy,X2=layer.ActualWidth,Y2=gy*sy,Stroke=Brush(accent),StrokeThickness=1.5});
+            if(result.Overlap>.01){status.Text=L("Overlaps another widget","يتداخل مع ويدجت آخر");status.Foreground=Brush("#FFA35D");statusPlate.Visibility=Visibility.Visible;}
+            else if(result.GuideX.HasValue||result.GuideY.HasValue){status.Text=L("Aligned","تمت المحاذاة");status.Foreground=Brush(accent);statusPlate.Visibility=Visibility.Visible;}
+        }
         layer.SizeChanged+=(_,_)=>{
             if(layer.ActualWidth<30)return;
             layer.Children.Clear();
@@ -274,6 +293,7 @@ internal sealed partial class MainWindow
                     ox=pos.X;oy=pos.Y;bx=Canvas.GetLeft(block);by=Canvas.GetTop(block);bw=block.Width;bh=block.Height;
                     resize=pos.X>bx+bw-17 && pos.Y>by+bh-17;
                     drag=block.CapturePointer(e.Pointer);
+                    if(drag)ClearGuides();
                     e.Handled=true;
                 };
                 block.PointerMoved+=(_,e)=>{
@@ -287,25 +307,31 @@ internal sealed partial class MainWindow
                     }
                     else
                     {
-                        Canvas.SetLeft(block,Math.Clamp(bx+dx,0,Math.Max(0,layer.ActualWidth-block.Width)));
-                        Canvas.SetTop(block,Math.Clamp(by+dy,0,Math.Max(0,height-block.Height)));
+                        var others=layer.Children.OfType<Grid>().Where(x=>x!=block).Select(x=>new WidgetLayoutLogic.Box(Canvas.GetLeft(x)/sx,Canvas.GetTop(x)/sy,x.Width/sx,x.Height/sy)).ToArray();
+                        var target=new WidgetLayoutLogic.Box((bx+dx)/sx,(by+dy)/sy,block.Width/sx,block.Height/sy);
+                        bool alt=(Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)&Windows.UI.Core.CoreVirtualKeyStates.Down)!=0;
+                        var placed=WidgetLayoutLogic.Align(target,sw,sh,others,!alt&&v.B("snap",true),!alt&&v.B("smartSnap",true),v.I("gridGap",12));
+                        Canvas.SetLeft(block,placed.X*sx);Canvas.SetTop(block,placed.Y*sy);
+                        ShowGuides(placed,sx,sy);
                     }
                     e.Handled=true;
                 };
                 block.PointerReleased+=(_,e)=>{
                     if(!drag)return;
-                    drag=false;block.ReleasePointerCapture(e.Pointer);e.Handled=true;
-                    int Snap(double n)=>v.B("snap",true)?(int)Math.Round(n/8)*8:(int)Math.Round(n);
-                    int x=Snap(Canvas.GetLeft(block)/sx),y=Snap(Canvas.GetTop(block)/sy);
+                    drag=false;block.ReleasePointerCapture(e.Pointer);e.Handled=true;ClearGuides();
+                    // The preview already used the same snap/grid/overlap decision.
+                    // Avoid a second grid snap that would undo neighbor alignment.
+                    int x=(int)Math.Round(Canvas.GetLeft(block)/sx),y=(int)Math.Round(Canvas.GetTop(block)/sy);
                     int w=(int)Math.Round(block.Width/sx),h=(int)Math.Round(block.Height/sy);
                     if(Math.Abs(Canvas.GetLeft(block)-bx)+Math.Abs(Canvas.GetTop(block)-by)+Math.Abs(block.Width-bw)+Math.Abs(block.Height-bh)<1)return;
                     Run(()=>Mutate(arr=>{
                         var obj=arr.OfType<Obj>().First(a=>a.S("id")==v.S("id"));
                         if(resize){obj["width"]=Math.Clamp(w,96,1600);obj["height"]=Math.Clamp(h,52,1600);}
-                        else{obj["x"]=x;obj["y"]=y;}
+                        else{obj["x"]=x;obj["y"]=y;obj["autoGrid"]=false;}
                     }));
                 };
-                block.PointerCaptureLost+=(_,_)=>drag=false;
+                block.PointerCaptureLost+=(_,_)=>{if(!drag)return;drag=false;ClearGuides();Canvas.SetLeft(block,bx);Canvas.SetTop(block,by);block.Width=bw;block.Height=bh;};
+                block.PointerCanceled+=(_,_)=>{if(!drag)return;drag=false;ClearGuides();Canvas.SetLeft(block,bx);Canvas.SetTop(block,by);block.Width=bw;block.Height=bh;};
             }
         };
         return pane;

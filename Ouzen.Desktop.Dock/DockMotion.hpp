@@ -24,7 +24,9 @@ constexpr int reserveIcon(int requested,int room,int growth,bool zoom) {
     return std::clamp(requested,1,std::max(1,room-(zoom?std::max(0,growth):0)));
 }
 constexpr int zoomExtra(int icon,int unit,int room,int wanted) {
-    return std::max(0,std::min({wanted,unit-icon-2,room-icon}));
+    // Keep small icons from jumping disproportionately while retaining fixed hit slots.
+    const int proportional=std::max(1,(icon*22+50)/100);
+    return std::max(0,std::min({wanted,proportional,unit-icon-2,room-icon}));
 }
-constexpr int foregroundPollMs=240;
+constexpr int foregroundPollMs=220;
 }

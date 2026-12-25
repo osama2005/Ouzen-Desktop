@@ -385,7 +385,7 @@ internal sealed partial class MainWindow : Window
             heading.FlowDirection = Reading;
             rail.BorderBrush=Brush("#000000",0);
             var workspace=Find<Grid>("WorkspacePanel");
-            workspace.Background=WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.32)):Brush(palette.Background);
+            workspace.Background=WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.10)):Brush(palette.Background);
             workspace.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 

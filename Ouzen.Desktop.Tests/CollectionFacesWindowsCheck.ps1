@@ -123,10 +123,24 @@ function Exact-Proc([string]$name){
  $p=@(Get-Process -Name $name -ErrorAction SilentlyContinue|Where-Object {!$_.HasExited})
  if(!$p.Count){return $null}
  if($p.Count -ne 1){throw "Unexpected $name process"}
- $actual=$p[0].Path
- if($p[0].HasExited){return $null} # benign shutdown race, never accept a live unknown process
- if(!$actual -or ![string]::Equals($actual,(Join-Path $app "$name.exe"),[StringComparison]::OrdinalIgnoreCase)){throw "Unexpected $name process"}
- return $p[0]
+ # Get-Process can expose a just-spawned process before its main module
+ # path becomes readable. Reacquire the same PID for up to 3s, and never
+ # accept it unless its actual executable path is exactly the hashed package.
+ $pidExpected=$p[0].Id
+ $pathDeadline=[DateTime]::UtcNow.AddSeconds(3)
+ do {
+   $live=@(Get-Process -Name $name -ErrorAction SilentlyContinue|Where-Object {!$_.HasExited})
+   if(!$live.Count){return $null}
+   if($live.Count-ne 1-or $live[0].Id-ne$pidExpected){throw "Unexpected $name process identity during startup"}
+   $actual=$live[0].Path
+   if($live[0].HasExited){return $null}
+   if($actual){
+      if(![string]::Equals($actual,(Join-Path $app "$name.exe"),[StringComparison]::OrdinalIgnoreCase)){throw "Unexpected $name process executable path: $actual"}
+      return $live[0]
+   }
+   Start-Sleep -Milliseconds 100
+ } while([DateTime]::UtcNow-lt$pathDeadline)
+ throw "Unable to verify live $name executable path for PID $pidExpected"
 }
 function Find-Owned([string]$value,[bool]$id=$false,[string]$control=''){
  $p=Exact-Proc 'Ouzen.Desktop.UI';if(!$p){return}
@@ -380,10 +394,11 @@ $groups=@(
  @{en='Compact islands';ar='جزر مدمجة';ids=@('ref_island_cpu','ref_island_media','ref_island_focus')},
  @{en='Week ribbon';ar='شريط الأسبوع';ids=@('ref_week_ribbon')},
  @{en='Resource grids';ar='شبكات الأداء';ids=@('ref_ram_grid','ref_net_grid','ref_focus_blocks')},
- @{en='Animated islands';ar='جزر متحرّكة';ids=@('ref_audio_island','ref_timer_island','ref_battery_island')}
+ @{en='Animated islands';ar='جزر متحرّكة';ids=@('ref_audio_island','ref_timer_island','ref_battery_island')},
+ @{en='Soft shapes';ar='أشكال ناعمة';ids=@('soft_weather_blob','soft_weather_tile','soft_weather_pill','soft_scallop_clock','soft_clock_card','soft_battery_pill','soft_media_tile','soft_resource_dial','soft_shortcuts')}
 )
 $ids=@($groups|ForEach-Object {$_.ids})
-if($ids.Count-ne 22 -or @($ids|Sort-Object -Unique).Count-ne 22){throw 'Fixture catalog incomplete'}
+if($ids.Count-ne 31 -or @($ids|Sort-Object -Unique).Count-ne 31){throw 'Fixture catalog incomplete'}
 $legacy=@(
  @{type='clock';id='legacy-standard';name='QA standard widget retained';enabled=$false;x=32;y=40;width=310;height=153;items=@();face='studio';night=$false;title=$false},
  @{type='rings';id='legacy-live';name='QA live widget retained';enabled=$false;x=32;y=40;width=208;height=208;items=@();face='live';night=$true;title=$false},
@@ -415,13 +430,28 @@ try{
      foreach($id in $ids){if($id-notin $set.ids -and (Exists ("Ouzen.Widgets.CollectionFace."+$id) $true 'Button')){throw "Filter leaked other group: $id"}}
      $ui.Refresh();[CollectionQaNative]::Focus($ui.MainWindowHandle);Start-Sleep -Milliseconds 200
      Capture-Owned "Collection-$group-$appearance" $ui.MainWindowHandle ([uint32]$ui.Id)
+     if($group-eq 9){
+       # Actual visible portions of the remaining two rows: reveal public
+       # owned tile controls (no fake preview or screenshot reconstruction).
+       foreach($row in @(2,3)){
+         $rowTile=Tile $set.ids[3*($row-1)]
+         $scrollItem=$null
+         if($rowTile.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scrollItem)){$scrollItem.ScrollIntoView()}
+         if(!(Reveal-Owned $rowTile)){throw "Soft-shapes gallery row $row cannot be revealed"}
+         Start-Sleep -Milliseconds 250
+         Capture-Owned "Collection-$group-$appearance-Row$row" $ui.MainWindowHandle ([uint32]$ui.Id)
+       }
+     }
    }
    Write-Host "PASS collection $group exact group filter and native-rendered previews in both themes ($($set.ids.Count) designs)"
    if((Widget-Json (State).widgets)-cne $before){throw 'Gallery preview mutated saved widgets'}
-   # Place one genuine representative from each collection through the public
-   # gallery control. The existing three disabled legacy entries stay intact.
+   # One representative from each prior collection, every one of the nine
+   # newly added soft shapes through the genuine public gallery control.
+   # The existing three disabled legacy entries stay intact.
+   $placeIds=if($group-eq 9){$set.ids}else{@($set.ids[0])}
+   foreach($id in $placeIds){
    Invoke-Button (L 'Dark' 'داكن')
-   $id=$set.ids[0];Invoke-Button ("Ouzen.Widgets.CollectionFace."+$id) $true
+   Invoke-Button ("Ouzen.Widgets.CollectionFace."+$id) $true
    Wait-For { $s=State;@($s.widgets|Where-Object {$_.type-eq$id}).Count-eq 1 -and $s.widgets.Count-eq ($legacy.Count+1) } "Actual placement not committed $id"
    $created=@((State).widgets|Where-Object {$_.type-eq$id})[0]
    if(!$created.enabled -or !$created.id -or $created.face-ne 'live' -or $created.width-lt 96 -or $created.height-lt 52){throw "Invalid saved instance $id"}
@@ -432,12 +462,51 @@ try{
     $r=[CollectionQaNative]::Bounds($panels[0]);$d=[CollectionQaNative]::GetDpiForWindow($panels[0])
     $d-ge 48 -and [Math]::Abs($r.Width-$created.width*$d/96)-le 2 -and [Math]::Abs($r.Height-$created.height*$d/96)-le 2
    } "Native live panel missing or saved bounds mismatch $id"
+   if($id-eq 'soft_scallop_clock'){
+      foreach($size in @(1,2,3)){
+         $expected=112*$size+12*($size-1)
+         Invoke-Button ("Ouzen.Widgets.SizePreset."+$size) $true
+         Invoke-Button 'Ouzen.Widgets.ApplyInstance' $true
+         Wait-For {
+            $saved=@((State).widgets|Where-Object {$_.id-ceq$created.id})
+            $saved.Count-eq 1-and $saved[0].width-eq$expected-and $saved[0].height-eq$expected
+         } "Actual preset $size did not resize the same instance"
+         Wait-For {
+            $panels=@([CollectionQaNative]::Panels([uint32]$core.Id));if($panels.Count-ne 1){return $false}
+            $r=[CollectionQaNative]::Bounds($panels[0]);$d=[CollectionQaNative]::GetDpiForWindow($panels[0])
+            $d-ge 48-and [Math]::Abs($r.Width-$expected*$d/96)-le 2-and [Math]::Abs($r.Height-$expected*$d/96)-le 2
+         } "Actual native preset geometry mismatch $size"
+         if($size-eq 1){
+            $button=Get-One 'Ouzen.Widgets.SizePreset.1' $true 'Button'
+            if(!(Reveal-Owned $button)){throw 'Actual preset editor not visible'}
+            Capture-Owned "Collection-9-SizePresets" $ui.MainWindowHandle ([uint32]$ui.Id)
+         }
+         Write-Host "PASS public same-instance $size x $size preset and native visible geometry"
+      }
+      foreach($size in @(3,2,1)){
+         Invoke-Button (L 'Undo' 'تراجع')
+         $expected=if($size-eq 1){208}else{112*($size-1)+12*($size-2)}
+         Wait-For {(@((State).widgets|Where-Object {$_.id-ceq$created.id})[0]).width-eq$expected} "Preset Undo $size failed"
+      }
+   }
    $panel=([CollectionQaNative]::Panels([uint32]$core.Id))[0]
    $ui.Refresh();$null=[CollectionQaNative]::ShowWindow($ui.MainWindowHandle,6)
    Wait-For {[CollectionQaNative]::IsIconic($ui.MainWindowHandle)} 'Actual UI did not minimize' 5
    Start-Sleep -Milliseconds 700
    Expose-NativePanel $panel ([uint32]$core.Id)
    Capture-Owned "Collection-$group-Native-$id" $panel ([uint32]$core.Id) $true
+   if($id-eq 'soft_resource_dial'){
+      # Actual local caption region, independent of changing metric values.
+      $cpu=Digest-Part $panel .31 .22 .38 .13
+      Click-Panel $panel .50 .49
+      Wait-For {(Digest-Part $panel .31 .22 .38 .13)-cne$cpu} 'Soft resource CPU/RAM selector did not change' 6
+      $ram=Digest-Part $panel .31 .22 .38 .13
+      Click-Panel $panel .50 .49
+      Wait-For {(Digest-Part $panel .31 .22 .38 .13)-cne$ram} 'Soft resource RAM/GPU selector did not change' 6
+      Click-Panel $panel .50 .49
+      Wait-For {(Digest-Part $panel .31 .22 .38 .13)-ceq$cpu} 'Soft resource selector did not return to CPU caption' 6
+      Write-Host 'PASS actual soft-resource circular dial CPU / RAM / GPU selector'
+   }
    if($id-eq 'ref_neon_focus'){
       $paused=Digest-Part $panel .24 .325 .52 .16
       Click-Panel $panel .25 .82
@@ -500,8 +569,117 @@ try{
    Invoke-Button 'Ouzen.Widgets.Library' $true
    # Library keeps the selected collection; controls are reacquired after draw.
    Write-Host "PASS group $group actual placement, owned native pixels, undo preserves old widgets"
+   if($group-eq 9){Write-Host "PASS soft-shapes $id actual add/save/render and Undo"}
+   }
  }
- Write-Host "PASS all 22 native previews × both appearances, eight actual placements, three native gestures, legacy widgets preserved ($Language)"
+ # Publicly add the real Arabic prayer design; no inferred location.
+ Invoke-Button (L 'Arabic' 'عربية')
+ $prayerTile=Get-One 'Ouzen.Widgets.ArabicPrayer' $true 'Button'
+ Wait-For { (Get-One 'Ouzen.Widgets.ArabicPrayer' $true 'Button').Current.ItemStatus-ceq (L 'Native preview ready' 'المعاينة الأصلية جاهزة') } 'Prayer native gallery preview unavailable'
+ if(!(Reveal-Owned $prayerTile)){throw 'Prayer gallery tile not visible'}
+ Capture-Owned 'Collection-AR-Prayer-Library' $ui.MainWindowHandle ([uint32]$ui.Id)
+ Invoke-Button 'Ouzen.Widgets.ArabicPrayer' $true
+ Wait-For {@((State).widgets|Where-Object {$_.type-eq 'arabic_prayer'}).Count-eq 1-and @([CollectionQaNative]::Panels([uint32]$core.Id)).Count-eq 1} 'Prayer actual placement failed'
+ $prayer=@((State).widgets|Where-Object {$_.type-eq 'arabic_prayer'})[0]
+ if($prayer.prayerConfigured){throw 'Prayer widget guessed a location'}
+ # Use the real public reset-to-origin command before acquiring screenshots.
+ # The default fourth-card location intersects an unrelated hosted window on
+ # some runs. Do not touch that foreign window again or move native pixels.
+ $placement=Get-One 'Ouzen.Widget.Edit.Placement' $true
+ $placement.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ Invoke-Button (L 'Reset position' 'إعادة الموقع')
+ Wait-For {
+    $saved=@((State).widgets|Where-Object {$_.id-ceq$prayer.id})
+    $saved.Count-eq 1-and $saved[0].x-eq 32-and $saved[0].y-eq 40-and !$saved[0].prayerConfigured
+ } 'Public same-instance prayer reset-to-origin not saved'
+ Wait-For {
+    $windows=@([CollectionQaNative]::Panels([uint32]$core.Id));if($windows.Count-ne 1){return $false}
+    $r=[CollectionQaNative]::Bounds($windows[0]);$d=[CollectionQaNative]::GetDpiForWindow($windows[0])
+    $d-ge 48-and [Math]::Abs($r.Width-$prayer.width*$d/96)-le 2-and [Math]::Abs($r.Height-$prayer.height*$d/96)-le 2
+ } 'Actual prayer native size after reset mismatch'
+ Write-Host 'PASS public prayer reset to verified saved origin preserves same ID and unconfigured state'
+ $panel=([CollectionQaNative]::Panels([uint32]$core.Id))[0]
+ $ui.Refresh();$null=[CollectionQaNative]::ShowWindow($ui.MainWindowHandle,6)
+ Wait-For {[CollectionQaNative]::IsIconic($ui.MainWindowHandle)} 'Actual UI did not minimize'
+ Expose-NativePanel $panel ([uint32]$core.Id)
+ Capture-Owned 'Collection-AR-Prayer-Unconfigured' $panel ([uint32]$core.Id) $true
+ [CollectionQaNative]::Focus($ui.MainWindowHandle)
+ $section=Get-One 'Ouzen.Widget.Edit.Content' $true
+ $expand=$null
+ if(!$section.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$expand)){throw 'Actual content editor not expandable'}
+ $expand.Expand()
+ foreach($entry in @(@('prayerCity','QA location'),@('prayerLat','20'),@('prayerLon','30'),@('prayerOffset','120'))){
+    $input=Get-One ('Ouzen.Widget.Prayer.'+$entry[0]) $true 'Edit'
+    $value=$input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $value.SetValue($entry[1])
+ }
+ Invoke-Button 'Ouzen.Widgets.ApplyInstance' $true
+ Wait-For {
+    $saved=@((State).widgets|Where-Object {$_.id-ceq$prayer.id})
+    $saved.Count-eq 1-and $saved[0].prayerConfigured-and $saved[0].prayerCity-ceq 'QA location'-and $saved[0].prayerLat-eq 20-and $saved[0].prayerLon-eq 30-and $saved[0].prayerOffset-eq 120
+ } 'Actual prayer instance location not committed'
+ foreach($size in @(0,2)){
+    if($size-eq 2){
+      $small=Get-One 'Ouzen.Widgets.SizePreset.1' $true 'Button'
+      if($small.Current.IsEnabled){throw 'Dense prayer small preset should be unavailable'}
+      Invoke-Button 'Ouzen.Widgets.SizePreset.2' $true
+      Invoke-Button 'Ouzen.Widgets.ApplyInstance' $true
+      Wait-For {(@((State).widgets|Where-Object {$_.id-ceq$prayer.id})[0]).width-eq 236} 'Prayer medium preset not committed'
+    }
+    Wait-For {@([CollectionQaNative]::Panels([uint32]$core.Id)).Count-eq 1} 'Prayer native surface missing'
+    $panel=([CollectionQaNative]::Panels([uint32]$core.Id))[0]
+    $ui.Refresh();$null=[CollectionQaNative]::ShowWindow($ui.MainWindowHandle,6)
+    Wait-For {[CollectionQaNative]::IsIconic($ui.MainWindowHandle)} 'Actual UI did not minimize'
+    Expose-NativePanel $panel ([uint32]$core.Id)
+    Capture-Owned $(if($size-eq 2){'Collection-AR-Prayer-Compact'}else{'Collection-AR-Prayer-Native'}) $panel ([uint32]$core.Id) $true
+    [CollectionQaNative]::Focus($ui.MainWindowHandle)
+ }
+ # Bundled and system typeface choices belong only to this instance.
+ $advanced=Get-One 'Ouzen.Widget.Edit.Advanced' $true
+ $advanced.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ $font=Get-One 'Ouzen.Widget.ArabicFont' $true 'ComboBox'
+ $font.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ $family=Get-One 'Segoe UI' $false 'ListItem'
+ $family.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+ Invoke-Button 'Ouzen.Widgets.ApplyInstance' $true
+ Wait-For {(@((State).widgets|Where-Object {$_.id-ceq$prayer.id})[0]).font-ceq 'Segoe UI'} 'Arabic per-widget font did not persist'
+ $advanced=Get-One 'Ouzen.Widget.Edit.Advanced' $true
+ $advanced.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ $font=Get-One 'Ouzen.Widget.ArabicFont' $true 'ComboBox'
+ $selected=$font.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+ if($selected.Count-ne 1-or $selected[0].Current.Name-cne 'Segoe UI'){throw 'Recreated widget editor lost selected Arabic font'}
+ if(!(Reveal-Owned $font)){throw 'Actual Arabic font editor not visible'}
+ Capture-Owned 'Collection-AR-Widget-Font' $ui.MainWindowHandle ([uint32]$ui.Id)
+ foreach($n in @(1,2,3,4,5)){Invoke-Button (L 'Undo' 'تراجع');Start-Sleep -Milliseconds 350}
+ Wait-For {(Widget-Json (State).widgets)-ceq$before} 'Prayer Undo did not restore earlier list'
+ Wait-For {@([CollectionQaNative]::Panels([uint32]$core.Id)).Count-eq 0} 'Prayer fixture surface remained'
+ Invoke-Button 'Ouzen.Widgets.Library' $true
+ Invoke-Button (L 'Collections' 'المجموعات')
+ Invoke-Button (L 'Soft shapes' 'أشكال ناعمة')
+ Invoke-Button (L 'Dark' 'داكن')
+ Write-Host 'PASS actual prayer gallery, explicitly configured location, same instance, safe medium size and Undo'
+ # Verify the new shortcuts against actual public route selection, not
+ # keyboard injection or unverified external actions. Separate temporary
+ # instance because route navigation can clear the editor undo history.
+ Invoke-Button ("Ouzen.Widgets.CollectionFace.soft_shortcuts") $true
+ Wait-For {@((State).widgets|Where-Object {$_.type-eq 'soft_shortcuts'}).Count-eq 1-and @([CollectionQaNative]::Panels([uint32]$core.Id)).Count-eq 1} 'Soft shortcuts actual placement for route verification missing'
+ $routeWidget=@((State).widgets|Where-Object {$_.type-eq 'soft_shortcuts'})[0]
+ foreach($target in @(@{page='settings';x=.50},@{page='files';x=.82},@{page='widgets';x=.175})){
+   $ui=Exact-Proc 'Ouzen.Desktop.UI';if(!$ui){throw 'Actual UI lost before native shortcut route validation'}
+   $ui.Refresh();$null=[CollectionQaNative]::ShowWindow($ui.MainWindowHandle,6)
+   Wait-For {[CollectionQaNative]::IsIconic($ui.MainWindowHandle)} 'Actual UI did not minimize before native shortcut' 5
+   $panel=@([CollectionQaNative]::Panels([uint32]$core.Id))[0]
+   Expose-NativePanel $panel ([uint32]$core.Id)
+   Click-Panel $panel $target.x .49
+   Wait-For {
+      $actual=@(Find-Owned ("Ouzen.Nav."+$target.page) $true 'Button')
+      @($actual|Where-Object {$_.Current.ItemStatus-ceq (L 'Current page' 'الصفحة الحالية')}).Count-eq 1
+   } "Actual native soft shortcut did not open $($target.page)" 12
+   Write-Host "PASS actual native soft shortcut opened Ouzen $($target.page)"
+ }
+ if((Widget-Json @((State).widgets|Where-Object {$_.id-like 'legacy-*'}))-cne$before){throw 'Shortcut route altered legacy widgets'}
+ if(@((State).widgets|Where-Object {$_.id-ceq$routeWidget.id-and $_.enabled}).Count-ne 1){throw 'Shortcut route changed the same widget identity'}
+ Write-Host "PASS all 31 native previews × both appearances, 17 actual placements (old 8 + new 9), old native gestures and new selector/shortcut routes, legacy widgets preserved ($Language)"
 }finally{
  if($core -and !$core.HasExited){
   try{[CollectionQaNative]::CloseOwnedEngine([uint32]$core.Id);$null=$core.WaitForExit(20000)}catch{Write-Warning $_}

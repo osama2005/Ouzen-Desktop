@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
                 if (closed)
                     return;
                 db.Add(wall);
-                TrimWallpaperThumbnails();
+                if(added==0||IsGeneratedWallpaperCover(wall.Cover))TrimWallpaperThumbnails();
                 first ??= wall;
                 added++;
             }
@@ -203,7 +203,7 @@ internal sealed partial class MainWindow
         if(drop.Content is FontIcon dropGlyph)dropGlyph.Foreground=Brush(OnFill(fill));
         if (apply)
         {
-            main.BorderBrush = drop.BorderBrush = Brush("#496A98");
+            main.BorderBrush = drop.BorderBrush = Brush(fill);
             main.BorderThickness = new Thickness(1);
             drop.BorderThickness = new Thickness(0,1,1,1);
         }
@@ -233,7 +233,7 @@ internal sealed partial class MainWindow
             heading.Children.Add(head);
             Inspector(selectedWall);
             double h=Math.Clamp(WidthAvailable*.56,185,Math.Max(245,root.ActualHeight-375));
-            items.Children.Add(Tile(L("Preview","معاينة"),Round(Picture(selectedWall.Cover,h)),()=>Run(()=>Preview(selectedWall)),false,0));
+            items.Children.Add(Tile(L("Preview","معاينة"),WallpaperPreview(selectedWall,h,detail:true),()=>Run(()=>Preview(selectedWall)),false,0));
             var info=Stack(4);
             info.Children.Add(Txt(selectedWall.Name,20,true,fg,true));
             var detailMeta=TypeName(selectedWall.Type)+(selectedWall.Resolution.Length>0?" · "+selectedWall.Resolution:"");
@@ -245,7 +245,7 @@ internal sealed partial class MainWindow
             var others=list.Where(w=>w.Path!=selectedWall.Path).Take(4).ToArray();
             if(others.Length>0){
                 items.Children.Add(Txt(L("Other wallpapers","خلفيات أخرى"),15,true,fg,true));
-                items.Children.Add(Across(others.Select(w=>Tile(w.Name,Round(Picture(w.Cover,83)),()=>{vm.Selected=w;Draw();},false,0)),
+                items.Children.Add(Across(others.Select(w=>Tile(w.Name,WallpaperPreview(w,83),()=>{vm.Selected=w;Draw();},false,0)),
                     SectionColumns(WidthAvailable,135,4),10));
             }
             return;
@@ -343,7 +343,7 @@ internal sealed partial class MainWindow
         if (current < offset || current >= offset + batch)
             offset = current / batch * batch;
         double cellWidth = (WidthAvailable - (cols-1)*10) / cols;
-        double height = Math.Clamp(Math.Min(cellWidth * .69, (root.ActualHeight - (root.ActualWidth < 1350 ? 212 : 262)) / 3), 126, 260);
+        double height = Math.Clamp(Math.Min(cellWidth * .69, (root.ActualHeight - (root.ActualWidth < 1350 ? 212 : 262)) / 3), 148, 282);
         items.Children.Add(Across(list.Skip(offset).Take(batch).Select(w => Card(w, height)), cols));
         if (list.Count > batch)
         {
@@ -363,83 +363,96 @@ internal sealed partial class MainWindow
             items.Children.Add(pager);
         }
     }
+    static bool IsGeneratedWallpaperCover(string path) =>
+        !string.IsNullOrEmpty(path)&&ThumbnailCachePolicy.GeneratedName(Path.GetFileName(path))&&
+        string.Equals(Path.GetDirectoryName(path),Library.Cache,StringComparison.OrdinalIgnoreCase);
+    // Keep the displayed size separate from the decode request. Generated
+    // 520px thumbnails never need extra-large decodes; the existing shared
+    // bounded bitmap cache can therefore reuse the same source at each size.
+    // A missing/evicted still thumbnail uses the original file at a bounded
+    // decode width. Video thumbnails never open a video as an image.
+    FrameworkElement WallpaperPreview(Wall w,double height,double width=double.NaN,bool detail=false)
+    {
+        string cover=File.Exists(w.Cover)?w.Cover:w.Type=="video"?"":w.Path;
+        bool generated=IsGeneratedWallpaperCover(cover);
+        double decodeWidth=WallpaperPreviewBudget.RequestWidth(generated,height,width,detail);
+        var picture=Picture(cover,height,decodeWidth);
+        picture.Width=width;
+        picture.Stretch=Stretch.UniformToFill;
+        var view=new Grid{Height=height,Width=width,Background=Brush(elevated),CornerRadius=new(WorkspaceTileRadius)};
+        view.Children.Add(new Border{Child=Symbol(w.Type=="image"?"\uEB9F":"\uE714",27),
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center});
+        if(picture.Source!=null)view.Children.Add(picture);
+        return view;
+    }
     FrameworkElement Card(Wall w, double h)
     {
         bool selected = w.Path == vm.Selected?.Path;
         bool active = S.O("walls").Any(k => k.Value is Obj obj && obj.S("source", obj.S("path")) == w.Path);
-        var bg = new Grid { Background = Brush(elevated), Height = vm.ListMode ? 90 : h, CornerRadius = new CornerRadius(WorkspaceTileRadius) };
+        // Treat the image and its title as distinct areas. The footer always
+        // uses the interface palette instead of text over an opaque gradient.
+        // Keep the same selection, details, context menu and automation names.
+        double footer=Math.Max(57,Math.Ceiling(50*zoom));
+        double height=vm.ListMode?Math.Max(82,footer+16):Math.Max(h,footer+90);
+        var frame=new Grid{CornerRadius=new(WorkspaceTileRadius),Height=height,Background=Brush(surface)};
+        var bg=new Grid{CornerRadius=new(WorkspaceTileRadius)};
         double thumbWidth=vm.ListMode?Math.Clamp(WidthAvailable*.26,76,135):double.NaN;
-        var thumb = Picture(w.Cover,bg.Height,thumbWidth);
-        thumb.HorizontalAlignment = vm.ListMode ? (Ar?HorizontalAlignment.Right:HorizontalAlignment.Left) : HorizontalAlignment.Stretch;
-        UIElement cover=thumb;
-        if(thumb.Source==null){
-            var placeholder=new Border{Background=Brush(elevated),Child=Symbol(w.Type=="image"?"\uEB9F":"\uE714",26),
-                HorizontalAlignment=thumb.HorizontalAlignment};
-            if(vm.ListMode)placeholder.Width=thumbWidth;
-            cover=placeholder;
-        }
-        if(!vm.ListMode)bg.Children.Add(cover);
-        var text = Stack(2);text.FlowDirection=Reading;
-        string titleInk=vm.ListMode?fg:"#FFFFFF";
-        string metaInk=vm.ListMode?muted:"#EBEFF9";
-        text.Children.Add(Txt(w.Name, 15, true, titleInk));
-        var meta = Row(8);
-        if (w.Star) meta.Children.Add(Glyph("\uE735",12));
-        meta.Children.Add(Glyph(w.Type == "image" ? "\uEB9F" : w.Type=="video" ? "\uE768" : "\uE91B",13));
-        foreach (var g in meta.Children.OfType<FontIcon>()) g.Foreground = Brush(metaInk);
-        var quality = QualityLabel(w);
-        meta.Children.Add(Txt(TypeName(w.Type) + (quality.Length == 0 ? "" : "  ·  " + "\u2066" + quality + "\u2069"), 12, false, metaInk));
+        double photoHeight=vm.ListMode?height:height-footer;
+        var cover=WallpaperPreview(w,photoHeight,thumbWidth);
+        cover.HorizontalAlignment=vm.ListMode?(Ar?HorizontalAlignment.Right:HorizontalAlignment.Left):HorizontalAlignment.Stretch;
+        cover.VerticalAlignment=VerticalAlignment.Top;
+        bg.Children.Add(cover);
+        var text=Stack(3);text.FlowDirection=Reading;
+        text.Children.Add(Txt(w.Name,15,true,fg));
+        var meta=Row(6);
+        if(w.Star)meta.Children.Add(Glyph("\uE735",12));
+        meta.Children.Add(Glyph(w.Type=="image"?"\uEB9F":w.Type=="video"?"\uE768":"\uE91B",13));
+        foreach(var g in meta.Children.OfType<FontIcon>())g.Foreground=Brush(muted);
+        string quality=QualityLabel(w);
+        meta.Children.Add(Txt(TypeName(w.Type)+(quality.Length==0?"":" · \u2066"+quality+"\u2069"),12,false,muted));
         text.Children.Add(meta);
-        var shade = new LinearGradientBrush { StartPoint = new(0,0), EndPoint = new(0,1) };
-        shade.GradientStops.Add(new() { Color=Colour("#0C111C",0), Offset=0 });
-        shade.GradientStops.Add(new() { Color=Colour("#0C111C",218), Offset=.84 });
-        bg.Children.Add(new Border { Child = text, VerticalAlignment=vm.ListMode?VerticalAlignment.Stretch:VerticalAlignment.Bottom,
-            Padding = vm.ListMode?(Ar?new Thickness(38,10,thumbWidth+12,10):new Thickness(thumbWidth+12,10,38,10)):
-                (Ar?new Thickness(38,27,12,10):new Thickness(12,27,38,10)),
-            Background=vm.ListMode ? Brush(surface) : shade });
-        // In list mode the thumbnail and readable labels are separate.
-        if(vm.ListMode)bg.Children.Add(cover);
-        if (selected)
+        bg.Children.Add(new Border{Child=text,VerticalAlignment=vm.ListMode?VerticalAlignment.Center:VerticalAlignment.Bottom,
+            Height=vm.ListMode?double.NaN:footer,
+            Padding=vm.ListMode?(Ar?new Thickness(42,8,thumbWidth+12,8):new Thickness(thumbWidth+12,8,42,8)):
+                (Ar?new Thickness(42,6,12,6):new Thickness(12,6,42,6)),
+            Background=vm.ListMode?Brush("#000000",0):Brush(surface)});
+        if(selected)
         {
-            var check = Glyph("\uE73E",14);
-            check.Foreground = Brush(OnFill(accent));
-            bg.Children.Add(new Border { Background=Brush(accent), CornerRadius=new(15), Child=check, Width=29, Height=29,
-                HorizontalAlignment=HorizontalAlignment.Right, VerticalAlignment=VerticalAlignment.Top, Margin=new(10) });
+            var check=Glyph("\uE73E",14);check.Foreground=Brush(OnFill(WorkspacePrimaryFill));
+            bg.Children.Add(new Border{Background=Brush(WorkspacePrimaryFill),CornerRadius=new(14),Child=check,Width=27,Height=27,
+                HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new(9)});
         }
-        if (active)
+        if(active)
         {
-            var on = Glyph("\uE7F4",14);
-            on.Foreground = Brush("#FFFFFF");
-            var marker = new Border { Background=Brush("#197A52"), CornerRadius=new(14), Child=on, Width=28, Height=28,
-                HorizontalAlignment=HorizontalAlignment.Left, VerticalAlignment=VerticalAlignment.Top, Margin=new(9) };
-            bg.Children.Add(marker);
+            var on=Glyph("\uE7F4",14);on.Foreground=Brush("#FFFFFF");
+            bg.Children.Add(new Border{Background=Brush("#197A52"),CornerRadius=new(14),Child=on,Width=27,Height=27,
+                HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Margin=new(9)});
         }
-        var frame = new Grid { CornerRadius = new CornerRadius(WorkspaceTileRadius), Height=bg.Height };
         frame.Children.Add(bg);
-        var select = Act("", () => {
-            if (vm.Page == "home") { vm.Selected = w; gallery=false; vm.Filter="all"; vm.Navigate("walls"); }
-            else if (!selected) { vm.Selected=w; Draw(); }
-            else {wallDetail=true;JumpTop();}
+        var select=Act("",()=>{
+            if(vm.Page=="home"){vm.Selected=w;gallery=false;vm.Filter="all";vm.Navigate("walls");}
+            else if(!selected){vm.Selected=w;Draw();}
+            else{wallDetail=true;JumpTop();}
         });
-        select.HorizontalAlignment = HorizontalAlignment.Stretch;
-        select.VerticalAlignment = VerticalAlignment.Stretch;
-        select.Background = Brush("#000000",0);
-        select.CornerRadius = new CornerRadius(WorkspaceTileRadius);
-        select.BorderBrush = Brush(selected ? WorkspaceAccent : border);
-        select.BorderThickness = new Thickness(selected ? 3 : 1);
-        select.ContextFlyout = WallMenu(w);
-        Tip(select, w.Name + (active ? L(" · In use"," · قيد الاستخدام") : ""));
+        select.HorizontalAlignment=HorizontalAlignment.Stretch;
+        select.VerticalAlignment=VerticalAlignment.Stretch;
+        select.Background=Brush("#000000",0);
+        select.CornerRadius=new(WorkspaceTileRadius);
+        select.BorderBrush=Brush(selected?WorkspacePrimaryFill:border);
+        select.BorderThickness=new Thickness(selected?2:1);
+        select.ContextFlyout=WallMenu(w);
+        Tip(select,w.Name+(active?L(" · In use"," · قيد الاستخدام"):""));
         frame.Children.Add(select);
-        var menu = MakeButton("",false,null);
-        var menuIcon=Glyph("\uE712",16);menuIcon.Foreground=Brush(vm.ListMode?fg:"#FFFFFF");
+        var menu=MakeButton("",false,null);
+        var menuIcon=Glyph("\uE712",16);menuIcon.Foreground=Brush(fg);
         menu.Content=menuIcon;
-        menu.Foreground=Brush(vm.ListMode?fg:"#FFFFFF");
+        menu.Foreground=Brush(fg);
         menu.Background=Brush("#000000",0);
         menu.BorderThickness=new Thickness(0);
         menu.Padding=new Thickness(6);
         menu.HorizontalAlignment=Ar?HorizontalAlignment.Left:HorizontalAlignment.Right;
         menu.VerticalAlignment=VerticalAlignment.Bottom;
-        menu.Margin=Ar?new Thickness(7,0,0,12):new Thickness(0,0,7,12);
+        menu.Margin=Ar?new Thickness(7,0,0,10):new Thickness(0,0,7,10);
         Tip(menu,L("Wallpaper options","خيارات الخلفية"));
         menu.Flyout=WallMenu(w);
         frame.Children.Add(menu);
@@ -502,7 +515,7 @@ internal sealed partial class MainWindow
     void InlineChoice(StackPanel p, string label, string[] names, int current, Action<int> changed)
     {
         var c = new ComboBox { ItemsSource = names, SelectedIndex = Math.Max(0,current), Width = Math.Round((PanelWidth-40)*.51),
-            CornerRadius = new CornerRadius(6), Background = Brush(light ? "#F3F5F9" : "#30333C"), MinHeight=34 };
+            CornerRadius = new CornerRadius(6), Background = Brush(elevated), MinHeight=34 };
         Tip(c,label);
         c.SelectionChanged += (_,_) => { if (!rendering && c.SelectedIndex >= 0) changed(c.SelectedIndex); };
         p.Children.Add(Pair(Txt(label, 13, false, null, true), c, 4));
@@ -551,7 +564,7 @@ internal sealed partial class MainWindow
         }
         var o = wallOptions;
         var preview = Act("", () => Run(() => Preview(w)));
-        preview.Content = Round(Picture(w.Cover, Math.Round((PanelWidth - 41)*.6)));
+        preview.Content = WallpaperPreview(w, Math.Round((PanelWidth - 41)*.6));
         preview.Padding = new Thickness(0);
         preview.BorderThickness = new Thickness(0);
         preview.HorizontalContentAlignment = HorizontalAlignment.Stretch;

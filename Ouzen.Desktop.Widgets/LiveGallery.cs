@@ -28,30 +28,36 @@ internal sealed partial class MainWindow
         ("arabic_date","Arabic date","تاريخ عربي","\uE787"),
         ("arabic_dualdate","Arabic dual calendar","تاريخ ميلادي وهجري حسابي","\uE787"),
         ("arabic_month","Arabic month calendar","تقويم الشهر العربي","\uE8BF"),
+        ("arabic_prayer","Prayer times · calculated","مواقيت الصلاة · حسابية","\uE823"),
         ..CollectionWidgetDesigns.Definitions.Select(d=>(d.id,d.en,d.ar,d.glyph))];
-    static bool ArabicDesign(string id)=>id is "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month";
+    static bool ArabicDesign(string id)=>id is "arabic_weekday" or "arabic_clock" or "arabic_date" or "arabic_dualdate" or "arabic_month" or "arabic_prayer";
     static bool ArabicClockDesign(string id)=>id is "arabic_weekday" or "arabic_clock";
     static bool WideLiveDesign(string id)=>CollectionWidgetDesigns.Is(id)?CollectionWidgetDesigns.Size(id).width>CollectionWidgetDesigns.Size(id).height:id is "flip" or "trace" or "player" or "solar" or "stream" or
-        "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace" or "arabic_weekday" or "arabic_clock" or "arabic_dualdate";
+        "metro" or "bento" or "prism" or "matrixclock" or "zenplayer" or "terminaltrace" or "arabic_weekday" or "arabic_clock" or "arabic_dualdate" or "arabic_prayer";
     static bool LiveDesign(string id)=>LiveDesigns.Any(d=>d.id==id);
     bool liveMode, arabicMode,collectionMode;
     int collectionGroup;
     string Gesture(string id)=>id switch{
         "ref_mono_date"=>L("Click to switch weekday and month view.","انقر للتبديل بين اليوم والشهر."),
-        "ref_split_clock" or "ref_mono_modular" or "ref_block_dial" or "ref_bead_clock" or "ref_type_clock"=>L("Click to switch 12/24-hour local time.","انقر لتبديل نظام الوقت المحلي بين ١٢ و٢٤ ساعة."),
+        "ref_split_clock" or "ref_mono_modular" or "ref_block_dial" or "ref_bead_clock" or "ref_type_clock" or "soft_scallop_clock" or "soft_clock_card"=>L("Click to switch 12/24-hour local time.","انقر لتبديل نظام الوقت المحلي بين ١٢ و٢٤ ساعة."),
         "ref_neon_focus" or "ref_lcd_timer" or "ref_island_focus" or "ref_focus_blocks" or "ref_timer_island"=>L("Local focus countdown. Use Start/Pause and Reset; adjust minutes in Content.","عد تنازلي محلي للتركيز. أزرار البدء والإيقاف والتصفير؛ غيّر الدقائق من المحتوى."),
         "ref_dot_stopwatch"=>L("Local elapsed stopwatch. Start/Pause and Reset.","ساعة إيقاف محلية. البدء والإيقاف والتصفير."),
         "ref_breathe_square"=>L("Four 4-second breathing prompts. Start/Pause and Reset; a simple timing guide only.","أربع مراحل تنفّس مدة كل واحدة ٤ ثوانٍ. بدء وإيقاف وتصفير؛ دليل توقيت بسيط فقط."),
         "ref_water_color"=>L("Manually add/subtract 250 ml; stored locally. Set your own goal.","أضف أو اطرح ٢٥٠ مل يدويًا؛ يُحفظ محليًا. حدّد هدفك بنفسك."),
-        "ref_weather_color"=>L("Saved Open-Meteo snapshot with timestamp. Fetch explicitly in Content; no automatic weather or location.","قراءة محفوظة من Open-Meteo مع وقت الجلب. حدّثها بطلبك من المحتوى؛ لا طقس أو موقع تلقائي."),
+        "ref_weather_color" or "soft_weather_blob" or "soft_weather_tile" or "soft_weather_pill"=>L("Saved Open-Meteo snapshot with timestamp. Fetch explicitly in Content; no automatic weather or location.","قراءة محفوظة من Open-Meteo مع وقت الجلب. حدّثها بطلبك من المحتوى؛ لا طقس أو موقع تلقائي."),
         "ref_island_cpu"=>L("Click to switch CPU/RAM; real readings and recent measured history only.","انقر للتبديل بين المعالج والذاكرة؛ قراءات حقيقية وسجل قياس حديث فقط."),
-        "ref_island_media" or "ref_audio_island"=>L("System audio output bars and media keys; scroll for volume. No track metadata or microphone.","أعمدة صوت النظام وأزرار الوسائط؛ مرّر لتغيير الصوت. لا بيانات للمقطع ولا ميكروفون."),
+        "ref_island_media" or "ref_audio_island" or "soft_media_tile"=>L("System audio output bars and media keys; scroll for volume. No track metadata or microphone.","أعمدة صوت النظام وأزرار الوسائط؛ مرّر لتغيير الصوت. لا بيانات للمقطع ولا ميكروفون."),
         "ref_week_ribbon"=>L("Seven local dates with today highlighted. Scroll to browse weeks; click to return.","سبعة أيام محلية مع تحديد اليوم. مرّر لاستعراض الأسابيع وانقر للعودة."),
         "ref_ram_grid" or "ref_net_grid"=>L("Actual Windows measurements. Click to open system monitoring.","قياسات ويندوز الفعلية. انقر لفتح مراقبة النظام."),
-        "ref_battery_island"=>L("Actual battery reading; click for remaining time when reported. A dash means unavailable.","قراءة البطارية الفعلية؛ انقر للمدة المتبقية عند توفرها. الشرطة تعني غير متاح."),
+        "ref_battery_island" or "soft_battery_pill"=>L("Actual battery reading; click for remaining time when reported. A dash means unavailable.","قراءة البطارية الفعلية؛ انقر للمدة المتبقية عند توفرها. الشرطة تعني غير متاح."),
+        "soft_resource_dial"=>L("Click to cycle CPU, RAM and GPU. Actual Windows readings only; dash means unavailable.","انقر للتبديل بين المعالج والذاكرة والرسوميات. قياسات ويندوز فقط؛ الشرطة تعني عدم توفر القياس."),
+        "soft_shortcuts"=>L("Open Ouzen widgets, settings or files directly. Local shortcuts only.","افتح الويدجت أو إعدادات أوزن أو الملفات مباشرة. اختصارات محلية فقط."),
         "arabic_weekday" or "arabic_clock"=>L("Click to switch 12/24-hour time. Choose numerals, typography and seconds in settings.","انقر لتبديل نظام 12/24 ساعة. اختر الأرقام والخط والثواني من الإعدادات."),
         "arabic_month"=>L("Scroll to browse the Gregorian months; click center to return to today.","مرّر لتصفح الشهور الميلادية وانقر في الوسط للعودة إلى اليوم."),
         "arabic_dualdate"=>L("Gregorian date and calculated civil Hijri date; Hijri can differ from local observation.","التاريخ الميلادي والهجري الحسابي؛ قد يختلف الهجري عن الرؤية المحلية."),
+        "arabic_prayer"=>L("Choose city, coordinates and local UTC offset. Calculated estimates may differ from your mosque.","اختر المدينة والإحداثيات وفارق التوقيت عن UTC. المواقيت حسابية وقد تختلف عن المسجد المحلي."),
+        "ref_reactive_disc"=>L("Actual Windows output peak and history; motion stops when quiet. No track data or microphone.","مستوى صوت ويندوز وسجل القياس الفعلي؛ تتوقف الحركة عند السكون. لا بيانات مقطع ولا ميكروفون."),
+        "ref_liquid_audio"=>L("Actual Windows output peak and volume; volume and mute controls. No microphone or track data.","مستوى صوت ويندوز الفعلي والتحكم بمستوى الصوت والكتم. لا ميكروفون ولا بيانات مقطع."),
         "arabic_date"=>L("Local date with Arabic typography.","التاريخ المحلي بالخط العربي."),
         "instrument"=>L("Click to cycle CPU, RAM, and GPU. A dash means a reading is unavailable.","انقر للتبديل بين المعالج والذاكرة والرسوميات. الشرطة تعني عدم توفّر القياس."),
         "metro" or "matrixclock"=>L("Click to switch local time between 12 and 24 hours.","انقر للتبديل بين عرض الوقت المحلي بنظام 12 أو 24 ساعة."),
@@ -78,9 +84,11 @@ internal sealed partial class MainWindow
         var key=(id,dark,Ar);
         var wrapper=new Grid();
         var wide=WideLiveDesign(id);
-        var configured=instance!=null&&CollectionWidgetDesigns.Is(id);
+        var configured=instance!=null;
         var dimensions=CollectionWidgetDesigns.Size(id);
-        wrapper.Width=wide?268:198;wrapper.Height=CollectionWidgetDesigns.Is(id)?wrapper.Width*dimensions.height/dimensions.width:wide?114:198;
+        wrapper.Width=wide?268:198;
+        wrapper.Height=configured?wrapper.Width*Math.Clamp(instance!.I("height",120),52,1600)/Math.Clamp(instance.I("width",260),96,1600):
+            CollectionWidgetDesigns.Is(id)?wrapper.Width*dimensions.height/dimensions.width:id=="arabic_prayer"?174:wide?114:198;
         wrapper.Children.Add(image);
         if(!configured&&thumbs.TryGetValue(key,out var prior)){image.Source=prior.image;ready?.Invoke();}
         image.Loaded+=async (_,_)=>{
@@ -92,7 +100,7 @@ internal sealed partial class MainWindow
                 var request=new Obj{{"cmd","livePreview"},{"type",id},{"night",dark}};
                 if(configured){
                     var config=new Obj();
-                    foreach(var name in new[]{"style","bg","fg","accent","font","text","widgetTheme","radius","size","minutes","amount","goal","code","island","clock12","seconds"})
+                    foreach(var name in new[]{"style","bg","fg","accent","font","text","widgetTheme","radius","size","minutes","amount","goal","code","island","clock12","seconds","controlStyle","width","height","arabicDigits","prayerConfigured","prayerCity","prayerLat","prayerLon","prayerOffset","prayerMethod","prayerAsr"})
                         if(instance![name]!=null)config[name]=instance[name]!.DeepClone();
                     request["config"]=config;
                 }
@@ -100,7 +108,7 @@ internal sealed partial class MainWindow
                 if(closed||!image.IsLoaded)return;
                 int w=frame.I("width"),h=frame.I("height");
                 byte[] data=Convert.FromBase64String(frame.S("pixels"));
-                if(w<1||w>320||h<1||h>208||data.Length!=w*h*4)throw new InvalidDataException("Frame size");
+                if(w<1||w>(configured?480:360)||h<1||h>(configured?480:360)||data.Length!=w*h*4)throw new InvalidDataException("Frame size");
                 var bmp=new WriteableBitmap(w,h);
                 using(var stream=bmp.PixelBuffer.AsStream())stream.Write(data);
                 bmp.Invalidate();

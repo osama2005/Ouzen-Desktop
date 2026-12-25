@@ -118,8 +118,12 @@ internal sealed partial class MainWindow
     Grid DockPreview(Obj model, double height)
     {
         var stage=new Grid { Height=height,CornerRadius=new(12),Background=Brush(surface),FlowDirection=FlowDirection.LeftToRight };
-        stage.Background=Brush(light?"#DFE7FB":"#232F49");
+        stage.Background=Brush(elevated);
+        stage.BorderBrush=Brush(border);stage.BorderThickness=new Thickness(1);
         var rail=Row(Math.Clamp(model.I("spacing",14),4,30));
+        var dockInk=model.B("replaceBar")?"#FFFFFF":model.S("fg","#F4F5F7");
+        var dockFace=model.B("replaceBar")?"modern":model.S("style","modern");
+        var tileTone=dockFace switch {"keycaps"=>"#3C4048","ember"=>"#32231C","prism"=>"#FAD7E4",_=>""};
         int dim=Math.Clamp(model.I("icon",42),20,68);
         var pins=model.A("items").Select(v=>v?.ToString()??"").Where(s=>s.Length>0).ToArray();
         var folderRows=DockFolderModels(model).Take(12).Select(f=>(Name:f.S("name"),ID:f.S("id"),Pins:f.A("items").Select(v=>v?.ToString()??"").Where(v=>pins.Contains(v,StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())).Where(f=>f.Pins.Length>=2).ToArray();
@@ -129,46 +133,70 @@ internal sealed partial class MainWindow
         foreach(var item in previewItems.Take(10)){
                 var path=item.Path;
                 FrameworkElement icon=item.Folder?Symbol("\uE8B7",dim,"#F7C356"):ItemIcon(path,dim);
+                var hitArea=new Grid{Width=dim+10,Height=dim+10,Background=Brush("#FFFFFF",0)};
+                icon.HorizontalAlignment=HorizontalAlignment.Center;icon.VerticalAlignment=VerticalAlignment.Center;
+                if(tileTone.Length>0){hitArea.Background=Brush(tileTone,dockFace=="prism"?(byte)175:(byte)255);hitArea.CornerRadius=new(6);hitArea.BorderThickness=new Thickness(1);hitArea.BorderBrush=Brush(dockFace=="ember"?"#FFD39B":dockFace=="prism"?"#FFF2EE":"#7C818C",150);}
+                hitArea.Children.Add(icon);
                 void ScaleIcon(bool entered){
                     try {
                         var visual=ElementCompositionPreview.GetElementVisual(icon);
                         if(!IsMotionAllowed){visual.StopAnimation("Scale");visual.Scale=System.Numerics.Vector3.One;return;}
                         visual.CenterPoint=new((float)dim/2,(float)dim/2,0);
                         var animation=visual.Compositor.CreateVector3KeyFrameAnimation();
-                        var factor=entered&&model.B("zoom",true)?1.14f:1f;
+                        var factor=entered&&model.B("zoom",true)?1.12f:1f;
                         animation.Duration=TimeSpan.FromMilliseconds(170);
                         animation.InsertKeyFrame(1,new System.Numerics.Vector3(factor,factor,1),
                             visual.Compositor.CreateCubicBezierEasingFunction(new(.2f,.7f),new(.24f,1)));
                         visual.StartAnimation("Scale",animation);
                     }catch(Exception ex){Program.Log("Dock preview motion unavailable "+ex.Message);}
                 }
-                icon.PointerEntered+=(_,_)=>ScaleIcon(true);
-                icon.PointerExited+=(_,_)=>ScaleIcon(false);
-                icon.PointerCanceled+=(_,_)=>ScaleIcon(false);
+                hitArea.PointerEntered+=(_,_)=>ScaleIcon(true);
+                hitArea.PointerExited+=(_,_)=>ScaleIcon(false);
+                hitArea.PointerCanceled+=(_,_)=>ScaleIcon(false);
                 if(DockLabelMode(model)!="hidden"){
                     var labelled=Stack(1);
-                    labelled.Children.Add(icon);
+                    labelled.Children.Add(hitArea);
                     bool web=path.StartsWith("http:",StringComparison.OrdinalIgnoreCase)||path.StartsWith("https:",StringComparison.OrdinalIgnoreCase);
                     var label=item.Folder?item.Label:web?path:(Path.GetFileNameWithoutExtension(path)??path);
-                    var labelView=CenterLabel(label.Length>15?label[..15]+"…":label,10);
+                    var labelView=CenterLabel(label.Length>15?label[..15]+"…":label,10,false,dockInk);
                     if(DockLabelMode(model)=="hover"){
-                        labelView.Opacity=0;icon.PointerEntered+=(_,_)=>labelView.Opacity=1;icon.PointerExited+=(_,_)=>labelView.Opacity=0;icon.PointerCanceled+=(_,_)=>labelView.Opacity=0;
+                        labelView.Opacity=0;hitArea.PointerEntered+=(_,_)=>labelView.Opacity=1;hitArea.PointerExited+=(_,_)=>labelView.Opacity=0;hitArea.PointerCanceled+=(_,_)=>labelView.Opacity=0;
                     }
                     labelled.Children.Add(labelView);
                     rail.Children.Add(labelled);
-                } else rail.Children.Add(icon);
+                } else rail.Children.Add(hitArea);
             }
-        if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,"#FFFFFF"));
-        if(model.B("replaceBar"))rail.Children.Insert(0,Symbol("\uE782",23,"#FFFFFF"));
-        else if(model.B("quickSearch"))rail.Children.Add(Symbol("\uE721",dim*.65,"#FFFFFF"));
+        if(rail.Children.Count==0)rail.Children.Add(Txt(L("Add shortcuts in Items","أضف اختصارات من العناصر"),14,false,dockInk));
+        if(model.B("replaceBar"))rail.Children.Insert(0,Symbol("\uE782",23,dockInk));
+        else if(model.B("quickSearch"))rail.Children.Add(Symbol("\uE721",dim*.65,dockInk));
+        if(model.B("desktopOnly",true)&&!model.B("replaceBar")&&model.S("controlStrip","off") is not "off")
+        {
+            var captions=model.S("controlStrip") switch {
+                "system"=>new[]{"−","— %","+ ",L("Mute","كتم"),L("Settings","إعدادات"),L("Explorer","مستكشف")},
+                "media"=>new[]{"⏮","⏯","⏭","−","— %","+",L("Mute","كتم")},
+                "colorful"=>new[]{L("Home","رئيسية"),L("Walls","خلفيات"),L("Widgets","ويدجت"),L("Files","ملفات"),L("Stats","موارد"),L("Themes","ثيمات")},
+                _=>Array.Empty<string>()};
+            var colors=new[]{"#A73C52","#8453B8","#3B64A4","#17798C","#277F71","#737C28"};
+            for(int k=0;k<captions.Length;k++)
+                rail.Children.Add(new Border{CornerRadius=new(4),Padding=new Thickness(8,5,8,5),
+                    Background=Brush(model.S("controlStrip")=="colorful"?colors[k%colors.Length]:"#333A46"),
+                    Child=Txt(captions[k],12,true,"#FFFFFF"),Opacity=model.S("controlStrip")=="media"&&k<3?.45:1});
+        }
         if(model.B("replaceBar")||model.B("showClock"))
-            rail.Children.Add(Txt(DateTime.Now.ToString(model.B("clock12")?"hh:mm tt":"HH:mm",new CultureInfo(Ar?"ar-EG":"en-US")),17,true,"#FFFFFF"));
-        var color=model.B("replaceBar")?"#111825":model.S("bg","#0A1426");
+            rail.Children.Add(Txt(DateTime.Now.ToString(model.B("clock12")?"hh:mm tt":"HH:mm",new CultureInfo(Ar?"ar-EG":"en-US")),17,true,dockInk));
+        var color=model.B("replaceBar")?"#111825":model.S("bg","#20242E");
         var plate=new Border {Child=rail,Padding=new Thickness(17,11,17,11),CornerRadius=new(model.B("replaceBar")?0:model.B("capsule")?dim+22:Math.Clamp(model.I("radius",17),0,90)),
-            Background=Brush(color,model.B("replaceBar")?(byte)255:(byte)Math.Clamp(model.I("opacity",95)*2.35,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush("#B3C7EF",95)};
+            Background=Brush(color,model.B("replaceBar")?(byte)255:(byte)Math.Clamp(model.I("opacity",95)*2.55,30,255)),BorderThickness=new Thickness(1),BorderBrush=Brush(border,170)};
+        if(dockFace=="prism"){
+            var gradient=new LinearGradientBrush{StartPoint=new Windows.Foundation.Point(0,0),EndPoint=new Windows.Foundation.Point(1,1)};
+            gradient.GradientStops.Add(new GradientStop{Color=Colour(color,(byte)Math.Clamp(model.I("opacity",95)*2.55,30,255)),Offset=0});
+            gradient.GradientStops.Add(new GradientStop{Color=Colour("#F6D5B5",190),Offset=.48});
+            gradient.GradientStops.Add(new GradientStop{Color=Colour("#9F9CE4",210),Offset=1});
+            plate.Background=gradient;plate.BorderBrush=Brush("#FFF2EE",170);
+        }else if(dockFace is "keycaps" or "ember")plate.BorderBrush=Brush(dockFace=="ember"?"#FFD39B":"#7C818C");
         var side=model.B("replaceBar")?"bottom":model.S("side","bottom");
         if(side is "left" or "right")rail.Orientation=Orientation.Vertical;
-        var box=new Viewbox{Child=plate,Stretch=Stretch.Uniform,MaxHeight=side is "left" or "right"?height-15:dim+30,MaxWidth=side is "left" or "right"?dim+44:double.PositiveInfinity,Margin=new Thickness(22),
+        var box=new Viewbox{Child=plate,Stretch=Stretch.Uniform,MaxHeight=side is "left" or "right"?height-15:dim+(DockLabelMode(model)=="hidden"?32:50),MaxWidth=side is "left" or "right"?dim+44:double.PositiveInfinity,Margin=new Thickness(22),
             HorizontalAlignment=side=="left"?HorizontalAlignment.Left:side=="right"?HorizontalAlignment.Right:HorizontalAlignment.Center,
             VerticalAlignment=side=="bottom"?VerticalAlignment.Bottom:side=="top"?VerticalAlignment.Top:VerticalAlignment.Center};
         stage.Children.Add(box);
@@ -204,8 +232,8 @@ internal sealed partial class MainWindow
             await CommitDock();
         }));
         var replacementOnly=Stack(6);
-        top.Children.Add(Hint(L("Floating dock keeps the Windows taskbar unchanged. Replacement is optional and only applied with your changes.",
-            "الشريط العائم يترك شريط مهام ويندوز كما هو. الاستبدال اختياري ويعمل فقط عند تطبيق التعديلات.")));
+        top.Children.Add(Hint(L("Your shortcuts, your dock. Windows taskbar stays unchanged by default.",
+            "اختصاراتك في شريطك، وشريط ويندوز يبقى كما هو افتراضيًا.")));
         ToggleSwitch? replacementToggle=null;
         var desktopToggle=Toggle(top,L("Desktop only (never above apps)","سطح المكتب فقط (لا يظهر فوق التطبيقات)"),draft.B("desktopOnly",true),v=>{
             draft["desktopOnly"]=v;
@@ -220,8 +248,8 @@ internal sealed partial class MainWindow
             RenderPreview();
         });
         replacementToggle.IsEnabled=!draft.B("desktopOnly",true);
-        top.Children.Add(Hint(L("Desktop-only restores the original Windows taskbar. Turn it off to intentionally opt into overlay/adaptive mode or replacement. Right-click your own dock to customize or remove an icon; drag a normal local app shortcut to pin it.",
-            "سطح المكتب فقط يُبقي شريط ويندوز الأصلي. أوقفه لاختيار الظهور فوق التطبيقات أو التكيّف أو الاستبدال صراحةً. انقر بالزر الأيمن على شريط أوزن للتخصيص أو إزالة أيقونة واسحب اختصار تطبيق محلي لتثبيته.")));
+        top.Children.Add(Hint(L("Right-click the dock to customize or remove an icon (the app stays installed). Drag a local app shortcut onto the dock to pin it. Desktop-only keeps the Windows taskbar. Turn it off to choose overlay or replacement.",
+            "انقر بالزر الأيمن للتخصيص أو إزالة أيقونة دون حذف التطبيق. اسحب اختصار تطبيق محلي لتثبيته. وضع سطح المكتب فقط يبقي شريط ويندوز الأصلي؛ أوقفه لاختيار الظهور فوق التطبيقات أو الاستبدال.")));
         Bool(replacementOnly,L("Bring compatible Windows taskbar pins","إظهار اختصارات شريط ويندوز المتوافقة"),draft,"importWindowsPins",true);
         replacementOnly.Children.Add(Hint(L("Ouzen Start searches installed apps. The Windows key stays with Windows. Only the visible main bottom taskbar can be replaced; secondary taskbars, system tray and notifications are not copied. Use Restore on the bar to switch back.","قائمة أوزن تبحث في التطبيقات المثبتة. مفتاح ويندوز يضل يفتح قائمة ويندوز. الاستبدال للشريط الرئيسي الظاهر أسفل الشاشة فقط؛ أشرطة الشاشات الثانية ومنطقة الساعة والإشعارات ما بتنتقل. اضغط استعادة على الشريط للرجوع.")));
         replacementOnly.Children.Add(Hint(L("Compatible shortcut files are read when the dock loads. Some Microsoft Store, system and policy pins are not exposed by Windows; the original pins and ordering are never changed.","بيقرأ الشريط الاختصارات المتوافقة وقت التحميل. ويندوز ما بيوفّر بعض اختصارات المتجر والنظام والسياسات، وترتيب اختصاراتك الأصلية ما بيتغيّر.")));
@@ -241,7 +269,11 @@ internal sealed partial class MainWindow
         string[] names=Ar?["عام","المظهر","السلوك","العناصر","متقدمة"]:["General","Style","Behavior","Items","Advanced"];
         if(!ids.Contains(tab))tab="general";
         items.Children.Add(FilterBar(names[..ids.Length],Array.IndexOf(ids,tab),i=>{dockDraftOnTabChange=ids[i] is "items" or "more"?null:draft;tab=ids[i];Draw();}));
-        if(tab=="items"&&active!=null){DockFolders(active);Links(active,true);return;}
+        if(tab=="items"&&active!=null){
+            items.Children.Add(Hint(L("Add or remove shortcuts here, or drag local app shortcuts directly onto the desktop dock. Removing a pin never deletes the original.",
+                "أضف الاختصارات أو أزلها هنا، أو اسحب اختصار تطبيق محلي إلى الشريط مباشرةً. إزالة الاختصار لا تحذف الملف الأصلي.")));
+            DockFolders(active);Links(active,true);return;
+        }
         if(tab=="more"&&active!=null){EditPanel(active,true,false);Links(active,true);return;}
         var a=Stack(13);var b=Stack(13);
         if(tab=="general")
@@ -276,7 +308,7 @@ internal sealed partial class MainWindow
             FloatingOption(a); FloatingOption(b);
             a.Children.Add(Txt(L("Style","النمط"),15,true));
             var choices=new List<UIElement>();
-            var captions=Ar?new[]{"حديث","ماك","بسيط","عائم","شفاف","زجاجي","مضغوط","مستدير","كلاسيكي","بلا حدود"}:DockStyles;
+            var captions=Ar?new[]{"حديث","ماك","بسيط","عائم","شفاف","زجاجي","مضغوط","مستدير","كلاسيكي","بلا حدود","مفاتيح فحمية","جمر برتقالي","زجاج طيفي"}:DockStyles.Take(10).Concat(new[]{"Charcoal keys","Orange ember","Prism glass"}).ToArray();
             void StylesList()
             {
                 choices.Clear();
@@ -292,7 +324,8 @@ internal sealed partial class MainWindow
                     sample.Children.Add(CenterLabel(captions[n],12));
                     choices.Add(Tile(captions[n],sample,()=>{
                         draft["style"]=DockStyles[n];draft["bg"]=Swatches[n];
-                        draft["border"]=n is 1 or 5;draft["shadow"]=n is 1 or 3;
+                        draft["border"]=n is 1 or 5 or 10 or 11 or 12;draft["shadow"]=n is 1 or 3 or 10 or 11;
+                        if(n>=10)draft["fg"]=n==12?"#22243A":"#F4F5F7";
                         draft["radius"]=n switch{7=>42,8=>2,1=>23,_=>14};
                         StylesList();RenderPreview();
                     },draft.S("style","modern")==DockStyles[n],7));
@@ -303,6 +336,11 @@ internal sealed partial class MainWindow
             StylesList();
             RangeControl(b,L("Opacity","نسبة الظهور"),draft,"opacity",98,12,100,"%",_=>RenderPreview());
             ColorChoices(b,L("Background","الخلفية"),draft,"bg","#20242E");
+            var stripModes=new[]{"off","system","media","colorful"};
+            Select(b,L("Control strip (desktop-only)","شريط تحكم (لسطح المكتب فقط)"),Ar?new[]{"بلا شريط","النظام والصوت","الوسائط والصوت","اختصارات ملونة"}:
+                new[]{"None","System and sound","Media and sound","Colorful shortcuts"},Math.Max(0,Array.IndexOf(stripModes,draft.S("controlStrip","off"))),
+                n=>{draft["controlStrip"]=stripModes[n];RenderPreview();});
+            b.Children.Add(Hint(L("Choose a strip, then Apply. Audio uses the current Windows output; media transport is unavailable without verified session support. Existing app shortcuts stay on the dock. The strip only appears in desktop-only mode.","اختر شريط التحكم ثم طبّق. الصوت يستخدم مخرج ويندوز الحالي؛ أزرار التنقل في الوسائط غير متاحة دون دعم جلسة وسائط موثّق. تبقى اختصاراتك محفوظة، ويظهر شريط التحكم فقط في وضع سطح المكتب.")));
             FloatingOption(Toggle(b,L("Floating capsule","كبسولة عائمة"),draft.B("capsule"),v=>{draft["capsule"]=v;RenderPreview();}));
         }
         if(tab=="behavior")

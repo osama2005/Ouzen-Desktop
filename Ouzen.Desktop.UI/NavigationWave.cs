@@ -68,10 +68,13 @@ internal sealed partial class MainWindow
             var bounds=selected.TransformToVisual(navigationTrack).TransformBounds(
                 new Rect(0,0,selected.ActualWidth,selected.ActualHeight));
             if(bounds.Width<=1||bounds.Height<=1)return;
-            var layout=VisualDesignLogic.NeonWaveLayout(bounds.Left,bounds.Width,navigationTrack.ActualWidth,Ar);
-            double tail=layout.Tail,w=layout.Width,x=layout.X;
-            double y=bounds.Top-1;
-            double h=Math.Max(bounds.Height+4,navigationTrack.ActualHeight-y);
+            // Reference underline occupies the selected tab only. Preserve
+            // actual route geometry, physical RTL mapping and render-thread glide.
+            double w=Math.Max(8,Math.Min(bounds.Width-10,navigationTrack.ActualWidth));
+            double x=Math.Clamp(bounds.Left+(bounds.Width-w)/2,0,Math.Max(0,navigationTrack.ActualWidth-w));
+            double tail=0;
+            double y=bounds.Bottom+1;
+            double h=Math.Max(5,Math.Min(9,navigationTrack.ActualHeight-y));
             bool sameShape=Math.Abs(w-previousWaveWidth)<.15&&Math.Abs(h-previousWaveHeight)<.15&&
                 Math.Abs(tail-previousWaveTail)<.15&&previousWaveRtl==Ar;
             bool sameX=Math.Abs(x-previousWaveX)<.15;
@@ -130,7 +133,7 @@ internal sealed partial class MainWindow
                         visual.Compositor.CreateCubicBezierEasingFunction(new(.16f,.76f),new(.24f,1f)));
                     move.InsertKeyFrame(1,new((float)x,0,0),
                         visual.Compositor.CreateCubicBezierEasingFunction(new(.20f,.75f),new(.26f,1f)));
-                    move.Duration=TimeSpan.FromMilliseconds(305);
+                    move.Duration=TimeSpan.FromMilliseconds(260);
                     visual.Properties.StartAnimation("Translation",move);
                 }
                 else
@@ -215,24 +218,19 @@ internal sealed partial class MainWindow
     }
     static PathGeometry WaveGeometry(double width,double height,double buttonHeight,double tail,bool rtl)
     {
-        // The single tail begins as a thin light line at the bottom rail,
-        // widens towards the capsule, then mirrors in the physical LTR track.
-        double bh=buttonHeight+2;
-        double r=Math.Min(21,bh/2);
-        Point P(double x,double y)=>new(rtl?x:width-x,y);
-        var f=new PathFigure{StartPoint=P(0,height-1),IsClosed=true,IsFilled=true};
+        // Thin, tapered sine ribbon from the approved Minimal reference.
+        // Mirrors with reading direction, without extending into another tab.
+        double cy=Math.Clamp(height*.52,2,height-2);
+        double edge=Math.Clamp(height*.19,1,1.7);
+        double a=Math.Max(1.3,height*.33);
+        Point P(double x,double y)=>new(rtl?width-x:x,y);
+        var f=new PathFigure{StartPoint=P(0,cy),IsClosed=true,IsFilled=true};
         void C(double x1,double y1,double x2,double y2,double x3,double y3)=>f.Segments.Add(
             new BezierSegment{Point1=P(x1,y1),Point2=P(x2,y2),Point3=P(x3,y3)});
-        void L(double x,double y)=>f.Segments.Add(new LineSegment{Point=P(x,y)});
-        C(tail*.28,height-1,tail*.55,height-5,tail*.74,height-5);
-        C(tail*.90,height-5,tail*.98,bh*.64,tail+1,bh*.53);
-        C(tail+8,4,tail+15,1,tail+r,1);
-        L(width-r-1,1);
-        C(width-7,1,width-1,8,width-1,bh*.48);
-        C(width-1,bh-9,width-8,bh,width-r-1,bh);
-        L(tail+r,bh);
-        C(tail+12,bh,tail+4,bh+3,tail*.84,height-2);
-        C(tail*.64,height-1,tail*.25,height-.9,0,height-1);
+        C(width*.25,cy-a,width*.37,cy-a,width*.50,cy);
+        C(width*.67,cy+a,width*.80,cy+a,width,cy);
+        C(width*.77,cy+a+edge,width*.64,cy+a+edge,width*.50,cy+edge);
+        C(width*.35,cy-a+edge,width*.20,cy-a+edge,0,cy);
         var g=new PathGeometry();g.Figures.Add(f);return g;
     }
 }

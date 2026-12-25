@@ -359,12 +359,31 @@ index 2cf6422..a029e1e 100644
 -                    tray.show_info("PecoFence", &text, true);
 +                    tray.show_info("Ouzen Desktop", &text, true);
 diff --git a/crates/app/src/app/ipc.rs b/crates/app/src/app/ipc.rs
-index e2501a2..2bb170b 100644
+index e2501a2..ef17e59 100644
 --- a/crates/app/src/app/ipc.rs
 +++ b/crates/app/src/app/ipc.rs
-@@ -2110,0 +2111 @@ impl App {
+@@ -1297,0 +1298,18 @@ impl App {
++            Method::RulesActivate => {
++                let entries = shell::enumerate_desktop();
++                let plan = self.state.plan_activation_rules(&entries);
++                if plan.is_empty() {
++                    return Ok(mutation(false, None, json!({"moved":0})));
++                }
++                // Unlike the general CLI Apply Now operation, activation
++                // refuses to move anything if it cannot retain the rollback.
++                let backup = self.auto_snapshot().ok_or_else(|| IpcError::new(
++                    ErrorCode::LimitReached, "No snapshot space; automatic organization did not run"))?;
++                let moved = self.state.apply_rule_plan(plan).moved;
++                self.refresh_all();
++                self.schedule_save();
++                self.push_settings_state();
++                tracing::info!(moved, snapshot=%backup, "Ouzen explicit activation organized inbox");
++                Ok(mutation(moved > 0, Some(backup), json!({"moved": moved})))
++            }
++
+@@ -2110,0 +2129 @@ impl App {
 +            review_minutes: rules.review_minutes,
-@@ -2428,0 +2430,3 @@ impl App {
+@@ -2428,0 +2448,3 @@ impl App {
 +        if self.protected_fence(id) {
 +            return Err(unsupported("Unlock the fence before deleting it."));
 +        }
@@ -949,7 +968,7 @@ index 041e63c..c2fddf4 100644
 -            .title("PecoFence search")
 +            .title("Ouzen Desktop — Search")
 diff --git a/crates/app/src/settings_host.rs b/crates/app/src/settings_host.rs
-index bc07f48..72b4312 100644
+index bc07f48..5b92a6e 100644
 --- a/crates/app/src/settings_host.rs
 +++ b/crates/app/src/settings_host.rs
 @@ -21,2 +21,32 @@ use windows_webview::{Controller, Environment, EnvironmentOptions, WebView};
@@ -1131,7 +1150,7 @@ index bc07f48..72b4312 100644
 -        let _ = window::set_window_bounds(hwnd, r.left, r.top, r.right - r.left, r.bottom - r.top);
 +    pub fn place_beside(&self, _fence: RECT) {
 +        // Inline panel remains within the Ouzen host.
-@@ -1314,0 +1362,28 @@ impl SettingsHost {
+@@ -1314,0 +1362,30 @@ impl SettingsHost {
 +    /// Browser-computed skin confirmation, accepted only for our latest
 +    /// validated parent palette. Fixed bounded log fields support hosted QA.
 +    pub fn report_ouzen_skin(&self, v: &serde_json::Value) {
@@ -1143,12 +1162,14 @@ index bc07f48..72b4312 100644
 +        let is=|key:&str,value:&str|a.get(key).and_then(|v|v.as_str())==Some(value);
 +        let alias=|font:&str|if font=="Harmattan"{"Ouzen Harmattan".to_string()}else{font.to_string()};
 +        let font_ok=|key:&str,font:&str|a.get(key).and_then(|v|v.as_str()).is_some_and(|x|x.len()<300&&x.contains(&alias(font)));
-+        if a.get("light").and_then(|v|v.as_bool())==Some(skin.light)&&is("background",&skin.background)
++        let body_size=a.get("bodySize").and_then(|v|v.as_f64());
++        let scale_ok=body_size.is_some_and(|px| (px-14.0*(f64::from(skin.scale)/100.0)).abs()<0.3);
++        if scale_ok&&a.get("light").and_then(|v|v.as_bool())==Some(skin.light)&&is("background",&skin.background)
 +            &&is("accent",&skin.accent)&&is("primary",&skin.primary)&&font_ok("bodyFont",&skin.body_font)
 +            &&is("glowColor",&skin.glow_color)&&a.get("glow").and_then(|v|v.as_bool())==Some(!skin.contrast&&skin.glow_intensity>0) {
 +            let rtl=a.get("rtl").and_then(|v|v.as_bool()).unwrap_or(false);
 +            let heading=font_ok("headingFont",&skin.heading_font);
-+            tracing::info!(light=skin.light,background=%skin.background,accent=%skin.accent,primary=%skin.primary,body_font=%skin.body_font,heading_font=%skin.heading_font,heading,rtl,glow_color=%skin.glow_color,glow_intensity=skin.glow_intensity,"Ouzen organizer browser skin drawn");
++            tracing::info!(light=skin.light,background=%skin.background,accent=%skin.accent,primary=%skin.primary,body_font=%skin.body_font,heading_font=%skin.heading_font,heading,rtl,glow_color=%skin.glow_color,glow_intensity=skin.glow_intensity,scale=skin.scale,"Ouzen organizer browser skin drawn");
 +        }
 +    }
 +
@@ -1160,9 +1181,9 @@ index bc07f48..72b4312 100644
 +        }
 +    }
 +
-@@ -1315,0 +1391 @@ impl SettingsHost {
+@@ -1315,0 +1393 @@ impl SettingsHost {
 +        if self.ready { apply_ouzen_skin(self.window.hwnd(), &self.state, true); }
-@@ -1447 +1523,50 @@ fn apply_theme(hwnd: HWND, state: &Rc<RefCell<HostState>>, mode: ThemeMode, mica
+@@ -1447 +1525,50 @@ fn apply_theme(hwnd: HWND, state: &Rc<RefCell<HostState>>, mode: ThemeMode, mica
 -        let _ = c.set_default_background_color(page_background(mode, mica));
 +        let _ = c.set_default_background_color(ouzen_background(&state.borrow(), mode, mica));
 +    }
@@ -1215,7 +1236,7 @@ index bc07f48..72b4312 100644
 +            }
 +        }
 diff --git a/crates/app/src/state.rs b/crates/app/src/state.rs
-index 5ed1283..bbb952a 100644
+index 5ed1283..4a4bfa6 100644
 --- a/crates/app/src/state.rs
 +++ b/crates/app/src/state.rs
 @@ -239,4 +239,5 @@ fn portable_config_dir() -> PathBuf {
@@ -1248,7 +1269,25 @@ index 5ed1283..bbb952a 100644
 +        }
 @@ -1406,0 +1422 @@ impl AppState {
 +        if self.first_run { self.config.rules.keep_updated = false; }
-@@ -4638,0 +4655,17 @@ mod tests {
+@@ -3358 +3374 @@ impl AppState {
+-    fn apply_rule_plan(&mut self, plan: Vec<PlannedRuleMove>) -> Refiled {
++    pub(crate) fn apply_rule_plan(&mut self, plan: Vec<PlannedRuleMove>) -> Refiled {
+@@ -3477,0 +3494,14 @@ impl AppState {
++    /// Explicit host activation is deliberately narrower than native Apply Now:
++    /// never disturb an existing group, locked fence, manually pinned location,
++    /// namespace item, portal, tool or smart view. The native plan and apply live
++    /// on one UI thread, so a second CLI request cannot alter the plan mid-batch.
++    pub(crate) fn plan_activation_rules(&self, entries: &[DesktopEntry]) -> Vec<PlannedRuleMove> {
++        let Some(inbox) = self.inbox_id() else { return Vec::new(); };
++        let Some(source) = self.fence(inbox).filter(|f| !f.locked) else { return Vec::new(); };
++        self.plan_rules(entries, false).into_iter().filter(|m| {
++            m.from == Some(inbox)
++                && source.items.iter().any(|r| r.item_id == m.item && r.assigned_by != AssignedBy::User)
++                && self.fence(m.to).is_some_and(|f| f.kind == FenceKind::Virtual && f.holds_items() && !f.locked)
++        }).collect()
++    }
++
+@@ -4638,0 +4669,17 @@ mod tests {
 +    #[test]
 +    fn fresh_ouzen_layout_requires_opt_in_for_automatic_routing_and_scheduled_review() {
 +        let mut state = test_state();
@@ -1266,21 +1305,70 @@ index 5ed1283..bbb952a 100644
 +        assert_eq!(state.config.fence_of_item(0, id), Some(inbox), "preview must not apply");
 +    }
 +
-@@ -5914,0 +5948,2 @@ mod tests {
+@@ -5914,0 +5962,2 @@ mod tests {
 +        // Exercise the original automatic routing behavior after explicit opt-in.
 +        state.config.rules.keep_updated = true;
-@@ -5986,0 +6022,2 @@ mod tests {
+@@ -5986,0 +6036,2 @@ mod tests {
 +        // Exercise the original automatic routing behavior after explicit opt-in.
 +        state.config.rules.keep_updated = true;
-@@ -6075,0 +6113,2 @@ mod tests {
+@@ -6043,0 +6095,41 @@ mod tests {
++    #[test]
++    fn explicit_activation_only_routes_unlocked_unpinned_inbox_and_restores_snapshot() {
++        use pecofence_core::rules::Rule;
++        let mut state = test_state();
++        let inbox = state.inbox_id().unwrap();
++        let docs = state.new_fence("Docs", rect(0, 0, 300, 200)).unwrap();
++        let locked = state.new_fence("Locked", rect(310, 0, 610, 200)).unwrap();
++        let prior = state.new_fence("Prior", rect(620, 0, 920, 200)).unwrap();
++        state.fence_mut(locked).unwrap().locked = true;
++        state.config.rules.keep_updated = false;
++        let entries = [desktop_entry("sort.pdf"), desktop_entry("pinned.pdf"),
++            desktop_entry("prior.pdf"), desktop_entry("protected.txt")];
++        state.sync_desktop(&entries);
++        let lookup = |s: &AppState, name: &str| s.item_id_for_path(&PathBuf::from(format!("C:/Users/Me/Desktop/{name}"))).unwrap();
++        let sort = lookup(&state,"sort.pdf");
++        let pinned = lookup(&state,"pinned.pdf");
++        let prior_item = lookup(&state,"prior.pdf");
++        let protected = lookup(&state,"protected.txt");
++        state.fence_mut(inbox).unwrap().items.iter_mut().find(|r| r.item_id==pinned).unwrap().assigned_by=AssignedBy::User;
++        state.config.assign(0, prior_item, prior, AssignedBy::Migration).unwrap();
++        state.config.rules.list.insert(0, Rule::new("Docs",Target::Fence(docs),vec![Cond::Ext(vec!["pdf".into()])]));
++        state.config.rules.list.insert(0, Rule::new("Locked",Target::Fence(locked),vec![Cond::Ext(vec!["txt".into()])]));
++        let plan=state.plan_activation_rules(&entries);
++        assert_eq!(plan.len(),1);
++        assert_eq!(plan[0].item,sort);
++        state.fence_mut(inbox).unwrap().locked=true;
++        assert!(state.plan_activation_rules(&entries).is_empty());
++        state.fence_mut(inbox).unwrap().locked=false;
++        let backup=state.save_snapshot("before activation");
++        assert_eq!(state.apply_rule_plan(plan).moved,1);
++        assert_eq!(state.config.fence_of_item(0,sort),Some(docs));
++        assert_eq!(state.config.fence_of_item(0,pinned),Some(inbox));
++        assert_eq!(state.config.fence_of_item(0,prior_item),Some(prior));
++        assert_eq!(state.config.fence_of_item(0,protected),Some(inbox));
++        assert!(state.plan_activation_rules(&entries).is_empty());
++        assert!(state.restore_snapshot(backup));
++        assert_eq!(state.config.fence_of_item(0,sort),Some(inbox));
++        assert_eq!(state.config.fence_of_item(0,prior_item),Some(prior));
++        assert!(!state.config.rules.keep_updated);
++    }
++
+@@ -6075,0 +6168,2 @@ mod tests {
 +        // Exercise the original automatic routing behavior after explicit opt-in.
 +        state.config.rules.keep_updated = true;
-@@ -6154,0 +6194,2 @@ mod tests {
+@@ -6154,0 +6249,2 @@ mod tests {
 +        // Exercise the original automatic routing behavior after explicit opt-in.
 +        state.config.rules.keep_updated = true;
-@@ -6338,0 +6380,2 @@ mod tests {
+@@ -6338,0 +6435,2 @@ mod tests {
 +        // Exercise the original automatic routing behavior after explicit opt-in.
 +        state.config.rules.keep_updated = true;
+diff --git a/crates/cli/src/cli.rs b/crates/cli/src/cli.rs
+index b4e49dc..3cfca4f 100644
+--- a/crates/cli/src/cli.rs
++++ b/crates/cli/src/cli.rs
+@@ -512,0 +513,2 @@ pub enum RuleCmd {
++    /// On explicit Ouzen activation, sort unlocked inbox icons and save a layout snapshot first.
++    Activate,
 diff --git a/crates/cli/src/client.rs b/crates/cli/src/client.rs
 index 7184c93..91fa183 100644
 --- a/crates/cli/src/client.rs
@@ -1288,6 +1376,17 @@ index 7184c93..91fa183 100644
 @@ -276 +276 @@ mod tests {
 -            .strip_prefix(r"\\.\pipe\PecoFenceArabic.")
 +            .strip_prefix(r"\\.\pipe\OuzenOrganizer.")
+diff --git a/crates/cli/src/describe.rs b/crates/cli/src/describe.rs
+index e16da4d..841f681 100644
+--- a/crates/cli/src/describe.rs
++++ b/crates/cli/src/describe.rs
+@@ -269,0 +270,6 @@ pub const COMMANDS: &[Entry] = &[
++    entry!(
++        "rule activate",
++        Some("rules.activate"),
++        "Sort only unlocked inbox icons from an explicit Ouzen activation with a required undo snapshot; no file moves",
++        "pecofence-cli rule activate"
++    ),
 diff --git a/crates/cli/src/local.rs b/crates/cli/src/local.rs
 index 29ca1df..6cbe214 100644
 --- a/crates/cli/src/local.rs
@@ -1333,6 +1432,12 @@ index 29ca1df..6cbe214 100644
 @@ -308 +299 @@ mod tests {
 -        assert!(config.ends_with("PecoFence\\config.json"), "{config:?}");
 +        assert!(config.ends_with("OrganizerEngine\\config.json"), "{config:?}");
+diff --git a/crates/cli/src/run.rs b/crates/cli/src/run.rs
+index 4d7d5e8..108a434 100644
+--- a/crates/cli/src/run.rs
++++ b/crates/cli/src/run.rs
+@@ -812,0 +813 @@ fn run_rule(ctx: &Ctx, cmd: RuleCmd) -> Result<Reply, IpcError> {
++        RuleCmd::Activate => ctx.call(Method::RulesActivate),
 diff --git a/crates/core/src/brand.rs b/crates/core/src/brand.rs
 index a3bc1a7..b57a277 100644
 --- a/crates/core/src/brand.rs
@@ -1460,6 +1565,17 @@ index 4c0d7b8..004ab95 100644
 @@ -539,0 +540,2 @@ pub struct RuleListDto {
 +    #[serde(default)]
 +    pub review_minutes: u32,
+diff --git a/crates/ipc/src/lib.rs b/crates/ipc/src/lib.rs
+index 20121d0..793fa6e 100644
+--- a/crates/ipc/src/lib.rs
++++ b/crates/ipc/src/lib.rs
+@@ -304,0 +305,4 @@ pub enum Method {
++    /// One explicit Ouzen activation: sorted unlocked inbox memberships only,
++    /// requiring a recoverable native snapshot before moving any icon.
++    #[serde(rename = "rules.activate")]
++    RulesActivate,
+@@ -798,0 +803 @@ mod tests {
++            Method::RulesActivate,
 diff --git a/crates/platform/src/desktop.rs b/crates/platform/src/desktop.rs
 index 7f7c70d..dfe4acd 100644
 --- a/crates/platform/src/desktop.rs
@@ -3300,18 +3416,18 @@ index 0864551..f4d332c 100644
 +  };
 +  const text = source => messages[source] ?? brandedBare(source);
 diff --git a/ui/settings.html b/ui/settings.html
-index 9ea3c72..bdb0161 100644
+index 9ea3c72..56f3c0c 100644
 --- a/ui/settings.html
 +++ b/ui/settings.html
 @@ -23 +23 @@
 -<title>PecoFence 设置</title>
 +<title>Ouzen Desktop Organizer</title>
-@@ -796,0 +797,49 @@
+@@ -796,0 +797,68 @@
 +
 +  /* Ouzen host skin: the original control tree, IDs, locale and handlers
 +     remain intact. Only presentation follows the parent application. */
-+  :root.ouzen-skin { --r-card: max(12px,var(--ouzen-radius)); --r-control: var(--ouzen-radius);
-+    --glass-highlight: transparent; --shadow: 0 8px 24px #00000025; }
++  :root.ouzen-skin { --r-card: max(10px,min(16px,var(--ouzen-radius))); --r-control: max(8px,min(12px,var(--ouzen-radius)));
++    --glass-highlight: transparent; --shadow: 0 6px 18px #0000001c; }
 +  :root.ouzen-skin body { font-family: var(--ouzen-body), "Segoe UI", var(--font-cjk), sans-serif; background: var(--sheet); font-size: calc(14px * var(--ouzen-scale)); line-height: 1.5; }
 +  :root.ouzen-skin h1, :root.ouzen-skin h2, :root.ouzen-skin h3, :root.ouzen-skin .brand-name { font-family: var(--ouzen-heading),var(--ouzen-body),"Segoe UI",sans-serif; }
 +  :root.ouzen-skin .t, :root.ouzen-skin .nav-text { font-size: calc(14px * var(--ouzen-scale)); line-height:1.45; }
@@ -3320,10 +3436,19 @@ index 9ea3c72..bdb0161 100644
 +  :root.ouzen-skin[dir=rtl] .t, :root.ouzen-skin[dir=rtl] .nav-text { font-size:calc(16px * var(--ouzen-scale)); }
 +  :root.ouzen-skin[dir=rtl] .s { font-size:calc(15px * var(--ouzen-scale)); }
 +  :root.ouzen-skin .app > nav { border-inline-end: 1px solid var(--line); background: var(--ouzen-surface); }
-+  :root.ouzen-skin nav a { border:1px solid transparent; border-radius: 999px; min-height: 38px; }
-+  :root.ouzen-skin nav a.sel { color: var(--ouzen-on-primary); background: var(--ouzen-primary); font-weight: 600; }
-+  :root.ouzen-skin nav a.sel:hover { background: color-mix(in srgb,var(--ouzen-primary) 91%,var(--ouzen-surface)); }
-+  :root.ouzen-skin nav a[aria-current=page]::after { display:none; }
++  :root.ouzen-skin .brand { padding-block: 6px 12px; }
++  :root.ouzen-skin nav a { border:1px solid transparent; border-radius: var(--r-control); min-height: 38px; }
++  /* Quiet selection for the nested settings rail; primary actions/toggles
++     retain the full Ouzen accent fill. Direction comes from logical CSS. */
++  :root.ouzen-skin nav a.sel { color: color-mix(in srgb,var(--ouzen-accent) 78%,var(--text));
++    background:color-mix(in srgb,var(--ouzen-accent) 10%,var(--ouzen-surface));
++    border-color:color-mix(in srgb,var(--ouzen-accent) 28%,var(--line)); font-weight:600; }
++  :root.ouzen-skin nav a.sel:hover { background:color-mix(in srgb,var(--ouzen-accent) 15%,var(--ouzen-surface)); }
++  :root.ouzen-skin nav a[aria-current=page]::after { display:block; width:3px; inset-block:9px; background:var(--ouzen-accent); }
++  :root.ouzen-skin main { padding-block: 16px 24px; }
++  :root.ouzen-skin .page-header { margin-block: 2px 12px; }
++  :root.ouzen-skin h3 { margin-block: 19px 8px; font-weight:600; }
++  :root.ouzen-skin .page-header + h3 { margin-block-start:8px; }
 +  /* Optional static accent halo; parent decides effective strength. No
 +     idle timer, animated shadow or change to native fence materials. */
 +  :root.ouzen-skin.ouzen-glow nav a.sel,
@@ -3335,8 +3460,17 @@ index 9ea3c72..bdb0161 100644
 +    :root.ouzen-skin.ouzen-glow button.accent:not(:disabled) {box-shadow:none;}
 +  }
 +  :root.ouzen-skin .brand-mark { color: var(--ouzen-accent); }
-+  :root.ouzen-skin .card { border-color: var(--card-stroke); margin-bottom: 6px; }
++  :root.ouzen-skin .card { border-color: var(--card-stroke); margin-bottom: 6px; min-height:60px;
++    padding-block:10px; gap:8px 16px; }
++  :root.ouzen-skin .card .l { gap:12px; }
++  :root.ouzen-skin .card.child, :root.ouzen-skin .rows > .card { min-height:50px; }
 +  :root.ouzen-skin .group > .card, :root.ouzen-skin .rows > .card { margin:0; }
++  :root.ouzen-skin .page > .actions { display:flex; flex-wrap:wrap; gap:8px; margin-block:0 12px; }
++  @media (max-width: 680px) {
++    :root.ouzen-skin main { padding-inline: 12px; }
++    :root.ouzen-skin .card { padding-inline:12px; }
++    :root.ouzen-skin .card.child, :root.ouzen-skin .rows > .card { padding-inline-start:32px; }
++  }
 +  :root.ouzen-skin button.accent:not(:disabled), :root.ouzen-skin .toggle.on:not([aria-disabled=true]) { background: var(--ouzen-primary); border-color: var(--ouzen-primary); color: var(--ouzen-on-primary); }
 +  :root.ouzen-skin button.accent:not(:disabled):hover, :root.ouzen-skin .toggle.on:not([aria-disabled=true]):hover { background: color-mix(in srgb,var(--ouzen-primary) 90%,var(--ouzen-surface)); }
 +  :root.ouzen-skin .toggle.on::after { background: var(--ouzen-on-primary); }
@@ -3352,36 +3486,37 @@ index 9ea3c72..bdb0161 100644
 +    --wall:var(--native-wall); --accent:var(--native-accent); --text:var(--native-text);
 +  }
 +  @media (forced-colors: active) {
-+    :root.ouzen-skin nav a.sel { background:Highlight;color:HighlightText; }
++    :root.ouzen-skin nav a.sel { background:Highlight;color:HighlightText;border-color:Highlight; }
++    :root.ouzen-skin nav a[aria-current=page]::after { background:HighlightText; }
 +    :root.ouzen-skin :focus-visible { outline-color:Highlight; }
 +    :root.ouzen-skin button.accent:not(:disabled), :root.ouzen-skin .toggle.on:not([aria-disabled=true]) { background:Highlight;color:HighlightText;border-color:Highlight; }
 +  }
-@@ -804,2 +853,2 @@
+@@ -804,2 +872,2 @@
 -      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M27 8H14a6 6 0 0 0-6 6v13M37 8h13a6 6 0 0 1 6 6v13M8 37v13a6 6 0 0 0 6 6h13M56 37v13a6 6 0 0 1-6 6H37" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><rect x="22" y="22" width="8" height="8" rx="2" fill="currentColor"/><rect x="35" y="22" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="22" y="35" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="35" y="35" width="8" height="8" rx="2" fill="currentColor"/></svg>
 -      <span class="brand-name">PecoFence</span>
 +      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="organizerNavMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#393A3A"/><stop offset="1" stop-color="#171A1B"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#organizerNavMark)"/><rect x="2.7" y="2.7" width="58.6" height="58.6" rx="13.3" fill="none" stroke="#5B5D5B" stroke-width="1.2"/><rect x="11" y="11" width="42" height="34" rx="10" fill="#E8FF39"/><rect x="17" y="17" width="30" height="22" rx="4.5" fill="#25292A"/><rect x="21" y="21" width="9" height="14" rx="2" fill="#EFEDE1"/><rect x="33" y="21" width="10" height="6" rx="1.8" fill="#E8FF39"/><rect x="33" y="29" width="10" height="6" rx="1.8" fill="#8F9B59"/><path d="M29 44.4h6v5.1h7.2a2.5 2.5 0 0 1 0 5H21.8a2.5 2.5 0 0 1 0-5H29z" fill="#E8FF39"/></svg>
 +      <span class="brand-name">Ouzen Desktop</span>
-@@ -837 +886 @@
+@@ -837 +905 @@
 -      <div class="card"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
-@@ -839,2 +888,2 @@
+@@ -839,2 +907,2 @@
 -        <div class="card"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
 -        <div class="card child" id="quitCard" hidden><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
 +        <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
 +        <div class="card child" id="quitCard" hidden style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
-@@ -846 +895 @@
+@@ -846 +914 @@
 -        <div class="card child" id="keepIconsCard"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
 +        <div class="card child" id="keepIconsCard" style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
-@@ -954,0 +1004 @@
+@@ -954,0 +1023 @@
 +      <div class="actions"><button id="ouzenNewFence">新建栅栏</button><button id="ouzenNewSmart">新建智能栅栏…</button><button id="ouzenNewPortal">在此显示文件夹…</button></div>
-@@ -1049,0 +1100 @@
+@@ -1049,0 +1119 @@
 +      <div class="card"><div class="l"><span class="ic">&#xE823;</span><div><div class="t">计划整理预览</div><div class="s">按间隔检查建议，不会自动应用；在下方预览并确认。</div><div class="s keep" id="scheduledReviewStatus"></div></div></div><select data-bind="rules.reviewMinutes"><option value="0">关</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>
-@@ -1180,2 +1231,2 @@
+@@ -1180,2 +1250,2 @@
 -        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M27 8H14a6 6 0 0 0-6 6v13M37 8h13a6 6 0 0 1 6 6v13M8 37v13a6 6 0 0 0 6 6h13M56 37v13a6 6 0 0 1-6 6H37" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><rect x="22" y="22" width="8" height="8" rx="2" fill="currentColor"/><rect x="35" y="22" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="22" y="35" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="35" y="35" width="8" height="8" rx="2" fill="currentColor"/></svg>
 -        <div><div class="name">PecoFence <span id="ver"></span></div><div class="s">开源的 Windows 桌面整理工具</div><div class="s">Apache 2.0 许可证</div><div class="s" id="memDetail">—</div></div>
 +        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="organizerAboutMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#393A3A"/><stop offset="1" stop-color="#171A1B"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#organizerAboutMark)"/><rect x="2.7" y="2.7" width="58.6" height="58.6" rx="13.3" fill="none" stroke="#5B5D5B" stroke-width="1.2"/><rect x="11" y="11" width="42" height="34" rx="10" fill="#E8FF39"/><rect x="17" y="17" width="30" height="22" rx="4.5" fill="#25292A"/><rect x="21" y="21" width="9" height="14" rx="2" fill="#EFEDE1"/><rect x="33" y="21" width="10" height="6" rx="1.8" fill="#E8FF39"/><rect x="33" y="29" width="10" height="6" rx="1.8" fill="#8F9B59"/><path d="M29 44.4h6v5.1h7.2a2.5 2.5 0 0 1 0 5H21.8a2.5 2.5 0 0 1 0-5H29z" fill="#E8FF39"/></svg>
 +        <div><div class="name">Ouzen Desktop</div><div class="s">Ouzen Desktop 内的桌面整理</div><div class="s" id="engineAttribution"><span>原始开源整理引擎：PecoFence</span> <span id="ver" class="keep"></span></div><div class="s" id="engineLicense">Apache 2.0 许可证</div><div class="s" id="memDetail">—</div></div>
-@@ -1183,7 +1234,8 @@
+@@ -1183,7 +1253,8 @@
 -      <div class="card" id="updateCard" hidden><div class="l"><span class="ic">&#xE895;</span><div><div class="t">更新</div><div class="s keep" id="updateStatus"></div></div></div><div class="actions"><button id="updateSite" hidden>打开下载页</button><button id="updateAction"></button></div></div>
 -      <div class="card" id="updateAutoCard" hidden><div class="l"><span class="ic">&#xE823;</span><div><div class="t">自动检查更新</div><div class="s">每天检查一次有没有新版本，有新版本时提醒一次</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autoCheckUpdates"></div></div>
 -      <div class="card"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
@@ -3397,9 +3532,9 @@ index 9ea3c72..bdb0161 100644
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE734;</span><div><div class="t">喜欢 PecoFence 吗？</div><div class="s">你的支持能让更多人发现它。</div></div></div><button id="starRepo">在 GitHub 点 Star</button></div>
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE896;</span><div class="t">更新</div></div><button id="forkReleases">打开下载页</button></div>
 +      <div hidden style="display:none!important">
-@@ -1210,0 +1263 @@
+@@ -1210,0 +1282 @@
 +      </div>
-@@ -1251,0 +1305,72 @@
+@@ -1251,0 +1324,72 @@
 +  let ouzenSkin = null;
 +  const localFontNames = new Set(["Segoe UI","Harmattan","Noto Naskh Arabic","Aref Ruqaa","Ruqaa","Diwan Thuluth","Thuluth"]);
 +  const skinHex = /^#[0-9a-f]{6}$/i;
@@ -3426,7 +3561,7 @@ index 9ea3c72..bdb0161 100644
 +      light:r.classList.contains('light'),background:c.getPropertyValue('--sheet').trim(),
 +      accent:c.getPropertyValue('--accent').trim(),primary:c.getPropertyValue('--ouzen-primary').trim(),
 +      glowColor:c.getPropertyValue('--ouzen-glow').trim(),glow:r.classList.contains('ouzen-glow'),
-+      bodyFont:body.fontFamily,headingFont:heading?getComputedStyle(heading).fontFamily:"",
++      bodyFont:body.fontFamily,bodySize:parseFloat(body.fontSize),headingFont:heading?getComputedStyle(heading).fontFamily:"",
 +      rtl:r.dir==='rtl'
 +    }});
 +  }
@@ -3472,47 +3607,47 @@ index 9ea3c72..bdb0161 100644
 +    } catch (_) {send({type:'ouzenFontUnavailable',weight:m.weight});}
 +  }
 +  applyOuzenSkin(window.OUZEN_SKIN);
-@@ -1421 +1546 @@
+@@ -1421 +1565 @@
 -    document.documentElement.classList.toggle('liquid-glass', glass);
 +    document.documentElement.classList.toggle('liquid-glass', glass && !ouzenSkin);
-@@ -1512 +1637 @@
+@@ -1512 +1656 @@
 -    const mode = document.documentElement.classList.contains('light') ? 'light' : 'dark';
 +    const mode = state.themeMode === 'light' ? 'light' : 'dark';
-@@ -2893 +3018 @@
+@@ -2893 +3037 @@
 -      demo.style.setProperty('--mini-panel', values.opacity === 'solid' ? 'var(--card)' : '');
 +      demo.style.setProperty('--mini-panel', values.opacity === 'solid' ? (ouzenSkin ? 'var(--native-card)' : 'var(--card)') : '');
-@@ -2944,0 +3070,2 @@
+@@ -2944,0 +3089,2 @@
 +    for (const name of ['ouzenNewFence','ouzenNewSmart','ouzenNewPortal'])
 +      document.getElementById(name).onclick = () => send({ type: 'action', name });
-@@ -3585,0 +3713,4 @@
+@@ -3585,0 +3732,4 @@
 +  function renderScheduledReview(count) {
 +    const status = document.getElementById('scheduledReviewStatus');
 +    status.textContent = count == null ? '' : tf("计划预览：{0} 个建议，点击预览查看。", String(count));
 +  }
-@@ -4442 +4573 @@
+@@ -4442 +4592 @@
 -    w.innerHTML = `<h2>${esc(isNew ? t("新建智能栅栏") : t("编辑智能栅栏"))}</h2>`
 +    w.innerHTML = `<h2><span class="smart-ouzen-brand">Ouzen Desktop</span> · ${esc(isNew ? t("新建智能栅栏") : t("编辑智能栅栏"))}</h2>`
-@@ -4559 +4690,5 @@
+@@ -4559 +4709,5 @@
 -    if (m.type === 'state') {
 +    if (m.type === 'ouzenSkin') {
 +      applyOuzenSkin(m.skin);
 +    } else if (m.type === 'ouzenFont') {
 +      void loadOuzenFont(m);
 +    } else if (m.type === 'state') {
-@@ -4587,3 +4722,3 @@
+@@ -4587,3 +4741,3 @@
 -      const modeChanged = root.classList.contains('light') !== (m.themeMode === 'light');
 -      if (modeChanged || (m.accent && root.style.getPropertyValue('--accent') !== m.accent)) root.classList.remove('ready');
 -      document.documentElement.classList.toggle('light', m.themeMode === 'light');
 +      const modeChanged = !ouzenSkin && root.classList.contains('light') !== (m.themeMode === 'light');
 +      if (modeChanged || (!ouzenSkin && m.accent && root.style.getPropertyValue('--accent') !== m.accent)) root.classList.remove('ready');
 +      document.documentElement.classList.toggle('light', ouzenSkin ? ouzenSkin.light : m.themeMode === 'light');
-@@ -4593 +4728 @@
+@@ -4593 +4747 @@
 -      if (m.accent) {
 +      if (m.accent && !ouzenSkin) {
-@@ -4596,0 +4732 @@
+@@ -4596,0 +4751 @@
 +      if (ouzenSkin) {updateNativePreviewTokens();requestAnimationFrame(reportOuzenSkin);}
-@@ -4607,0 +4744 @@
+@@ -4607,0 +4763 @@
 +      renderScheduledReview(m.scheduledReviewCount);
-@@ -4617,0 +4755,2 @@
+@@ -4617,0 +4774,2 @@
 +    } else if (m.type === 'scheduledReview') {
 +      state.scheduledReviewCount = m.count; renderScheduledReview(m.count);

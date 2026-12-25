@@ -244,9 +244,20 @@ try{
  if($preview.Current.Name-ne (L 'No wallpaper selected in Ouzen' 'لم تُحدّد خلفية في أوزن')){throw 'Unexpected default wallpaper preview; fixture seeded none'}
  $previewBounds=$preview.Current.BoundingRectangle
  $widget=Bounds 'Ouzen.Home.AddWidget';$wall=Bounds 'Ouzen.Home.ChangeWallpaper';$org=Bounds 'Ouzen.Home.Organize'
- if($previewBounds.Left-ge $widget.Left -or $widget.Top-ge $wall.Top -or $wall.Top-ge $org.Top){throw 'Expected physical left desktop preview and ordered right quick actions'}
+ if(($Language-eq'ar'-and$previewBounds.Left-le$widget.Left)-or($Language-eq'en'-and$previewBounds.Left-ge$widget.Left)-or
+    $wall.Top-ge$widget.Top-or$widget.Top-ge$org.Top){throw 'Expected mirrored actual desktop preview and wallpaper/widgets/organize quick actions'}
+ $customize=Get-One 'Ouzen.Home.Customize' $true 'Button'
+ if(!$customize.Current.IsEnabled){throw 'Actual desktop preview customization unavailable'}
  Capture-Owned 'Dashboard-Wide' $u.MainWindowHandle ([uint32]$u.Id)
- Write-Host 'PASS actual wide dashboard ordering and honest empty preview'
+ Write-Host 'PASS actual wide Minimal dashboard ordering and honest empty preview'
+ foreach($key in @('Wallpaper','Widgets','Dock')){
+  $action=Get-One ("Ouzen.Home.Status."+$key+".Open") $true 'Button'
+  if(!$action.Current.IsEnabled){throw "Actual workspace status action unavailable: $key"}
+ }
+ foreach($state in @((L 'Not selected in Ouzen' 'لم تُحدّد في أوزن'),(L 'None active' 'لا توجد مفعّلة'),(L 'Not active' 'غير مفعّل'))){
+  Get-One $state $false 'Text'|Out-Null
+ }
+ Write-Host 'PASS genuine empty configuration status and all three enabled actions'
  $cpu=Get-One 'Ouzen.Home.CpuReading' $true 'Text'
  Wait-For {
   try{(Get-One 'Ouzen.Home.CpuReading' $true 'Text').Current.Name -match '^(100|[0-9]{1,2})%$'}catch{$false}

@@ -1,11 +1,13 @@
 #include "Client.hpp"
+#include "Routes.hpp"
 #include <commdlg.h>
 #include <array>
 namespace ouzen::quick {
 constexpr auto ClassName = L"Ouzen.Desktop.Quick";
 constexpr UINT Done = WM_APP + 16, Route = WM_APP + 17, Stop = WM_APP + 18;
 constexpr int PageCount = 6, W = 794, H = 520;
-bool groupsRoute = false;
+int fullRoute = -1, launchedRoute = -1;
+uint64_t routeReadyDeadline=0;
 int page = 0, dpi = 96, revisionNow = 0;
 bool connected = false, busy = false, exitAfter = false, closingUI = false, waiting = false, modern = false;
 bool trayAvailable = false;
@@ -24,7 +26,6 @@ struct Action {
     std::function<void()> invoke;
 };
 vector<Action> actions;
-const wchar_t *pages[] = {L"home", L"walls", L"widgets", L"dock", L"profiles", L"settings"};
 const wchar_t *names[] = {L"Home", L"Wallpapers", L"Widgets", L"Dock & groups", L"Profiles", L"Settings"};
 const wchar_t *arabic[] = {L"الرئيسية", L"الخلفيات", L"الويدجت", L"الشريط والملفات", L"الأوضاع", L"الإعدادات"};
 const wchar_t *label(int i) {
@@ -417,7 +418,7 @@ void paint(HDC dc) {
     auto ir = rect(17, 24, 34, 34);
     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, colors.fg);
-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.12.0", L"واجهة خفيفة  ·  1.12.0"), regular, colors.muted);
+    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.13.0", L"واجهة خفيفة  ·  1.13.0"), regular, colors.muted);
     drawText(dc, rect(235, 20, 402, 45), label(page), title, colors.fg);
     auto c = connected ? colors.ok : colors.warning;
     drawText(dc, rect(622, 26, 142, 34),
@@ -593,13 +594,13 @@ bool focusFull(int route) {
     if (IsIconic(h))
         ShowWindowAsync(h, SW_RESTORE);
     SetForegroundWindow(h);
-    const int map[] = {0, 1, 2, 3, 7, 9};
-    if (route >= 0 && route < PageCount)
-        PostMessageW(h, RegisterWindowMessageW(L"Ouzen.Desktop.Navigate.1"), groupsRoute ? 4 : map[route], 0);
+    if (launcher_routes::valid(route)&&!PostMessageW(h, RegisterWindowMessageW(L"Ouzen.Desktop.Navigate.1"), WPARAM(route), 0))
+        return false;
     return true;
 }
 void fallback(const string &why) {
-    groupsRoute = false;
+    fullRoute = launchedRoute = -1;
+    routeReadyDeadline=0;
     KillTimer(host, 1);
     waiting = false;
     readyEvent.reset();
@@ -620,7 +621,8 @@ void showFull() {
     if (busy || waiting)
         return;
     status.clear();
-    if (focusFull(page)) {
+    const int requested=launcher_routes::valid(fullRoute)?fullRoute:launcher_routes::fromQuick(page);
+    if (focusFull(requested)) {
         DestroyWindow(host);
         return;
     }
@@ -631,7 +633,8 @@ void showFull() {
         if (!readyEvent.h || GetLastError() == ERROR_ALREADY_EXISTS)
             throw std::runtime_error("Ready event");
         startProcess(L"Ouzen.Desktop.UI.exe",
-                     wstring(groupsRoute ? L"groups" : pages[page]) + L" --ready=" + token, full);
+                     wstring(launcher_routes::name(requested)) + L" --ready=" + token, full);
+        launchedRoute=requested;routeReadyDeadline=0;
         deadline = ticks() + 25000;
         waiting = true;
         if (!SetTimer(host, 1, 125, nullptr))
@@ -643,7 +646,7 @@ void showFull() {
 }
 void dispatch(int id) {
     if (id >= 1 && id <= PageCount) {
-        groupsRoute = false;
+        fullRoute = -1;
         page = id - 1;
         update();
         return;
@@ -720,6 +723,18 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_TIMER:
             if (w == 1 && waiting) {
                 if (WaitForSingleObject(readyEvent.h, 0) == WAIT_OBJECT_0) {
+                    // A second explicit full route may arrive during startup.
+                    // The launched child received the first route. Deliver only
+                    // the newer requested route to its actual exact-process
+                    // window before releasing the launcher.
+                    if(launcher_routes::valid(fullRoute)&&fullRoute!=launchedRoute){
+                        if(!routeReadyDeadline)routeReadyDeadline=ticks()+2000;
+                        if(!focusFull(fullRoute)){
+                            if(ticks()>=routeReadyDeadline)fallback("pending navigation was not accepted");
+                            return 0;
+                        }
+                        launchedRoute=fullRoute;
+                    }
                     record("Full interface ready");
                     KillTimer(h, 1);
                     waiting = false;
@@ -737,15 +752,18 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 }
             }
             return 0;
-        case Route:
-            if (w < PageCount) {
-                page = (int)w;
-                update();
-            }
-            groupsRoute = l == 2;
-            if (l)
-                showFull();
+        case Route: {
+            // Wire route is the managed page index, not a Quick index.
+            // Preserve the six Quick sections and use a safe fallback for
+            // full-only routes if the managed UI cannot load.
+            const auto requested=w<launcher_routes::Count?int(w):-1;
+            const auto next=launcher_routes::pendingRoute(fullRoute,requested,waiting,l!=0);
+            if(waiting&&!l)return 0;
+            fullRoute=next;
+            if(launcher_routes::valid(requested)){page=launcher_routes::toQuick(fullRoute);update();}
+            if (l) showFull();
             return 0;
+        }
         case Done:
             finish();
             if (!status.empty() && connected) {
@@ -804,23 +822,20 @@ int launch() {
     int route = -1;
     bool quickOnly = false, fullOnly = false;
     for (int i = 1; i < n; i++) {
-        if (!wcscmp(args[i], L"groups")) {
-            groupsRoute = true;
-            route = 3;
-        }
+        const auto selected=launcher_routes::parse(args[i]);
+        if(launcher_routes::valid(selected))route=selected;
         if (!wcscmp(args[i], L"--quick"))
             quickOnly = true;
         if (!wcscmp(args[i], L"--full"))
             fullOnly = true;
-        for (int k = 0; k < PageCount; k++)
-            if (!wcscmp(pages[k], args[i]))
-                route = k;
+
     }
     if (args)
         LocalFree(args);
     if (focusFull(route))
         return 0;
-    page = std::max(0, route);
+    fullRoute=route;
+    page=launcher_routes::toQuick(route);
     const auto key = L"Local\\Ouzen.Desktop.Launcher." + ipc::sid();
     Handle guard(CreateMutexW(nullptr, TRUE, key.c_str()));
     auto err = GetLastError();
@@ -838,13 +853,13 @@ int launch() {
             throw std::runtime_error("Another copy of Ouzen is open. Close it first.");
         ShowWindowAsync(previous, SW_RESTORE);
         SetForegroundWindow(previous);
-        PostMessageW(previous, Route, route, groupsRoute ? 2 : (fullOnly || !quickOnly));
+        PostMessageW(previous, Route, launcher_routes::valid(route)?WPARAM(route):WPARAM(-1), fullOnly || !quickOnly);
         return 0;
     }
     modern = fullOnly || !quickOnly;
     if (modern && route < 0)
         page = 0;
-    record("1.12.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+    record("1.13.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW wc{};
     wc.hInstance = instance;

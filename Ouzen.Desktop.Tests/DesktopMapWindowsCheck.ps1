@@ -379,11 +379,15 @@ try{
  Apply-Map
  Wait-For {(Read-Item 'widgets' 'map-clock').x-eq364} 'Actual widget nudge not persisted'
  Verify-NativeMove $original 'manual widget apply'
+ $result=Get-One 'Ouzen.DesktopMap.LastResult' $true 'Text'
+ if($result.Current.Name-notmatch (L '^Last action: .*Undo is available' '^آخر إجراء: .*التراجع متاح')){throw 'Actual map save result is missing'}
  if((Read-Item 'widgets' 'map-locked').x-ne40-or(Read-Item 'widgets' 'map-locked').text-ne'Synthetic only'){throw 'Locked fixture changed'}
  Undo-Map
  Wait-For {(Read-Item 'widgets' 'map-clock').x-eq340} 'Guarded native undo did not restore prior widget placement'
  if((@((Native-Rects)|ForEach-Object {Geometry-Key $_}|Sort-Object)-join ';')-ne(@($original|ForEach-Object {Geometry-Key $_}|Sort-Object)-join ';')){throw 'Undo did not restore exact original native geometry'}
- Write-Host 'PASS actual UI widget placement and guarded undo; physical rectangle restored'
+ $result=Get-One 'Ouzen.DesktopMap.LastResult' $true 'Text'
+ if($result.Current.Name-cne (L 'Last action: Last layout restored.' 'آخر إجراء: أُعيد آخر ترتيب.')){throw 'Actual map restored result is missing'}
+ Write-Host 'PASS actual UI widget placement and guarded undo; physical rectangle restored; visible last action confirms save and restore'
  Open-Map;Select-MapItem (L 'Panel · Map Group' 'مجموعة · Map Group');Invoke-Button 'Ouzen.DesktopMap.Right' $true;Apply-Map
  Wait-For {(Read-Item 'groups' 'map-group').x-eq74} 'Actual group placement not saved'
  Undo-Map;Wait-For {(Read-Item 'groups' 'map-group').x-eq50} 'Actual group undo not restored'

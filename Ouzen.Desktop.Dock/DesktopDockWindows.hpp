@@ -17,6 +17,10 @@ inline HWND desktopHost(){
            !FindWindowExW(w,nullptr,L"SHELLDLL_DefView",nullptr))return TRUE;
         s.found=w;return FALSE;
     },reinterpret_cast<LPARAM>(&search));
+    // Explorer may restart while enumerating. Never accept a stale host from
+    // a previous shell process, even if the HWND is reused.
+    if(GetShellWindow()!=shell||!IsWindow(shell)||pid(shell)!=owner||
+       !search.found||!IsWindow(search.found)||pid(search.found)!=owner)return nullptr;
     return search.found;
 }
 inline Foreground foreground(){
@@ -27,6 +31,8 @@ inline Foreground foreground(){
     if(pid(root)!=owner)return pid(root)==GetCurrentProcessId()?Foreground::ownEditor:Foreground::ordinary;
     if(isTaskbarClass(klass))return Foreground::taskbar;
     auto desktop=desktopHost();
+    if(GetForegroundWindow()!=fg||GetShellWindow()!=shell||pid(shell)!=owner)
+        return Foreground::unavailable;
     if(desktop&&IsWindowVisible(desktop)&&
        ((root==desktop)||(root==shell&&isShellDesktopClass(klass))))return Foreground::desktop;
     // A drag may temporarily give capture to an actual child of the desktop

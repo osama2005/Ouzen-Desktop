@@ -1,6 +1,6 @@
 # Ouzen organizer engine
 
-The Desktop Organization section embeds the actual PecoFence engine from
+The PecoFence section (desktop organization) embeds the actual PecoFence engine from
 https://github.com/osama2005/PecoFence, pinned to source commit
 `293686b71287668875d2af5270d228d862067ecf` (Arabic stable 0.5.7), itself based
 on https://github.com/DayuanJiang/PecoFence. The original project is Apache-2.0.
@@ -8,8 +8,10 @@ The adjacent embedded.patch records the Ouzen modifications to that exact source
 The complete source can be reconstructed by running `git apply --unidiff-zero embedded.patch` on that exact commit.
 The upstream LICENSE, NOTICE, and third-party notices accompany each engine binary.
 
-Enable Desktop Organization to show the complete original settings inside the
-Ouzen Organizer page, not a standalone PecoFence application or tray icon.
+Enable PecoFence to show the complete original settings in the main Ouzen
+content area, not a boxed outer scroll region, standalone application or tray
+icon. The native settings own their scrolling; Ouzen retains a small lifecycle
+strip and access to its independent Layout Studio.
 The original native WebView2 settings and smart-fence editor are direct child
 windows of the verified Ouzen main window; original settings pages, search,
 fence controls, rules, snapshots and desktop right-click menus are retained.
@@ -20,6 +22,19 @@ into the native organizer profile. Native fence appearance and desktop
 organization options remain independently configurable, as before. Arabic
 and English labels retain their native direction, and the original language
 choice remains available. Lifecycle and updates belong to Ouzen.
+
+Explicit Enable also performs one conservative virtual organization pass using
+the original rules. The fresh native defaults categorize programs/shortcuts,
+folders, and files/documents/media/archives. Existing groups and manually
+placed icons are not refiled by this activation operation; locked fences are
+excluded at both ends. Only eligible non-manual inbox memberships can change,
+and a native layout snapshot must be retained first. The actual result and
+optional restore of that saved layout are shown in Ouzen. The operation does
+not move, copy, launch or delete physical files. The ordinary native rules,
+original settings and optional ongoing rule behavior remain separately under
+the user's control; launch-at-startup, redraw and refresh do not invoke this
+one-time arrangement again. A profile with no matching available routes
+reports no eligible icons rather than generating replacement groups.
 
 The changes isolate settings and logs, use an Ouzen-only IPC pipe, retain the
 original mutual exclusion with standalone PecoFence, require the owning Ouzen

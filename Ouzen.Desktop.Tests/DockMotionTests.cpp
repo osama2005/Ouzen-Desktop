@@ -23,9 +23,12 @@ int main(){
         assert(base>=1 && base<=room);
         auto extra=zoomExtra(base,base+14,room,10);
         assert(extra>=0 && base+extra<=room && base+extra<=base+12);
+        assert(extra<=std::max(1,(base*22+50)/100));
     }
     assert(reserveIcon(44,38,10,true)==28 && reserveIcon(44,38,10,false)==38);
-    assert(zoomExtra(28,42,38,10)==10);
+    assert(zoomExtra(28,42,38,10)==6);
+    assert(zoomExtra(44,66,66,10)==10);
+    assert(zoomExtra(16,40,40,10)==4);
     assert(zoomExtra(28,30,38,10)==0);
     assert(foregroundPollMs>=200 && foregroundPollMs<=300);
     std::cout<<"Dock motion: retarget, immediate reduced mode, no overflow in 17,808 icon layouts, and bounded foreground observation passed.\n";

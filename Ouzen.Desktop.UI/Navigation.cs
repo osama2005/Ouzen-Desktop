@@ -33,8 +33,8 @@ internal sealed partial class MainWindow
     readonly record struct RailRoute(string Page,string English,string Arabic,string Glyph,bool Pinned=false);
     static readonly RailRoute[] ReferenceRoutes=[
         new("home","Home","الرئيسية","\uE80F"),new("walls","Wallpapers","الخلفيات","\uEB9F"),
-        new("widgets","Widgets","الويدجت","\uECA5"),new("dock","Dock","شريط التطبيقات","\uE952"),
-        new("groups","Desktop Organization","تنظيم سطح المكتب","\uE7F4"),new("files","File Manager","مدير الملفات","\uE8B7"),
+        new("widgets","Widgets","الويدجت","\uECA5"),new("groups","PecoFence","بيكو فنس","\uE81E"),
+        new("dock","Dock","شريط التطبيقات","\uE952"),new("files","File Manager","مدير الملفات","\uE8B7"),
         new("settings","Settings","الإعدادات","\uE713"),
         new("themes","Themes","الثيمات","\uE790",true),new("personal","Personalization","التخصيص","\uE771",true),
         new("profiles","Smart Profiles","الأوضاع الذكية","\uE945",true),new("monitor","System Monitor","مراقبة النظام","\uE9D9",true),
@@ -64,7 +64,7 @@ internal sealed partial class MainWindow
     }
     string ShortRouteCaption(RailRoute r)=>r.Page switch
     {
-        "groups"=>L("Organize","تنظيم السطح"),
+        "groups"=>L("PecoFence","بيكو فنس"),
         "files"=>L("Files","الملفات"),
         "profiles"=>L("Profiles","الأوضاع"),
         "monitor"=>L("Monitor","المراقبة"),
@@ -108,14 +108,17 @@ internal sealed partial class MainWindow
         // design. Language controls physical reading order; captions remain
         // Windows-owned and are entirely outside this client navigation row.
         double outside=WorkspaceDensity=="compact"?6:8;
-        rail.Margin=new(outside,4,outside,0);
-        workspace.Margin=new(outside,0,outside,outside);
+        rail.Margin=new(0);
+        workspace.Margin=new(0);
+        workspace.CornerRadius=new(0);
+        workspace.BorderThickness=new(0);
         var toolbar=Find<Grid>("Toolbar");
         toolbar.FlowDirection=Reading;toolbar.BorderBrush=Brush(border);
-        rail.Height=collapsed?56:64;
-        rail.CornerRadius=new(15,15,0,0);
-        rail.BorderThickness=new(0);
-        rail.Background=Brush(Tint(RailBase,"#000000",.12));
+        rail.Height=collapsed?53:59;
+        rail.CornerRadius=new(0);
+        rail.BorderThickness=new(0,0,0,1);
+        rail.BorderBrush=Brush(light?Tint(RailBase,"#FFFFFF",.22):border);
+        rail.Background=Brush(Tint(RailBase,"#000000",.10));
         nav.FlowDirection=Reading;
         var routes=AllRailRoutes().ToArray();
         var primary=routes.Where(x=>!x.Pinned).ToArray();
@@ -147,7 +150,7 @@ internal sealed partial class MainWindow
             void Shape(Button b)
             {
                 b.Width=widthPer;b.Height=collapsed?39:44;b.MinHeight=0;b.MinWidth=0;b.Padding=collapsed?new(5):new(7,3,7,3);
-                b.CornerRadius=new(23);
+                b.CornerRadius=new(8);
                 b.HorizontalContentAlignment=HorizontalAlignment.Center;
                 b.VerticalContentAlignment=VerticalAlignment.Center;
                 b.BorderThickness=new(1);
@@ -204,12 +207,12 @@ internal sealed partial class MainWindow
         }
         void Paint(Button b,bool active)
         {
-            b.Background=active?RailSelection(Ar):Brush(Tint(RailBase,"#FFFFFF",.055));
-            b.BorderThickness=new Thickness(1);
-            b.BorderBrush=active
-                ?Brush(NeonEdge(RailHighlight,.7),neonPolicyStrength>0?(byte)220:S.B("accessContrast")?(byte)155:(byte)100)
-                :Brush("#FFFFFF",S.B("accessContrast")?(byte)155:(byte)32);
-            b.Foreground=Brush(active?OnFill(RailHighlight):"#F5F6F1");
+            // Quiet navigation ink and a single moving underline. High
+            // contrast preserves an additional solid outline even without glow.
+            b.Background=Brush("#000000",0);
+            b.BorderThickness=new Thickness(S.B("accessContrast")&&active?2:0);
+            b.BorderBrush=Brush(active?RailHighlight:"#FFFFFF",active?(byte)255:(byte)0);
+            b.Foreground=Brush(active?RailHighlight:"#F5F6F1");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,active?L("Current page","الصفحة الحالية"):"");
             foreach(var child in ((StackPanel)b.Content).Children)
             {
@@ -334,8 +337,8 @@ internal sealed partial class MainWindow
         string pageTitle=vm.Page=="home"?L("Dashboard","لوحة التحكم الرئيسية"):
             vm.Page=="widgets"&&widgetEditor?L("Widget Editor","محرّر الويدجت"):RouteCaption(vm.Page);
         title.Children.Add(Txt(pageTitle,compact?23:28,true,fg,true));
-        if(root.ActualHeight>=630)title.Children.Add(Txt(subtitle,14,false,muted,true));
+        if(root.ActualHeight>=630&&vm.Page!="home")title.Children.Add(Txt(subtitle,14,false,muted,true));
         foreach(var label in title.Children.OfType<TextBlock>()) label.HorizontalAlignment = HorizontalAlignment.Left;
-        heading.Children.Add(title);
+        if(vm.Page!="home")heading.Children.Add(title);
     }
 }

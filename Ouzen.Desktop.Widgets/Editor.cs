@@ -23,9 +23,9 @@ internal sealed partial class MainWindow
  ("uptime","Uptime","وقت تشغيل النظام","\uE7E8"),("volume","Volume","الصوت","\uE767"),("clipboard","Clipboard preview","معاينة الحافظة","\uE77F"),
  ("recycle","Recycle Bin","سلة المحذوفات","\uE74D"),("disk","Disk I/O","قراءة وكتابة القرص","\uE958"),("text","Custom text","نص مخصص","\uE8D2"),
  ("world","World clock","ساعة عالمية","\uE774"),("actions","System actions","قفل وإعدادات وملفات","\uE713")];
-    static readonly string[] DockStyles = ["modern", "macOS", "minimal", "floating", "transparent", "glass", "compact", "rounded", "classic", "borderless"];
+    static readonly string[] DockStyles = ["modern", "macOS", "minimal", "floating", "transparent", "glass", "compact", "rounded", "classic", "borderless", "keycaps", "ember", "prism"];
     static readonly string[] Styles = ["minimal", "classic", "modern", "transparent", "glass", "compact", "outline", "solid"];
-    static readonly string[] Swatches = ["#222630", "#080808", "#F8F8F8", "#132943", "#131822", "#526879", "#252932", "#25121D", "#EAF1FB", "#342042"];
+    static readonly string[] Swatches = ["#222630", "#080808", "#F8F8F8", "#132943", "#131822", "#526879", "#252932", "#25121D", "#EAF1FB", "#342042", "#25272D", "#D96B24", "#ECA2B8"];
     Obj? CurrentPanel() => S.A(Kind).OfType<Obj>().FirstOrDefault(x => x.S("id") == selectedId);
     async Task Mutate(Action<Arr> change)
     {
@@ -83,6 +83,7 @@ internal sealed partial class MainWindow
                     v["style"]="glass";v["arabicDigits"]=true;
                     v["clock12"]=false;v["seconds"]=false;
                     v["refresh"]=ArabicClockDesign(type)?1:30;
+                    if(type=="arabic_prayer"){v["height"]=208;v["prayerConfigured"]=false;v["prayerMethod"]="mwl";v["prayerAsr"]="standard";}
                 }
                 if(type=="water"){v["amount"]=0;v["goal"]=2000;}
                 if(type is "focus" or "glassfocus")v["minutes"]=25;
@@ -168,7 +169,7 @@ internal sealed partial class MainWindow
         bool widgets=Kind=="widgets", dock=Kind=="docks";
         if(!widgets&&!dock){
             OrganizerControls();
-            DesktopMapSection();
+            if(!vm.Organizer.B("ready")||organizerLayoutStudio)DesktopMapSection();
             if(vm.Organizer.B("active"))return;
         }
         var array=S.A(Kind);
@@ -242,7 +243,7 @@ internal sealed partial class MainWindow
     }
     StackPanel WidgetEditSection(StackPanel owner,string title,bool expanded,string automationId="")
     {
-        var content = Stack(12);
+        var content = Stack(8);
         var section = new Expander
         {
             Header = Txt(title,15,true,null,true),
@@ -266,6 +267,24 @@ internal sealed partial class MainWindow
         string type = o.S("type");
         Task ApplyDraft()
         {
+            if(widget&&type=="arabic_prayer"){
+                string city=o.S("prayerCity").Trim();
+                string Normalize(string input)=>string.Concat(input.Trim().Select(ch=>ch is >= '٠' and <= '٩'?(char)('0'+ch-'٠'):ch=='٫'?'.':ch=='−'?'-':ch));
+                var lat=Normalize(o.S("prayerLat"));var lon=Normalize(o.S("prayerLon"));var offset=Normalize(o.S("prayerOffset"));
+                var culture=System.Globalization.CultureInfo.InvariantCulture;
+                if(city==""&&lat==""&&lon==""&&offset==""){
+                    o["prayerConfigured"]=false;
+                    foreach(var field in new[]{"prayerCity","prayerLat","prayerLon","prayerOffset"})o.Remove(field);
+                }else if(city.Length is <1 or >80||city.Any(char.IsControl)||
+                    !double.TryParse(lat,System.Globalization.NumberStyles.Float,culture,out double latitude)||!double.IsFinite(latitude)||latitude< -89.999||latitude>89.999||
+                    !double.TryParse(lon,System.Globalization.NumberStyles.Float,culture,out double longitude)||!double.IsFinite(longitude)||longitude< -180||longitude>180||
+                    !int.TryParse(offset,System.Globalization.NumberStyles.Integer,culture,out int minutes)||minutes< -720||minutes>840){
+                    Warn(L("Enter city, valid latitude/longitude and UTC offset in minutes, or clear all four fields to disable.","أدخل المدينة والإحداثيات الصحيحة وفارق UTC بالدقائق أو امسح الحقول الأربعة لإيقاف الحساب."));
+                    return Task.CompletedTask;
+                }else{
+                    o["prayerCity"]=city;o["prayerLat"]=latitude;o["prayerLon"]=longitude;o["prayerOffset"]=minutes;o["prayerConfigured"]=true;
+                }
+            }
             if(widget&&type=="appointments"){
                 try{o["appointments"]=AdvancedWidgetLogic.Appointments(o.S("appointments"));}
                 catch(InvalidDataException error){Warn(error.Message);return Task.CompletedTask;}
@@ -289,10 +308,11 @@ internal sealed partial class MainWindow
             p.Children.Add(Hint(L("Apply other changes here first. Studio edits this same widget without replacing its appearance or position.", "طبّق التغييرات الأخرى هنا أولًا. يعدّل الاستوديو الويدجت نفسه دون استبدال مظهره أو موقعه.")));
         }
         StackPanel appearance=p, placement=p, content=p, advanced=p;
+        NumberBox? presetX=null,presetY=null;
+        Action refreshPresets=()=>{};
         if(widget){
-            p.Children.Add(Hint(L("On the desktop, right-click this widget and choose Customize this widget. Changes below affect only the selected widget.", "على سطح المكتب، اضغط بزر الماوس الأيمن على الويدجت واختر تخصيص هذا الويدجت. التعديلات هنا تخصّ الويدجت المحدّد فقط.")));
             appearance=WidgetEditSection(inspectorRoot,L("Appearance","المظهر"),true);
-            placement=WidgetEditSection(inspectorRoot,L("Size and position","الحجم والموقع"),false);
+            placement=WidgetEditSection(inspectorRoot,L("Size and position","الحجم والموقع"),false,"Ouzen.Widget.Edit.Placement");
             content=WidgetEditSection(inspectorRoot,L("Content and behavior","المحتوى والتفاعل"),false,"Ouzen.Widget.Edit.Content");
             content.Children.Add(Hint(L("Available options depend on this widget's type.", "تختلف الخيارات المتاحة حسب نوع الويدجت.")));
             advanced=WidgetEditSection(inspectorRoot,L("Advanced","خيارات متقدمة"),false,"Ouzen.Widget.Edit.Advanced");
@@ -305,8 +325,59 @@ internal sealed partial class MainWindow
                 if(k!=2)o["night"]=k==1;
                 o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
             });
-            Bool(placement,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o,"autoGrid");
-            Num(placement,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
+            // The most-used controls stay together and are visible without
+            // expanding placement, content or advanced sections.
+            RangeControl(appearance,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
+            var presetPanel=Stack(4);
+            appearance.Children.Add(presetPanel);
+            var widthBox=Num(appearance,L("Width","العرض"),o,"width",260,96,1600);
+            var heightBox=Num(appearance,L("Height","الارتفاع"),o,"height",120,52,1600);
+            bool square=WidgetLayoutLogic.SquareFace(type);
+            presetPanel.Children.Add(Txt(square?L("Grid size","حجم الشبكة"):L("Size presets · keep shape","أحجام جاهزة · حفظ الشكل"),14,true));
+            presetPanel.Children.Add(Hint(square?L("One, four or nine slots; each cell is 112 DIP plus spacing.","خانة، أربع أو تسع خانات؛ كل خانة ١١٢ بكسل منطقي مع التباعد."):
+                L("Sizes retain this widget’s width-to-height ratio. Manual dimensions remain available.","تحافظ الأحجام على نسبة عرض الويدجت لارتفاعه. ويمكن ضبط الحجم يدويًا.")));
+            WidgetLayoutLogic.Preset? AllowedPreset(int slots){
+                string screenId=o.S("screen");
+                var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>screenId==""?d.B("primary"):d.S("id")==screenId);
+                if(display==null)return null;
+                int dpi=display.I("dpi",0);
+                if(dpi<48||dpi>768)return null;
+                int workW=display.I("workWidth",0)*96/dpi,workH=display.I("workHeight",0)*96/dpi;
+                return WidgetLayoutLogic.SizePreset(type,slots,o.I("gridGap",12),workW,workH,o.I("width",260),o.I("height",120),
+                    o.I("x",32),o.I("y",40),o.B("autoGrid"),o.B("locked"));
+            }
+            var presetNames=square?new[]{L("Small 1×1","صغير ١×١"),L("Medium 2×2","متوسط ٢×٢"),L("Large 3×3","كبير ٣×٣")}:
+                new[]{L("Small","صغير"),L("Medium","متوسط"),L("Large","كبير")};
+            var presetButtons=new List<Button>();
+            for(int k=0;k<3;k++){
+                int slots=k+1;
+                var button=Act(presetNames[k],()=>{
+                    var fit=AllowedPreset(slots);
+                    if(fit is not {} result){Warn(L("This size cannot fit safely; choose another preset or use manual size.","لا يتّسع هذا الحجم بأمان؛ اختر حجماً آخر أو اضبطه يدويًا."));return;}
+                    widthBox.Value=result.Width;heightBox.Value=result.Height;
+                    if(!o.B("autoGrid")){
+                        if(presetX!=null)presetX.Value=result.X;else o["x"]=result.X;
+                        if(presetY!=null)presetY.Value=result.Y;else o["y"]=result.Y;
+                    }
+                    refreshPresets();
+                });
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button,"Ouzen.Widgets.SizePreset."+slots);
+                presetButtons.Add(button);
+            }
+            presetPanel.Children.Add(Across(presetButtons,1,4));
+            var presetHint=Hint("");presetPanel.Children.Add(presetHint);
+            refreshPresets=()=>{
+                for(int k=0;k<3;k++)presetButtons[k].IsEnabled=AllowedPreset(k+1)!=null;
+                presetHint.Text=presetButtons.Any(b=>!b.IsEnabled)?L("Unavailable sizes are below this design’s readable minimum or do not fit the selected display.","الأحجام غير المتاحة أصغر من الحد المقروء لهذا التصميم أو لا تتّسع في الشاشة المختارة."):"";
+            };
+            widthBox.ValueChanged+=(_,_)=>refreshPresets();heightBox.ValueChanged+=(_,_)=>refreshPresets();
+            refreshPresets();
+            ColorChoices(appearance,L("Background","الخلفية"),o,"bg",!o.B("night",true)?"#FFFFFF":"#20242E");
+            ColorChoices(appearance,L("Text","النص"),o,"fg",!o.B("night",true)?"#111217":"#F4F5F7");
+            advanced.Children.Add(Hint(L("On the desktop, right-click this widget and choose Customize this widget. Changes affect only the selected widget.", "اضغط بالزر الأيمن على الويدجت في سطح المكتب واختر تخصيص هذا الويدجت. التعديلات تخص المحدد فقط.")));
+            Toggle(placement,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o.B("autoGrid"),v=>{o["autoGrid"]=v;refreshPresets();});
+            var gapBox=Num(placement,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
+            gapBox.ValueChanged+=(_,_)=>refreshPresets();
             Bool(placement,L("Animate grid arrival","حركة ظهور الودجت في الشبكة"),o,"gridMotion",true);
             Bool(appearance,L("Pill / island shape","شكل كبسولة / جزيرة"),o,"island");
             if(type is "media" or "actions" or "agenda" or "pomodoro" or "stopwatch" or "focus" or "glassfocus" or "zenplayer" or "composition" || CollectionWidgetDesigns.Buttons(type))
@@ -322,6 +393,20 @@ internal sealed partial class MainWindow
                 content.Children.Add(Hint(Gesture(type)));
                 if(ArabicDesign(type)){
                     Bool(content,L("Arabic-Indic numerals","أرقام عربية ١٢٣"),o,"arabicDigits",true);
+                    if(type=="arabic_prayer"){
+                        void PrayerField(string key,string en,string translated){
+                            var input=Field(content,L(en,translated),o.S(key));
+                            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(input,"Ouzen.Widget.Prayer."+key);
+                            input.TextChanged+=(_,_)=>o[key]=input.Text;
+                        }
+                        PrayerField("prayerCity","City label","اسم المدينة");
+                        PrayerField("prayerLat","Latitude (−89.999 to 89.999)","خط العرض");
+                        PrayerField("prayerLon","Longitude (−180 to 180)","خط الطول");
+                        PrayerField("prayerOffset","UTC offset in minutes (e.g. +120)","فارق UTC بالدقائق (مثال +120)");
+                        Choice(content,L("Calculation method","طريقة الحساب"),o,"prayerMethod",["mwl","egyptian","isna","karachi"],Ar?["رابطة العالم الإسلامي","الهيئة المصرية","أمريكا الشمالية","كراتشي"]:["Muslim World League","Egyptian","ISNA","Karachi"],"mwl");
+                        Choice(content,L("Asr convention","طريقة حساب العصر"),o,"prayerAsr",["standard","hanafi"],Ar?["قياسي","حنفي"]:["Standard","Hanafi"],"standard");
+                        content.Children.Add(Hint(L("No location is detected automatically. Update the fixed offset when daylight saving changes. Calculated estimates may differ from your mosque; unavailable times are not guessed.","لا يتم تحديد الموقع تلقائيًا. حدّث فرق UTC عند تغيير التوقيت الصيفي. المواقيت حسابية وقد تختلف عن المسجد المحلي؛ لا نخمن مواعيد غير متاحة.")));
+                    }
                     if(ArabicClockDesign(type)){
                         Bool(content,L("12-hour time","نظام ١٢ ساعة"),o,"clock12");
                         Bool(content,L("Show seconds","عرض الثواني"),o,"seconds");
@@ -344,9 +429,10 @@ internal sealed partial class MainWindow
             if(type is "calendar" or "week" or "planner")content.Children.Add(Hint(L("Scroll to browse. Click the center for today.","مرّر للتنقّل وانقر في الوسط للعودة لليوم.")));
             if(type=="compass")content.Children.Add(Hint(L("Follows your pointer, not magnetic north. Click to freeze.","يتبع السهم مؤشر الماوس. انقر لتثبيته.")));
         }
-        RangeControl(p,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
-        ColorChoices(p,L("Background","الخلفية"),o,"bg",widget&&!o.B("night",true)?"#FFFFFF":"#20242E");
-        if(widget)ColorChoices(p,L("Text","النص"),o,"fg",!o.B("night",true)?"#111217":"#F4F5F7");
+        if(!widget){
+            RangeControl(p,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
+            ColorChoices(p,L("Background","الخلفية"),o,"bg","#20242E");
+        }
         RangeControl(p,L("Corners","الزوايا"),o,"radius",14,0,90," px");
         if(widget)
         {
@@ -356,7 +442,8 @@ internal sealed partial class MainWindow
         }
         else SetText(p, L("Name", "الاسم"), o, "name");
         p=placement;
-        Choice(p, L("Display", "الشاشة"), o, "screen", DisplayKeys(false), DisplayNames(false));
+        var displayChoice=Choice(p, L("Display", "الشاشة"), o, "screen", DisplayKeys(false), DisplayNames(false));
+        if(widget)displayChoice.SelectionChanged+=(_,_)=>refreshPresets();
         var profiles = ProfileList();
         Choice(p, L("Visible in", "يظهر في"), o, "profile", profiles.ids.Prepend("").ToArray(), profiles.labels.Prepend(L("All profiles", "جميع الأوضاع")).ToArray());
         if (dock)
@@ -396,7 +483,7 @@ internal sealed partial class MainWindow
             }
             if (type == "world")
                 Num(p, L("UTC offset in minutes", "فرق التوقيت بالدقائق"), o, "offset", 0, -720, 840);
-            if (type is "weather" or "forecast" or "ref_weather_color")
+            if (type is "weather" or "forecast" || CollectionWidgetDesigns.Weather(type))
                 ButtonFull(p, L("Refresh weather", "تحديث الطقس"), async () => { if (await Weather(o)) await ApplyDraft(); });
             if (type is "clock" or "world")
                 Bool(p, L("Show seconds", "عرض الثواني"), o, "seconds", true);
@@ -407,7 +494,8 @@ internal sealed partial class MainWindow
             else if(!widget)
                 Bool(p, L("Collapse", "طي المحتويات"), o, "collapsed");
             p=placement;
-            Bool(p, L("Lock position", "تثبيت الموقع"), o, "locked");
+            if(widget)Toggle(p,L("Lock position","تثبيت الموقع"),o.B("locked"),v=>{o["locked"]=v;refreshPresets();});
+            else Bool(p, L("Lock position", "تثبيت الموقع"), o, "locked");
             Bool(advanced, L("Click through", "تمرير النقرات"), o, "through");
             if(widget)advanced.Children.Add(Hint(L("Click-through disables desktop gestures and right-click customization. Turn it off here to restore direct editing.", "تمرير النقرات يمنع الإيماءات والتخصيص المباشر بزر الفأرة الأيمن. أوقفه هنا لاستعادة التخصيص المباشر.")));
             Bool(p, L("Snap to grid", "محاذاة للشبكة"), o, "snap", true);
@@ -415,16 +503,19 @@ internal sealed partial class MainWindow
                 Bool(p,L("Smart alignment guides","أدلة المحاذاة الذكية"),o,"smartSnap",true);
                 p.Children.Add(Hint(L("Drag near another widget or the screen edge to align; hold Alt to bypass.", "اسحب قرب ويدجت آخر أو حافة الشاشة للمحاذاة؛ اضغط Alt لتجاوز الأدلة.")));
             }
-            Num(p, L("Width", "العرض"), o, "width", 260, 96, 1600);
-            Num(p, L("Height", "الارتفاع"), o, "height", 120, 52, 1600);
-            Num(p, "X", o, "x", 32, -8192, 32768);
-            Num(p, "Y", o, "y", 32, -8192, 32768);
+            if(!widget){
+                Num(p, L("Width", "العرض"), o, "width", 260, 96, 1600);
+                Num(p, L("Height", "الارتفاع"), o, "height", 120, 52, 1600);
+            }
+            presetX=Num(p, "X", o, "x", 32, -8192, 32768);
+            presetY=Num(p, "Y", o, "y", 40, -8192, 32768);
+            if(widget){presetX.ValueChanged+=(_,_)=>refreshPresets();presetY.ValueChanged+=(_,_)=>refreshPresets();}
             ButtonFull(p, L("Reset position", "إعادة الموقع"), () => Mutate(arr => { arr[i]!["x"] = 32; arr[i]!["y"] = 40; arr[i]!["screen"] = ""; }));
         }
         p=appearance;
         Line(p);
         var styles = dock ? DockStyles : Styles;
-        var styleLabels = widget && Ar ? new[] {"بسيط","تقليدي","عصري","شفاف","زجاجي","مدمج","إطار","مصمت"} : styles;
+        var styleLabels = dock && Ar ? new[] {"حديث","ماك","بسيط","عائم","شفاف","زجاجي","مضغوط","مستدير","كلاسيكي","بلا حدود","مفاتيح فحمية","جمر برتقالي","زجاج طيفي"} : widget && Ar ? new[] {"بسيط","تقليدي","عصري","شفاف","زجاجي","مدمج","إطار","مصمت"} : styles;
         Select(p, L("Style", "النمط"), styleLabels, Array.IndexOf(styles, o.S("style", "modern")), j =>
         {
             var style = styles[j];
@@ -448,6 +539,7 @@ internal sealed partial class MainWindow
             }
             if (dock || style == "compact")
                 o["bg"] = Swatches[j];
+            if(dock&&style is "keycaps" or "ember" or "prism")o["fg"]=style=="prism"?"#22243A":"#F4F5F7";
             if (!widget && !rendering)
                 Run(() => Mutate(arr => arr[i] = o.Copy()));
         });
@@ -456,7 +548,13 @@ internal sealed partial class MainWindow
         if(!LiveDesign(type)||ArabicDesign(type)||CollectionWidgetDesigns.Is(type))SetText(p, L("Accent", "لون التمييز"), o, "accent", accent);
         if (widget && (!LiveDesign(type)||ArabicDesign(type)||CollectionWidgetDesigns.Is(type)))
         {
-            SetText(p, L("Font", "الخط"), o, "font", "Harmattan");
+            if(ArabicDesign(type)){
+                var fontNames=new[]{"harmattan","segoe","naskh","ruqah","thuluth"}.Select(InstalledArabicFamily).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var existing=o.S("font","Harmattan");if(!fontNames.Contains(existing,StringComparer.OrdinalIgnoreCase))fontNames.Add(existing);
+                var labels=fontNames.Select(f=>f==existing&&!new[]{"harmattan","segoe","naskh","ruqah","thuluth"}.Select(InstalledArabicFamily).Contains(f)?f+L(" (saved; fallback if unavailable)"," (محفوظ؛ بديل عند عدم التوفر)"):f).ToArray();
+                var fontChoice=Choice(p,L("Arabic widget font","خط الويدجت العربي"),o,"font",fontNames.ToArray(),labels,"Harmattan");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fontChoice,"Ouzen.Widget.ArabicFont");
+            }else SetText(p, L("Font", "الخط"), o, "font", "Harmattan");
             Num(p, L("Font size", "حجم الخط"), o, "size", 20, 9, 136);
         }
         if (!dock && !LiveDesign(type))

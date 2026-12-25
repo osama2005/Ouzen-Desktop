@@ -25,7 +25,7 @@ void installTray() {
     tray.uCallbackMessage = TrayMsg;
     tray.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.12.0");
+    wcscpy_s(tray.szTip, L"Ouzen Desktop 1.13.0");
     trayInstalled = Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray);
     if (trayInstalled) {
         KillTimer(host, TrayRetryTimer);
@@ -35,7 +35,7 @@ void installTray() {
 }
 inline bool measuring() {
     return metricWant("cpu") || metricWant("ram") || metricWant("battery") || metricWant("gpu") || metricWant("network") || metricWant("disk") ||
-           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace") || metricWant("ref_island_cpu") || metricWant("ref_ram_grid") || metricWant("ref_net_grid") || metricWant("ref_battery_island");
+           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace") || metricWant("ref_island_cpu") || metricWant("ref_ram_grid") || metricWant("ref_net_grid") || metricWant("ref_battery_island") || metricWant("soft_battery_pill") || metricWant("soft_resource_dial");
 }
 inline void updateTimers() {
     bool live = !walls::movies.empty();
@@ -59,7 +59,7 @@ inline void updateTimers() {
         heartbeat = period;
     }
     panels::pace();
-    if ((!lastUI || ctx.locked) && (!metricWant("gpu") && !metricWant("rings") && !metricWant("instrument") && !metricWant("disk")))
+    if ((!lastUI || ctx.locked) && (!metricWant("gpu") && !metricWant("rings") && !metricWant("instrument") && !metricWant("soft_resource_dial") && !metricWant("disk")))
         metrics.close();
 }
 inline void refresh(bool force) {

@@ -1,6 +1,7 @@
 #pragma once
 #include "../Ouzen.Desktop.Core/Common.hpp"
 #include "Motion.hpp"
+#include "GifWakePolicy.hpp"
 namespace ouzen::walls {
 // Explorer integration is optional. Never use a full-screen top-level overlay as a fallback.
 inline HWND surface() {
@@ -300,12 +301,22 @@ inline void clear() {
     KillTimer(host, 2);
 }
 inline void render() {
-    bool work = false;
+    bool work = false, videoWork = false;
+    uint64_t earliestDue = std::numeric_limits<uint64_t>::max();
     for (auto &m : movies) {
         m->draw();
-        work |= !m->failed && !m->ended;
+        if (m->failed || m->ended)
+            continue;
+        work = true;
+        videoWork |= bool(m->engine);
+        earliestDue = std::min(earliestDue, m->next);
     }
     if (!work)
         KillTimer(host, 2);
+    else if (!videoWork)
+        // GIF-only workloads can wait until the next actual frame is due.
+        // Mixed/video workloads keep the existing Media Foundation timer.
+        // Settings/profile/display changes rebuild and rearm normally.
+        SetTimer(host, 2, gifWakeDelay(ticks(), earliestDue), nullptr);
 }
 } // namespace ouzen::walls

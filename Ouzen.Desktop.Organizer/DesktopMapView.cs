@@ -9,6 +9,14 @@ internal sealed partial class MainWindow
     sealed record DesktopMapNativeMove(string Key,DesktopMapLogic.Box From,DesktopMapLogic.Box? To);
     sealed record DesktopMapUndo(Arr Topology,Arr Changes,string FenceId="",DesktopMapLogic.Box From=default,DesktopMapLogic.Box To=default,DesktopMapNativeMove[]? Native=null);
     DesktopMapUndo? desktopMapUndo;
+    string desktopMapFeedback="";
+    bool desktopMapFeedbackSuccess;
+
+    void RememberDesktopMapFeedback(string message,bool success)
+    {
+        desktopMapFeedback=message;
+        desktopMapFeedbackSuccess=success;
+    }
 
     string DesktopMapKind(DesktopMapLogic.Card c)=>c.Kind switch{
         "widgets"=>L("Widget","ويدجت"),"docks"=>L("Dock","الشريط"),"fence"=>L("Fence","لوحة أوزن"),_=>L("Panel","مجموعة")};
@@ -32,6 +40,12 @@ internal sealed partial class MainWindow
         undo.IsEnabled=desktopMapUndo!=null&&!vm.Safe;
         open.IsEnabled=!vm.Safe;
         card.Children.Add(Strip(open,undo));
+        if(desktopMapFeedback.Length>0){
+            var feedback=Txt(L("Last action: ","آخر إجراء: ")+desktopMapFeedback,13,true,desktopMapFeedbackSuccess?WorkspaceAccent:fg,true);
+            AutomationProperties.SetAutomationId(feedback,"Ouzen.DesktopMap.LastResult");
+            card.Children.Add(Pair(feedback,Symbol(desktopMapFeedbackSuccess?"\uE73E":"\uE946",16,
+                desktopMapFeedbackSuccess?WorkspaceAccent:muted),8));
+        }
         card.Children.Add(Txt(L("Ready-made layout templates","قوالب ترتيب جاهزة"),16,true));
         var choices=new List<UIElement>();
         foreach(var id in new[]{"study","work","gaming","minimal"})
@@ -120,8 +134,11 @@ internal sealed partial class MainWindow
         }
         var mapFrame=new Border{Background=Brush(elevated),BorderBrush=Brush(border),BorderThickness=new Thickness(1),
             CornerRadius=new CornerRadius(12),Padding=new Thickness(8),Child=canvas,FlowDirection=FlowDirection.LeftToRight};
+        // The live stage summary sits above the map, where it remains
+        // visible while inspecting the actual monitor geometry.
+        form.Children.Add(summary);
         form.Children.Add(mapFrame);
-        form.Children.Add(summary);form.Children.Add(notice);
+        form.Children.Add(notice);
 
         var editable=session.Cards.Where(c=>c.Editable).ToArray();
         var selector=new ComboBox{Header=L("Select an item (keyboard alternative)","اختر عنصرًا (بديل لوحة المفاتيح)"),
@@ -158,10 +175,13 @@ internal sealed partial class MainWindow
         {
             var last=c.Current;bool wasChanged=c.Changed;
             bool changed=DesktopMapLogic.TryMove(session,c,display,x,y,side);
-            notice.Text=changed
+            string nextNotice=changed
                 ?L("Preview updated. Press Apply layout to save.","تحدّثت المعاينة. اضغط تطبيق التخطيط للحفظ.")
                 :L("This position overlaps another item, does not fit, or mixes separate layout engines. Reset the preview if switching engines.",
                     "يتداخل الموضع مع عنصر آخر أو لا يتّسع أو يجمع محركي ترتيب مختلفين. أعد ضبط المعاينة عند تبديل المحرك.");
+            // Pointer moves can arrive at high frequency. Do not request the
+            // same text layout repeatedly while the position remains valid.
+            if(notice.Text!=nextNotice)notice.Text=nextNotice;
             if(changed&&(last!=c.Current||wasChanged!=c.Changed))Update(c);
             return changed;
         }
@@ -272,9 +292,12 @@ internal sealed partial class MainWindow
             var actual=after.Cards.FirstOrDefault(x=>x.IsPeco&&x.Id==c.Id);
             if(actual!=null&&actual.Original!=c.Original)
                 desktopMapUndo=new(staged.Topology,new Arr(),c.Id,c.Original,actual.Original);
+            bool applied=actual?.Original==wanted;
+            string fenceResultMessage=applied?L("Fence position saved.","حُفظ موقع اللوحة."):
+                L("The organizer adjusted the final position. Review the map.","عدّل المنظّم الموضع النهائي. راجع الخريطة.");
+            RememberDesktopMapFeedback(fenceResultMessage,applied);
             await vm.Read();Draw();
-            Warn(actual?.Original==wanted?L("Fence position saved.","حُفظ موقع اللوحة."):
-                L("The organizer adjusted the final position. Review the map.","عدّل المنظّم الموضع النهائي. راجع الخريطة."),actual?.Original==wanted);
+            Warn(fenceResultMessage,applied);
             return;
         }
         if(peco.Length>0||changes.Count==0)throw new InvalidOperationException("Invalid layout transaction");
@@ -289,10 +312,12 @@ internal sealed partial class MainWindow
             c.Key,c.Original,afterNative.Cards.Find(a=>a.Key==c.Key)?.Original)).ToArray());
         var accepted=staged.Cards.Where(c=>c.Changed).All(c=>afterNative.Cards.Any(a=>a.Key==c.Key&&
             Node.DeepEquals(a.Before,c.After)&&a.Original==c.Current));
-        await vm.Read();Draw();
-        Warn(accepted?L($"{changes.Count} desktop positions saved. Undo is available.",$"حُفظ {changes.Count} موضع. التراجع متاح."):
+        string resultMessage=accepted?L($"{changes.Count} desktop positions saved. Undo is available.",$"حُفظ {changes.Count} موضع. التراجع متاح."):
             L("Settings saved; final visible geometry differs from the preview. Review the map; Undo is available.",
-                "حُفظت الإعدادات لكن المواقع النهائية تختلف عن المعاينة. راجع الخريطة؛ التراجع متاح."),accepted);
+                "حُفظت الإعدادات لكن المواقع النهائية تختلف عن المعاينة. راجع الخريطة؛ التراجع متاح.");
+        RememberDesktopMapFeedback(resultMessage,accepted);
+        await vm.Read();Draw();
+        Warn(resultMessage,accepted);
     }
     async Task MoveFenceMap(string id,DesktopMapLogic.Box wanted)
     {
@@ -329,7 +354,10 @@ internal sealed partial class MainWindow
             if(!undo.Changes.OfType<Obj>().All(change=>actual.Cards.Any(c=>c.Kind==change.S("kind")&&c.Id==change.S("id")&&Node.DeepEquals(c.Before,change["after"]))))
                 throw new InvalidOperationException(L("Settings restored but some windows are not visible. Check the desktop.","أُعيدت الإعدادات ولكن بعض النوافذ غير ظاهرة. راجع سطح المكتب."));
         }
-        desktopMapUndo=null;await vm.Read();Draw();
-        Warn(L("Last layout restored.","أُعيد آخر ترتيب."),true);
+        desktopMapUndo=null;
+        string resultMessage=L("Last layout restored.","أُعيد آخر ترتيب.");
+        RememberDesktopMapFeedback(resultMessage,true);
+        await vm.Read();Draw();
+        Warn(resultMessage,true);
     }
 }

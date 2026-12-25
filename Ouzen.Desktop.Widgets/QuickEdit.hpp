@@ -1,5 +1,6 @@
 #pragma once
 #include "WidgetEditModel.hpp"
+#include "WidgetPreset.hpp"
 #include "NativeMotion.hpp"
 #include "../Ouzen.Desktop.Dock/DesktopDockWindows.hpp"
 #include <cwchar>
@@ -93,7 +94,37 @@ struct Editor {
     vector<Field> fields;
     vector<std::pair<int,HWND>> extras;
     HWND tabs[3]{};
+    HWND sizePresets[3]{};
     int page = 0;
+    Field* field(const char* key){for(auto& f:fields)if(f.key==key)return &f;return nullptr;}
+    std::optional<widget_preset::Result> preset(int slots){
+        auto numberValue=[&](const char* key)->std::optional<int>{
+            auto f=field(key);return f?widget_edit::integer(editText(f->control),f->lo,f->hi):std::nullopt;
+        };
+        auto width=numberValue("width"),height=numberValue("height"),x=numberValue("x"),y=numberValue("y"),gap=numberValue("gridGap");
+        auto monitor=field("screen"),locked=field("locked"),automatic=field("autoGrid");
+        if(!width||!height||!x||!y||!gap||!monitor||!locked||!automatic)return {};
+        auto selection=SendMessageW(monitor->control,CB_GETCURSEL,0,0);
+        if(selection<0||size_t(selection)>=monitor->values.size())return {};
+        auto id=monitor->values[size_t(selection)];
+        auto it=std::find_if(displays.begin(),displays.end(),[&](const auto& d){return id.empty()?d.primary:d.id==id;});
+        if(it==displays.end()||it->dpi<48||it->dpi>768)return {};
+        int workW=(it->work.right-it->work.left)*96/int(it->dpi),workH=(it->work.bottom-it->work.top)*96/int(it->dpi);
+        return widget_preset::place(type,slots,*gap,workW,workH,*width,*height,*x,*y,
+            SendMessageW(automatic->control,BM_GETCHECK,0,0)==BST_CHECKED,SendMessageW(locked->control,BM_GETCHECK,0,0)==BST_CHECKED);
+    }
+    void refreshSizePresets(){
+        if(isDock())return;
+        for(int i=0;i<3;++i)if(sizePresets[i])EnableWindow(sizePresets[i],bool(preset(i+1)));
+    }
+    void chooseSizePreset(int slots){
+        if(isDock())return;
+        auto fit=preset(slots);
+        if(!fit)return;
+        auto set=[&](const char* key,int value){if(auto f=field(key))SetWindowTextW(f->control,to_wstring(value).c_str());};
+        set("width",fit->width);set("height",fit->height);set("x",fit->x);set("y",fit->y);
+        refreshSizePresets();
+    }
     Editor(const J& item):id(str(item,"id")),type(str(item,"type")),initial(item),rtl(ar){}
     const wchar_t* l(const wchar_t* en,const wchar_t* arab) const {return rtl?arab:en;}
     HWND control(const wchar_t* cls, const wstring& title, DWORD style, int x,int y,int w,int h,int controlId=0,DWORD ex=0) {
@@ -170,8 +201,8 @@ struct Editor {
         const wchar_t* names[]={l(L"Appearance",L"المظهر"),l(L"Size and position",L"الحجم والموقع"),l(L"Behavior and clock",L"السلوك والساعة")};
         for(int i=0;i<3;++i)tabs[i]=control(L"BUTTON",names[i],WS_VISIBLE|WS_TABSTOP|BS_AUTORADIOBUTTON|BS_PUSHLIKE|(i==0?WS_GROUP:0),14+i*111,27,105,19,100+i);
         if(!replacement){
-            choice(0,"style",l(L"Style",L"النمط"),0,0,{"modern","macOS","minimal","floating","transparent","glass","compact","rounded","classic","borderless"},
-                {l(L"Modern",L"حديث"),l(L"Mac",L"ماك"),l(L"Minimal",L"بسيط"),l(L"Floating",L"عائم"),l(L"Transparent",L"شفاف"),l(L"Glass",L"زجاجي"),l(L"Compact",L"مدمج"),l(L"Rounded",L"مستدير"),l(L"Classic",L"تقليدي"),l(L"Borderless",L"بلا حدود")},"modern");
+            choice(0,"style",l(L"Style",L"النمط"),0,0,{"modern","macOS","minimal","floating","transparent","glass","compact","rounded","classic","borderless","keycaps","ember","prism"},
+                {l(L"Modern",L"حديث"),l(L"Mac",L"ماك"),l(L"Minimal",L"بسيط"),l(L"Floating",L"عائم"),l(L"Transparent",L"شفاف"),l(L"Glass",L"زجاجي"),l(L"Compact",L"مدمج"),l(L"Rounded",L"مستدير"),l(L"Classic",L"تقليدي"),l(L"Borderless",L"بلا حدود"),l(L"Charcoal keys",L"مفاتيح فحمية"),l(L"Orange ember",L"جمر برتقالي"),l(L"Prism glass",L"زجاج طيفي")},"modern");
             number(0,"opacity",l(L"Opacity %",L"نسبة الظهور"),0,1,98,12,100);
             number(0,"radius",l(L"Corners",L"الزوايا"),0,2,14,0,90);
             check(0,"capsule",l(L"Capsule shape",L"شكل الكبسولة"),0,3);
@@ -202,6 +233,8 @@ struct Editor {
         check(2,"thumbnailPreview",l(L"Allow safe live thumbnail",L"السماح بمعاينة آمنة مباشرة"),1,3,false);
         if(!replacement)check(2,"quickSearch",l(L"Show search button",L"إظهار زر البحث"),1,4,false);
         check(2,"showProgress",l(L"Opt-in download progress",L"تقدّم تنزيل مُبلّغ عنه"),1,5,false);
+        if(!replacement)choice(0,"controlStrip",l(L"Control strip",L"شريط التحكم"),1,2,
+            {"off","system","media","colorful"},{l(L"None",L"بلا شريط"),l(L"System",L"النظام"),l(L"Media",L"الوسائط"),l(L"Colorful",L"ملوّن")},"off");
         label(2,l(L"Desktop-only keeps the normal Windows taskbar and never overlays apps. Drag normal local app shortcuts here to pin.",L"سطح المكتب فقط يُبقي شريط ويندوز ويمنع الظهور فوق التطبيقات. اسحب الاختصارات المحلية للتثبيت."),14,192,333,42);
         control(L"BUTTON",l(L"Apply",L"تطبيق"),WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,178,243,78,20,IDOK);
         control(L"BUTTON",l(L"Cancel",L"إلغاء"),WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,265,243,78,20,IDCANCEL);
@@ -213,28 +246,42 @@ struct Editor {
         // short task-focused pages. Current edits stay when switching pages.
         auto title=wstring(l(L"Customize: ",L"تخصيص: "))+wide(initial,"name",type);
         SetWindowTextW(dialog,title.c_str());
-        control(L"STATIC",l(L"Only this widget changes when you press Apply.",L"تؤثّر التغييرات عند التطبيق على هذا الويدجت فقط."),
-                WS_VISIBLE|SS_LEFT,14,10,326,14);
+        control(L"STATIC",l(L"Choose colors or opacity here; size is in the next tab. Apply changes only this widget.",L"اختر الألوان أو الشفافية هنا؛ الحجم في التبويب التالي. يغيّر التطبيق هذا الويدجت فقط."),
+                WS_VISIBLE|SS_LEFT,14,8,333,17);
         const wchar_t* tabNames[]={l(L"Appearance",L"المظهر"),l(L"Size and position",L"الحجم والموقع"),l(L"Content",L"المحتوى")};
         for(int i=0;i<3;++i)tabs[i]=control(L"BUTTON",tabNames[i],WS_VISIBLE|WS_TABSTOP|BS_AUTORADIOBUTTON|BS_PUSHLIKE|(i==0?WS_GROUP:0),14+i*111,27,105,19,100+i);
         choice(0,"widgetTheme",l(L"Colors",L"الألوان"),0,0,{"light","dark","system"},
                {l(L"Light",L"فاتح"),l(L"Dark",L"داكن"),l(L"Follow Windows",L"حسب ويندوز")},flag(initial,"night",true)?"dark":"light");
-        choice(0,"style",l(L"Style",L"النمط"),0,1,{"minimal","classic","modern","transparent","glass","compact","outline","solid"},
+        choice(0,"style",l(L"Style",L"النمط"),0,2,{"minimal","classic","modern","transparent","glass","compact","outline","solid"},
                {l(L"Minimal",L"بسيط"),l(L"Classic",L"تقليدي"),l(L"Modern",L"عصري"),l(L"Transparent",L"شفاف"),l(L"Glass",L"زجاجي"),l(L"Compact",L"مدمج"),l(L"Outline",L"إطار"),l(L"Solid",L"مصمت")},"modern");
         if(!liveFace(type))
-            choice(0,"face",l(L"Design",L"التصميم"),0,2,{"studio","dots"},{l(L"Studio",L"ناعم"),l(L"Dots",L"منقّط")},"studio");
-        number(0,"opacity",l(L"Opacity %",L"الشفافية ٪"),0,3,98,12,100);
+            choice(0,"face",l(L"Design",L"التصميم"),0,3,{"studio","dots"},{l(L"Studio",L"ناعم"),l(L"Dots",L"منقّط")},"studio");
+        number(0,"opacity",l(L"Opacity %",L"الشفافية ٪"),0,1,98,12,100);
         number(0,"radius",l(L"Corners (px)",L"الزوايا (بكسل)"),0,4,14,0,90);
         check(0,"island",l(L"Island shape",L"شكل الجزيرة"),0,5);
         check(0,"border",l(L"Border",L"إطار"),0,6);
         check(0,"shadow",l(L"Shadow",L"ظل"),0,7);
-        textField(0,"name",l(L"Name",L"الاسم"),1,0,type);
-        textField(0,"bg",l(L"Background color",L"لون الخلفية"),1,1,"",Kind::color);
-        textField(0,"fg",l(L"Text color",L"لون النص"),1,2,"",Kind::color);
+        textField(0,"name",l(L"Name",L"الاسم"),1,2,type);
+        textField(0,"bg",l(L"Background color",L"لون الخلفية"),1,0,"",Kind::color);
+        textField(0,"fg",l(L"Text color",L"لون النص"),1,1,"",Kind::color);
         if(!liveFace(type)||arabic_faces::kind(type)!=arabic_faces::Kind::none||collection_faces::kind(type)!=collection_faces::Kind::none){
             if(!liveFace(type))check(0,"title",l(L"Show title",L"عرض العنوان"),1,3,true);
             textField(0,"accent",l(L"Accent color",L"لون التمييز"),1,4,"",Kind::color);
-            textField(0,"font",l(L"Font",L"الخط"),1,5,"Harmattan");
+            if(arabic_faces::kind(type)!=arabic_faces::Kind::none){
+                vector<string> families{"Harmattan","Segoe UI"};vector<wstring> names{L"Harmattan",L"Segoe UI"};
+                ComPtr<IDWriteFactory> factory;ComPtr<IDWriteFontCollection> system;
+                if(SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(factory.GetAddressOf())))&&SUCCEEDED(factory->GetSystemFontCollection(&system))){
+                    for(auto name:{"Noto Naskh Arabic","Aref Ruqaa","Ruqaa","Diwan Thuluth","Thuluth"}){
+                        J data={{"font",name}};const auto family=wide(data,"font");UINT32 idx=0;BOOL exists=FALSE;
+                        if(SUCCEEDED(system->FindFamilyName(family.c_str(),&idx,&exists))&&exists){families.emplace_back(name);names.push_back(family);}
+                    }
+                }
+                const auto existing=str(initial,"font","Harmattan");
+                if(std::find(families.begin(),families.end(),existing)==families.end()){
+                    families.push_back(existing);names.push_back(wide(initial,"font","Harmattan")+l(L" (saved)",L" (محفوظ)"));
+                }
+                choice(0,"font",l(L"Arabic widget font",L"خط الويدجت العربي"),1,5,std::move(families),names,"Harmattan");
+            }else textField(0,"font",l(L"Font",L"الخط"),1,5,"Harmattan");
             number(0,"size",l(L"Text size",L"حجم الخط"),1,6,20,9,136);
         }
         if(native_motion::widgetButtons(type))choice(0,"controlStyle",l(L"Button shape",L"شكل الأزرار"),1,7,{"original","round","soft","outline"},{l(L"Original",L"أصلي"),l(L"Rounded",L"دائري"),l(L"Soft",L"ناعم"),l(L"Outline",L"إطار")},"original");
@@ -264,7 +311,15 @@ struct Editor {
         if(std::find(ids.begin(),ids.end(),oldDisplay)==ids.end()){ids.push_back(oldDisplay);displaysList.push_back(l(L"Saved display (offline)",L"الشاشة المحفوظة (غير متصلة)"));}
         choice(1,"screen",l(L"Display",L"الشاشة"),1,5,std::move(ids),displaysList,"");
         choice(1,"menuStyle",l(L"Right-click menu",L"قائمة الزر الأيمن"),1,6,{"full","compact","grouped"},{l(L"Full",L"كاملة"),l(L"Compact",L"مختصرة"),l(L"Grouped",L"مقسمة")},"full");
-        label(1,l(L"Manual X/Y positions apply with the automatic grid off. Drag to align; hold Alt to bypass guides.",L"الموقع اليدوي عند إيقاف الشبكة التلقائية. اسحب للمحاذاة، واضغط Alt لتجاوز الأدلة."),14,194,333,30);
+        const bool square=widget_preset::square(type);
+        const wchar_t* sizeLabels[]={square?l(L"Small 1×1",L"صغير ١×١"):l(L"Small",L"صغير"),
+            square?l(L"Medium 2×2",L"متوسط ٢×٢"):l(L"Medium",L"متوسط"),square?l(L"Large 3×3",L"كبير ٣×٣"):l(L"Large",L"كبير")};
+        for(int i=0;i<3;++i){
+            sizePresets[i]=control(L"BUTTON",sizeLabels[i],WS_TABSTOP|BS_PUSHBUTTON,14+i*111,192,105,19,210+i);
+            extras.push_back({1,sizePresets[i]});
+        }
+        label(1,l(L"Sizes preserve shape; unreadable or off-screen sizes are disabled. Manual X/Y and Alt-drag remain available.",L"تحافظ الأحجام على الشكل وتُعطل الأحجام غير المقروءة أو الخارجة عن الشاشة. الموقع اليدوي والسحب مع Alt متاحان."),14,214,333,23);
+        refreshSizePresets();
         bool specific=false;
         if(auto kind=arabic_faces::kind(type);kind!=arabic_faces::Kind::none){
             specific=true;
@@ -273,6 +328,7 @@ struct Editor {
                 check(2,"clock12",l(L"12-hour time",L"نظام ١٢ ساعة"),0,1);
                 check(2,"seconds",l(L"Show seconds",L"عرض الثواني"),0,2);
             }
+            if(kind==arabic_faces::Kind::prayer)label(2,l(L"Configure city, location and calculation in the main widgets editor.",L"اضبط المدينة والإحداثيات وطريقة الحساب في محرر الويدجت الرئيسي."),14,90,333,42);
             if(kind==arabic_faces::Kind::dualDate)label(2,l(L"Civil Hijri calculation; local observation may differ.",L"الهجري حسابي وقد يختلف عن الرؤية المحلية."),14,90,333,25);
         }
         if(collection_faces::clock(collection_faces::kind(type))){check(2,"clock12",l(L"12-hour time",L"نظام ١٢ ساعة"),0,0);specific=true;}
@@ -290,7 +346,9 @@ struct Editor {
             specific=true;
         }
         if(!specific)label(2,l(L"This widget has no editable content here. Its live data and existing gestures still work.",L"لا يوجد محتوى قابل للتحرير هنا. تبقى البيانات الحية والإيماءات الحالية كما هي."),14,54,333,38);
-        if(type=="weather"||type=="forecast"||type=="ref_weather_color")label(2,l(L"Refresh the weather from the main app to explicitly fetch new data.",L"حدّث الطقس من البرنامج الرئيسي لجلب بيانات جديدة بطلبك."),14,97,333,29);
+        if(type=="weather"||type=="forecast"||collection_faces::weather(collection_faces::kind(type))){
+            label(2,l(L"Refresh the weather from the main app to explicitly fetch new data.",L"حدّث الطقس من البرنامج الرئيسي لجلب بيانات جديدة بطلبك."),14,97,333,29);specific=true;
+        }
         control(L"BUTTON",l(L"Apply",L"تطبيق"),WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,178,243,78,20,IDOK);
         control(L"BUTTON",l(L"Cancel",L"إلغاء"),WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,265,243,78,20,IDCANCEL);
         showPage(0);
@@ -372,9 +430,12 @@ inline INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     if(!e)return FALSE;
     try {
         if(msg==WM_INITDIALOG){e->init();return TRUE;}
+        if(msg==WM_COMMAND&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==CBN_SELCHANGE))e->refreshSizePresets();
         if(msg==WM_COMMAND && HIWORD(wp)==BN_CLICKED){
             const int id=LOWORD(wp);
             if(id>=100&&id<=102){e->showPage(id-100);return TRUE;}
+            if(id>=210&&id<=212&&!e->isDock()){e->chooseSizePreset(id-209);return TRUE;}
+            e->refreshSizePresets();
             if(id==IDCANCEL){e->restoreDesktopFocus();DestroyWindow(hwnd);return TRUE;}
             if(id==IDOK){if(e->apply()){e->restoreDesktopFocus();DestroyWindow(hwnd);}return TRUE;}
         }

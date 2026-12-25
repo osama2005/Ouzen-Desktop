@@ -1,6 +1,7 @@
 #pragma once
 #include "../Ouzen.Desktop.Profiles/Rules.hpp"
 #include <optional>
+#include "ControlStrip.hpp"
 #include <map>
 #include <string_view>
 namespace ouzen::desktop_dock {
@@ -42,7 +43,9 @@ inline bool merge(J& state,const string& id,const J& changes){
         else if(auto n=limits.find(k);n!=limits.end()){
             if(!v.is_number_integer()||v<n->second.first||v>n->second.second)return false;
         }else if(k=="style"){
-            if(!v.is_string()||!contains({"modern","macOS","minimal","floating","transparent","glass","compact","rounded","classic","borderless"},v.get<string>()))return false;
+            if(!v.is_string()||!contains({"modern","macOS","minimal","floating","transparent","glass","compact","rounded","classic","borderless","keycaps","ember","prism"},v.get<string>()))return false;
+        }else if(k=="controlStrip"){
+            if(!v.is_string()||!control_strip::valid(v.get<string>()))return false;
         }else if(k=="labelMode"){
             if(!v.is_string()||!contains({"always","hover","hidden"},v.get<string>()))return false;
         }else if(k=="side"){
@@ -52,6 +55,16 @@ inline bool merge(J& state,const string& id,const J& changes){
         }else return false; // no replacement activation, paths or unrelated state
         if((k=="bg"||k=="fg")&&v.get<string>().empty())next.erase(k);
         else next[k]=v;
+    }
+    // Direct native style selection receives the same preset as the main
+    // gallery, unless the user also edited the independent color fields.
+    auto requestedStyle=str(next,"style","modern");
+    auto selectedFace=control_strip::face(requestedStyle);
+    if(changes.contains("style")&&requestedStyle!=str(prior,"style","modern")&&selectedFace!=control_strip::Face::original){
+        auto p=control_strip::palette(selectedFace);
+        auto hex=[](int rgb){const char digits[]="0123456789ABCDEF";string out="#000000";for(int i=6;i>=1;--i){out[i]=digits[rgb&15];rgb>>=4;}return out;};
+        if(!changes.contains("bg"))next["bg"]=hex(p.background);
+        if(!changes.contains("fg"))next["fg"]=hex(p.foreground);
     }
     if(onlyDesktop(next))next["replaceBar"]=false;
     prior=std::move(next);return true;

@@ -1,5 +1,7 @@
 // Live collection. All coordinates below are proportional to the current panel.
 #include "ArabicFaces.inl"
+#include "ReactiveDiscDraw.inl"
+#include "LiquidAudioDraw.inl"
 #include "CollectionDraw.inl"
 uint64_t easeUntil = 0;
 std::array<float, 3> prior{}, latest{};
@@ -21,6 +23,7 @@ float reading(int i) const {
 void sampleLive() {
     using Collection=collection_faces::Kind;
     if(auto face=collection_faces::kind(type);face!=Collection::none){
+        if(face==Collection::liquidAudio){if(ticks()-discLiquidReadAt>=1000)paint();return;}
         if(collection_faces::fixed(face))return;
         SYSTEMTIME tm{};GetLocalTime(&tm);
         auto key=to_wstring(tm.wYear)+L":"+two(tm.wMonth)+L":"+two(tm.wDay);
@@ -29,14 +32,15 @@ void sampleLive() {
         if(collection_faces::timer(face)||collection_faces::stopwatch(face))key=to_wstring(clocks[id].ms()/1000);
         if(face==Collection::islandCpu||face==Collection::netGrid){paint();return;}
         if(face==Collection::ramGrid)key=value("ram")+L"/"+value("used")+L"/"+value("total");
-        if(face==Collection::batteryIsland)key=value("battery")+L"/"+value("seconds")+L"/"+value("powerSource")+L"/"+value("batteryPresence");
+        if(face==Collection::batteryIsland||face==Collection::softBatteryPill)key=value("battery")+L"/"+value("seconds")+L"/"+value("powerSource")+L"/"+value("batteryPresence");
+        if(face==Collection::softResourceDial)key=value("cpu")+L"/"+value("ram")+L"/"+value("gpu");
         if(key!=previousText){previousText=key;paint();}
         return;
     }
     if(auto arabicKind=arabic_faces::kind(type);arabicKind!=arabic_faces::Kind::none){
         SYSTEMTIME tm{};GetLocalTime(&tm);
         auto key=to_wstring(tm.wYear)+L":"+two(tm.wMonth)+L":"+two(tm.wDay);
-        if(arabic_faces::clock(arabicKind))key+=L"/"+two(tm.wHour)+two(tm.wMinute)+(flag(item,"seconds")?two(tm.wSecond):L"");
+        if(arabic_faces::clock(arabicKind)||arabicKind==arabic_faces::Kind::prayer)key+=L"/"+two(tm.wHour)+two(tm.wMinute)+(flag(item,"seconds")?two(tm.wSecond):L"");
         if(key==previousText)return;
         previousText=key;paint();return;
     }
@@ -91,12 +95,19 @@ void liveClick(int xPos, int yPos) {
         }else if(face==Collection::waterColor&&action>=0){
             int ml=num(item,"amount",0,0,20000);
             item["amount"]=std::clamp(ml+(action==0?-250:250),0,20000);persist();
+        }else if(face==Collection::liquidAudio&&action>=0){
+            if(discLiquidAudio.available)control_strip::invoke(action==0?control_strip::Action::volumeDown:action==1?control_strip::Action::mute:control_strip::Action::volumeUp);
+            discLiquidReadAt=0;paint();
         }else if(collection_faces::audio(type)&&action>=0){
             J media={{"type","media"}};press(media,action,0);
-        }else if(face==Collection::weekRibbon)shift=0;
+        }else if(face==Collection::softShortcuts&&action>=0){
+            const wchar_t* routes[]={L"--full widgets",L"--full settings",L"--full files"};
+            launchUI(routes[action]);
+        }else if(face==Collection::softResourceDial)unitIndex=reference_faces::nextMetric(unitIndex);
+        else if(face==Collection::weekRibbon)shift=0;
         else if(face==Collection::ramGrid||face==Collection::netGrid)launchUI(L"--full monitor");
-        else if(face==Collection::weatherColor)launchUI(L"--full widgets");
-        else if(collection_faces::clock(face)||face==Collection::monoDate||face==Collection::islandCpu||face==Collection::batteryIsland)alternate=!alternate;
+        else if(collection_faces::weather(face))launchUI(L"--full widgets");
+        else if(collection_faces::clock(face)||face==Collection::monoDate||face==Collection::islandCpu||face==Collection::batteryIsland||face==Collection::softBatteryPill)alternate=!alternate;
         return;
     }
     if(auto kind=arabic_faces::kind(type);kind!=arabic_faces::Kind::none){

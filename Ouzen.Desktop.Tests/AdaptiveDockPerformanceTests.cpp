@@ -53,6 +53,10 @@ int main(){
     assert(eligible(true,false,true,true,false,true));   // interaction never suspended
     assert(intervalSeconds(true,true,1)==5 && intervalSeconds(true,true,60)==60);
     assert(intervalSeconds(true,false,1)==1 && intervalSeconds(false,true,1)==1);
+    assert(defaultWidgetInterval(false,"date",false)==1);
+    assert(defaultWidgetInterval(true,"date",false)==10&&defaultWidgetInterval(true,"ref_week_ribbon",false)==10);
+    assert(defaultWidgetInterval(true,"clock",false)==2&&defaultWidgetInterval(true,"clock",true)==1);
+    assert(defaultWidgetInterval(true,"cpu",false)==1&&defaultWidgetInterval(true,"ref_neon_focus",false)==1);
     assert(metricsDue(true,true,5000,0));
     assert(!metricsDue(true,true,5999,1000));
     assert(metricsDue(true,true,6000,1000));

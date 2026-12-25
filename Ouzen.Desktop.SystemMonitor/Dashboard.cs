@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Shapes;
+using Microsoft.UI.Xaml.Automation;
 using Windows.Foundation;
 using Path = System.IO.Path;
 namespace Ouzen;
@@ -328,13 +329,13 @@ internal sealed partial class MainWindow
         grid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         grid.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-        var icon=HomeIcon(glyph,48);grid.Children.Add(icon);
+        var icon=Symbol(glyph,30,fg);grid.Children.Add(icon);
         grid.Children.Add(label);Grid.SetColumn(label,1);
         var next=Symbol(Ar?"\uE76B":"\uE76C",17,muted);grid.Children.Add(next);Grid.SetColumn(next,2);
         var tile=Tile(title,grid,open,false,13);
-        tile.MinHeight=88;
+        tile.MinHeight=62;
         tile.BorderThickness=new(1);
-        tile.Background=WorkspaceGradients?WorkspaceVeil(elevated,surface):Brush(surface);
+        tile.Background=Brush(surface);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Home."+id);
         return tile;
     }
@@ -381,7 +382,7 @@ internal sealed partial class MainWindow
         var imagePath=DesktopImage(display);
         photo=imagePath.Length>0;
         hasWidgets=S.A("widgets").OfType<Obj>().Any(w=>HomePanelVisible(w,display,"widgets"));
-        var preview=new Grid{Height=height-35,Background=Brush(Palette.Background),CornerRadius=new(14,14,0,0),
+        var preview=new Grid{Height=height-58,Background=Brush(Palette.Background),CornerRadius=new(14,14,0,0),
             FlowDirection=FlowDirection.LeftToRight};
         if(photo)
             preview.Children.Add(Picture(imagePath,preview.Height));
@@ -392,23 +393,6 @@ internal sealed partial class MainWindow
         // profile-visible items on the selected display. This is an approximate
         // layout preview, not a screenshot or manufactured desktop state.
         DesktopPanels(preview,display);
-        bool clockPresent=S.A("widgets").OfType<Obj>().Any(w=>HomePanelVisible(w,display,"widgets")&&w.S("type")=="clock");
-        if(!clockPresent&&!hasWidgets)
-        {
-            var clock=Stack(2);
-            var culture=new CultureInfo(Ar?"ar-EG":"en-US");
-            var time=CenterLabel(DateTime.Now.ToString("HH:mm"),30,true,"#FFFFFF");
-            var date=CenterLabel(DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",culture),11,false,"#F0F0F0");
-            date.TextWrapping=TextWrapping.Wrap;
-            clock.Children.Add(time);clock.Children.Add(date);
-            var badge=new Border{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
-                Margin=new Thickness(11),MaxWidth=156,Padding=new Thickness(12,6,12,6),CornerRadius=new(14),
-                Background=Brush("#101416",190),BorderBrush=Brush("#FFFFFF",61),BorderThickness=new(1),Child=clock,
-                IsHitTestVisible=false};
-            preview.Children.Add(badge);
-            liveDraw.Add(_=>{time.Text=DateTime.Now.ToString("HH:mm");
-                date.Text=DateTime.Now.ToString(Ar?"dddd، d MMMM":"dddd, MMMM d",culture);});
-        }
         var previewTag=Txt(photo?L("Wallpaper layout preview","معاينة تخطيط الخلفية"):
             L("No wallpaper selected in Ouzen","لم تُحدّد خلفية في أوزن"),11,false,"#FFFFFF",true);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(previewTag,"Ouzen.Home.PreviewLabel");
@@ -416,19 +400,18 @@ internal sealed partial class MainWindow
             CornerRadius=new(9),Padding=new Thickness(9,4,9,4),Margin=new(7),Background=Brush("#101416",206),Child=previewTag};
         preview.Children.Add(tag);
 
-        var foot=new Grid{Height=35,Padding=new Thickness(10,0,10,0),ColumnSpacing=8,
-            Background=Brush(elevated),FlowDirection=Reading};
+        var foot=new Grid{Height=58,Padding=new Thickness(12,5,12,5),ColumnSpacing=10,
+            Background=Brush(surface),FlowDirection=Reading};
         foot.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         foot.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-        var soon=Row(6);
-        soon.Children.Add(Symbol("\uE7F4",15,muted));
-        var size=display?.I("width",0)>0&&display?.I("height",0)>0?
-            $" · {display.I("width")} × {display.I("height")}":"";
-        var info=Txt(L("Desktop preview","معاينة سطح المكتب")+size,11,true,fg);
-        soon.Children.Add(info);
-        var clockText=Txt(DateTime.Now.ToString("HH:mm"),12,false,fg);
-        foot.Children.Add(soon);foot.Children.Add(clockText);Grid.SetColumn(clockText,1);
-        liveDraw.Add(_=>clockText.Text=DateTime.Now.ToString("HH:mm"));
+        var caption=Stack(1);
+        caption.VerticalAlignment=VerticalAlignment.Center;
+        caption.Children.Add(Txt(L("Desktop preview","معاينة سطح المكتب"),15,true,fg,true));
+        caption.Children.Add(Txt(L("Your current layout in Ouzen.","تخطيط سطح مكتبك الحالي في أوزن."),11,false,muted,true));
+        var customize=Act(L("Customize","تخصيص"),()=>Go("personal"),true,"\uE70F");
+        AutomationProperties.SetAutomationId(customize,"Ouzen.Home.Customize");
+        customize.VerticalAlignment=VerticalAlignment.Center;
+        foot.Children.Add(caption);foot.Children.Add(customize);Grid.SetColumn(customize,1);
         var body=Stack(0);body.Children.Add(preview);body.Children.Add(foot);
         var frame=new Border{Background=Brush(surface),BorderBrush=Brush(NeonEdge(border,.82)),BorderThickness=new(1),
             CornerRadius=new(15),Child=body};
@@ -574,36 +557,76 @@ internal sealed partial class MainWindow
             IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
         items.Children.Add(Box(expander,12));
     }
+    FrameworkElement HomeToolStatus(string id,string caption,string status,string glyph,string action,bool enabled,Action open)
+    {
+        var labels=Stack(1);labels.VerticalAlignment=VerticalAlignment.Center;
+        labels.Children.Add(Txt(caption,16,true,fg,true));
+        var state=new Grid{ColumnSpacing=5,FlowDirection=Reading};
+        state.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        state.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        state.Children.Add(Symbol(enabled?"\uE73E":"\uECCA",15,enabled?WorkspaceAccent:muted));
+        var stateLabel=Txt(status,12,false,muted,true);
+        state.Children.Add(stateLabel);Grid.SetColumn(stateLabel,1);labels.Children.Add(state);
+        var actionButton=Act(action,open);actionButton.VerticalAlignment=VerticalAlignment.Center;
+        AutomationProperties.SetAutomationId(actionButton,"Ouzen.Home.Status."+id+".Open");
+        var inner=new Grid{ColumnSpacing=9,FlowDirection=Reading};
+        inner.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        inner.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        inner.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var icon=Symbol(glyph,27,fg);inner.Children.Add(icon);
+        inner.Children.Add(labels);Grid.SetColumn(labels,1);
+        inner.Children.Add(actionButton);Grid.SetColumn(actionButton,2);
+        var box=Box(inner,12);box.MinHeight=74;
+        AutomationProperties.SetAutomationId(box,"Ouzen.Home.Status."+id);
+        return box;
+    }
     void Dashboard()
     {
         double available=WidthAvailable;
         bool wide=available>=Math.Max(780,760*zoom);
-        double minHeight=wide?320*Math.Max(1,zoom):245;
-        double height=Math.Clamp(root.ActualHeight*.42,minHeight,Math.Max(420,minHeight));
-        var preview=HomePreview(height,out _,out _);
+        // At restored widths keep the entire quick-action region reachable;
+        // the existing page scroll handles short displays and large text.
+        double height=wide?Math.Clamp(root.ActualHeight*.60,290,465):Math.Clamp(root.ActualHeight*.34,205,300);
+        var preview=HomePreview(height,out bool hasWallpaper,out bool hasWidgets);
+        var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"))??vm.Displays.OfType<Obj>().FirstOrDefault();
+        bool hasDock=S.A("docks").OfType<Obj>().Any(p=>HomePanelVisible(p,display,"docks"));
         var actions=new[]{
-            HomeAction("AddWidget",L("Add widget","إضافة ويدجت"),L("Add useful tools to your desktop.","أضف عناصر مفيدة إلى سطح المكتب."),"\uECA5",()=>Go("widgets")),
-            HomeAction("ChangeWallpaper",L("Change wallpaper","تغيير الخلفية"),L("Choose a new background or use your library.","اختر خلفية جديدة أو استخدم خلفياتك."),"\uEB9F",()=>Go("walls")),
-            HomeAction("Organize",L("Desktop organization","تنظيم سطح المكتب"),L("Arrange desktop items manually or automatically.","رتّب أيقونات سطح المكتب تلقائيًا أو يدويًا."),"\uE81E",()=>Go("groups"))
+            HomeAction("ChangeWallpaper",L("Change wallpaper","تغيير الخلفية"),L("Choose a new desktop background.","اختر خلفية جديدة لسطح المكتب."),"\uEB9F",()=>Go("walls")),
+            HomeAction("AddWidget",L("Edit widgets","تعديل الويدجت"),L("Add, remove and customize widgets.","إضافة أو إزالة وتخصيص الويدجت."),"\uECA5",()=>Go("widgets")),
+            HomeAction("Organize",L("PecoFence","بيكو فنس"),L("Arrange icons and apply smart layouts.","ترتيب الأيقونات وتطبيق تخطيطات ذكية."),"\uE81E",()=>Go("groups"))
         };
+        var quick=Stack(10);quick.FlowDirection=Reading;
+        var hero=Stack(2);hero.Margin=new Thickness(0,0,0,5);
+        hero.Children.Add(Txt(L("Your desktop","سطح مكتبك"),wide?32:27,true,fg,true));
+        hero.Children.Add(Txt(L("Simple customization. Complete control.","تخصيص بسيط، تحكم كامل."),16,false,muted,true));
+        quick.Children.Add(hero);
+        foreach(var action in actions)quick.Children.Add(action);
         if(wide)
         {
-            var quick=new Grid{Height=height,RowSpacing=10,FlowDirection=Reading};
-            for(int i=0;i<actions.Length;i++)
-            {
-                quick.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
-                quick.Children.Add(actions[i]);Grid.SetRow(actions[i],i);
-            }
-            // Physical preview left, action column right in both languages.
-            items.Children.Add(SplitViewColumns(preview,quick,.62,16));
+            // Mirror the complete composition, not the physical preview or its
+            // projected desktop icons. Arabic reference: preview right.
+            items.Children.Add(Ar?SplitViewColumns(quick,preview,.38,16):SplitViewColumns(preview,quick,.62,16));
         }
         else
         {
             items.Children.Add(preview);
-            var mobile=Stack(8);foreach(var action in actions)mobile.Children.Add(action);
-            items.Children.Add(mobile);
+            items.Children.Add(quick);
         }
+        var states=Across(new[]{
+            HomeToolStatus("Wallpaper",L("Wallpaper","الخلفية"),
+                hasWallpaper?L("Selected in Ouzen","محددة في أوزن"):L("Not selected in Ouzen","لم تُحدّد في أوزن"),
+                "\uEB9F",L("Change","تغيير"),hasWallpaper,()=>Go("walls")),
+            HomeToolStatus("Widgets",L("Widgets","الويدجت"),
+                hasWidgets?L("Enabled on display","مفعّلة على الشاشة"):L("None active","لا توجد مفعّلة"),
+                "\uECA5",L("Manage","إدارة"),hasWidgets,()=>Go("widgets")),
+            HomeToolStatus("Dock",L("Dock","الشريط"),
+                hasDock?L("Enabled on display","مفعّل على الشاشة"):L("Not active","غير مفعّل"),
+                "\uE952",L("Customize","تخصيص"),hasDock,()=>Go("dock"))
+        },available>=Math.Max(690,700*zoom)?3:1,12);
+        states.FlowDirection=Reading;items.Children.Add(states);
 
+        // Detailed real metrics and all earlier shortcuts remain below the
+        // key workspace actions, accessible by ordinary page scrolling.
         var cards=Across(new[]{HomeCpu(),HomeCapacity(true),HomeCapacity(false),HomeTheme()},
             available>=880?4:available>=460?2:1,10);
         cards.FlowDirection=Reading;

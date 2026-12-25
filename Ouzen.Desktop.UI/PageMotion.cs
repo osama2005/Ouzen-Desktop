@@ -117,13 +117,13 @@ internal sealed partial class MainWindow
             visual.CenterPoint=new(Ar?(float)content.ActualWidth:0,0,0);
             var timing=VisualDesignLogic.Page(Ar);
             var slide=visual.Compositor.CreateVector3KeyFrameAnimation();
-            slide.InsertKeyFrame(0,new System.Numerics.Vector3(timing.X,timing.Y,0));
+            slide.InsertKeyFrame(0,new System.Numerics.Vector3(timing.X*.55f,timing.Y*.6f,0));
             slide.InsertKeyFrame(1,System.Numerics.Vector3.Zero,ease);
-            slide.Duration=TimeSpan.FromMilliseconds(timing.Duration);
+            slide.Duration=TimeSpan.FromMilliseconds(Math.Min(165,timing.Duration));
             visual.Properties.StartAnimation("Translation",slide);
-            fade.InsertKeyFrame(0,.86f);
+            fade.InsertKeyFrame(0,.94f);
             fade.InsertKeyFrame(1,1f,ease);
-            fade.Duration=TimeSpan.FromMilliseconds(timing.Fade);
+            fade.Duration=TimeSpan.FromMilliseconds(Math.Min(155,timing.Fade));
             visual.StartAnimation("Opacity",fade);
         }
         catch (Exception e) { Program.Log("Transition unavailable " + e.Message); }

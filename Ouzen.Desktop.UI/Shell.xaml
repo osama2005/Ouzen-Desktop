@@ -34,9 +34,9 @@
             <StackPanel Grid.Column="2" x:Name="Foot" Orientation="Horizontal"
                         Padding="0" Visibility="Collapsed"/>
         </Grid>
-        <Grid Grid.Row="1" x:Name="WorkspacePanel" Margin="8,0,8,8" CornerRadius="19" BorderThickness="1">
+        <Grid Grid.Row="1" x:Name="WorkspacePanel" Margin="0" CornerRadius="0" BorderThickness="0">
             <Grid.RowDefinitions>
-                <RowDefinition Height="48"/>
+                <RowDefinition Height="44"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -46,8 +46,8 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid Grid.Column="0" x:Name="SearchBox" MaxWidth="490" Height="38" Margin="0,0,10,0">
-                    <TextBox x:Name="Search" FontSize="18" Padding="15,2,41,3" CornerRadius="20" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
+                <Grid Grid.Column="0" x:Name="SearchBox" MaxWidth="460" Height="34" Margin="0,0,10,0">
+                    <TextBox x:Name="Search" FontSize="16" Padding="15,2,41,3" CornerRadius="8" BorderThickness="1" VerticalContentAlignment="Center" HorizontalAlignment="Stretch"/>
                     <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="17" Margin="15,0" HorizontalAlignment="Right" IsHitTestVisible="False"/>
                 </Grid>
                 <StackPanel x:Name="Shortcuts" Grid.Column="1" Spacing="5" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"/>

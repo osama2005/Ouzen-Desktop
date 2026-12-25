@@ -144,20 +144,43 @@ internal static partial class LocalFileManager
         try{return await Task.Run(()=>List(path,filter,advanced??new(),ct),ct).ConfigureAwait(false);}
         finally{ScanSlots.Release();}
     }
+    // FileSystemInfo from the native enumeration already carries directory
+    // metadata. Keep reparse/offline exclusions before reading size or time.
+    static Entry DescribeListed(FileSystemInfo item)
+    {
+        FileAttributes attr=item.Attributes;
+        bool dir=(attr&FileAttributes.Directory)!=0,link=(attr&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0;
+        long? bytes=dir||link?null:item is FileInfo file?file.Length:new FileInfo(item.FullName).Length;
+        DateTime modified=link?DateTime.MinValue:item.LastWriteTimeUtc;
+        return new(item.FullName,item.Name,dir,link,bytes,modified);
+    }
+    // The scan already returns directories-first/name-ascending. Reuse that
+    // exact bounded array instead of sorting all rows again on the UI thread.
+    internal static Entry[] OrderListing(Listing listing,int sort,bool descending)
+    {
+        if(sort==0&&!descending)return listing.Entries;
+        IOrderedEnumerable<Entry> folders=listing.Entries.OrderBy(e=>!e.Directory);
+        return (sort switch{
+            1=>descending?folders.ThenByDescending(e=>e.LastWriteUtc):folders.ThenBy(e=>e.LastWriteUtc),
+            2=>descending?folders.ThenByDescending(e=>e.Bytes??0):folders.ThenBy(e=>e.Bytes??0),
+            _=>descending?folders.ThenByDescending(e=>e.Name,StringComparer.CurrentCultureIgnoreCase):folders.ThenBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase)
+        }).ToArray();
+    }
     static Listing List(string path,string filter,AdvancedFilter advanced,CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         path=RequirePath(path,true);
         filter=filter.Trim();advanced.Validate();
         var entries=new List<Entry>();int scanned=0,skipped=0;bool limited=false;
-        using var it=System.IO.Directory.EnumerateFileSystemEntries(path).GetEnumerator();
-        while(it.MoveNext()){
+        using var it=new DirectoryInfo(path).EnumerateFileSystemInfos().GetEnumerator();
+        while(true){
+            ct.ThrowIfCancellationRequested();
+            if(!it.MoveNext())break;
             ct.ThrowIfCancellationRequested();
             if(scanned>=ScanLimit||entries.Count>=ResultLimit){limited=true;break;}
             scanned++;
-            string name=System.IO.Path.GetFileName(it.Current);
-            if(!Match(name,filter))continue;
-            try{var entry=Describe(it.Current);if(Matches(entry,advanced))entries.Add(entry);}
+            if(!Match(it.Current.Name,filter))continue;
+            try{var entry=DescribeListed(it.Current);if(Matches(entry,advanced))entries.Add(entry);}
             catch(IOException){skipped++;} catch(UnauthorizedAccessException){skipped++;}
         }
         ct.ThrowIfCancellationRequested();

@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
             "walls" => ("\uEB9F", L("Wallpapers", "الخلفيات"), L("Library and previews", "المكتبة والمعاينات")),
             "widgets" => ("\uECA5", L("Widgets", "الويدجت"), L("Browse and arrange", "تصفّح وترتيب")),
             "dock" => ("\uE7F4", L("Dock", "شريط التطبيقات"), L("Shortcuts and placement", "الاختصارات والموضع")),
-            "groups" => ("\uE81E", L("Desktop Organization", "تنظيم سطح المكتب"), L("Groups and files", "المجموعات والملفات")),
+            "groups" => ("\uE81E", L("PecoFence", "بيكو فنس"), L("Groups and files", "المجموعات والملفات")),
             "themes" => ("\uE790", L("Themes", "الثيمات"), L("Palettes and presets", "الألوان والإعدادات الجاهزة")),
             "personal" => ("\uE771", L("Personalization", "التخصيص"), L("Make it yours", "اضبط المظهر بطريقتك")),
             "profiles" => ("\uE945", L("Smart Profiles", "الأوضاع الذكية"), L("Profiles and switching", "الأوضاع والتبديل")),
@@ -37,6 +37,7 @@ internal sealed partial class MainWindow
         };
         // Reference uses a single typographic heading and quiet divider,
         // not two titles in a large secondary hero card.
+        if(vm.Page=="home")return; // the real Home hero is part of the preview layout
         if(heading.Children.Count==0)
             heading.Children.Add(Txt(name,23,true,fg,true));
         heading.Children.Add(new Border{Height=1,Margin=new Thickness(0,0,0,2),

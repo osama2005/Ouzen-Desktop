@@ -75,5 +75,54 @@ void drawArabic(Canvas& c,int ink,int bg,int accent,const SYSTEMTIME& now){
             }
             label(number(day),x,y,dx,dy,H*.09f,today?contrast:ink,false);
         }
+    }else if(kind==Kind::prayer){
+        using namespace prayer;
+        label(ar?L"مواقيت الصلاة · حسابية":L"Prayer times · calculated",pad,H*.01f,W-2*pad,H*.15f,H*.105f,accent,ar);
+        auto unavailable=[&](const wstring& message){
+            label(message,pad,H*.22f,W-2*pad,H*.27f,H*.12f,ink,ar);
+            label(L"—",pad,H*.52f,W-2*pad,H*.24f,H*.18f,accent,false);
+        };
+        if(!flag(item,"prayerConfigured")||!get(item,"prayerLat").is_number()||!get(item,"prayerLon").is_number()||
+            !get(item,"prayerOffset").is_number_integer()){
+            unavailable(ar?L"حدّد المدينة في الخصائص":L"Choose a city in properties");return;
+        }
+        const auto methodId=str(item,"prayerMethod","mwl"),asrId=str(item,"prayerAsr","standard");
+        if(methodId!="mwl"&&methodId!="egyptian"&&methodId!="isna"&&methodId!="karachi"){unavailable(ar?L"طريقة غير متاحة":L"Method unavailable");return;}
+        if(asrId!="standard"&&asrId!="hanafi"){unavailable(ar?L"طريقة غير متاحة":L"Method unavailable");return;}
+        const auto method=methodId=="egyptian"?Method::Egyptian:methodId=="isna"?Method::ISNA:methodId=="karachi"?Method::Karachi:Method::MWL;
+        const auto school=asrId=="hanafi"?AsrSchool::Hanafi:AsrSchool::Standard;
+        const auto latitude=get(item,"prayerLat").get<double>(),longitude=get(item,"prayerLon").get<double>();
+        const auto rawOffset=get(item,"prayerOffset").get<int64_t>();
+        if(rawOffset< -720||rawOffset>840){unavailable(ar?L"توقيت غير صالح":L"Invalid offset");return;}
+        const int offset=int(rawOffset);
+        FILETIME utc{};GetSystemTimeAsFileTime(&utc);
+        ULARGE_INTEGER t{};t.LowPart=utc.dwLowDateTime;t.HighPart=utc.dwHighDateTime;
+        t.QuadPart=uint64_t(int64_t(t.QuadPart)+int64_t(offset)*600000000LL);
+        FILETIME civil{t.LowPart,t.HighPart};SYSTEMTIME local{};
+        if(!FileTimeToSystemTime(&civil,&local)){unavailable(ar?L"تاريخ غير متاح":L"Date unavailable");return;}
+        const prayer::Date d{local.wYear,local.wMonth,local.wDay};
+        auto before=shiftDate(d,-1),after=shiftDate(d,1);
+        const auto today=calculate(d,latitude,longitude,offset,method,school);
+        if(!today.valid){unavailable(ar?L"إحداثيات غير صالحة":L"Invalid coordinates");return;}
+        const auto next=before&&after?nextPrayer(calculate(*before,latitude,longitude,offset,method,school),today,calculate(*after,latitude,longitude,offset,method,school),local.wHour*60+local.wMinute):std::optional<Next>{};
+        const wchar_t* namesAr[]={L"الفجر",L"الشروق",L"الظهر",L"العصر",L"المغرب",L"العشاء"};
+        const wchar_t* namesEn[]={L"Fajr",L"Sunrise",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"};
+        const std::array<std::optional<int>,6> times{today.fajr,today.sunrise,today.dhuhr,today.asr,today.maghrib,today.isha};
+        const auto city=wide(item,"prayerCity");
+        label(city,pad,H*.15f,W-2*pad,H*.12f,H*.10f,ink,ar);
+        for(int i=0;i<6;++i){
+            const float x=pad+(i%3)*(W-2*pad)/3,y=H*.28f+(i/3)*H*.22f,cell=(W-2*pad)/3;
+            label(ar?namesAr[i]:namesEn[i],x,y,cell,H*.09f,H*.079f,ink,ar);
+            wstring value=L"—";
+            if(times[i]){int m=clockMinute(*times[i]);value=number(m/60,2)+L":"+number(m%60,2);int delta=dayOffset(*times[i]);if(delta)value+=delta<0?L" (−1)":L" (+1)";}
+            label(value,x,y+H*.09f,cell,H*.10f,H*.097f,accent,false);
+        }
+        if(next){
+            int i=next->name==Name::Fajr?0:next->name==Name::Dhuhr?2:next->name==Name::Asr?3:next->name==Name::Maghrib?4:5;
+            int previous=i==0?5:i==2?0:i-1;
+            label(wstring(ar?L"السابق: ":L"Last: ")+(ar?namesAr[previous]:namesEn[previous]),pad,H*.74f,W*.40f,H*.12f,H*.082f,ink,ar);
+            label(wstring(ar?L"التالي: ":L"Next: ")+(ar?namesAr[i]:namesEn[i])+L" · "+number(next->minutes/60)+L":"+number(next->minutes%60,2),W*.45f,H*.74f,W*.49f,H*.12f,H*.087f,accent,ar);
+        }else label(ar?L"الموعد التالي غير متاح":L"Next prayer unavailable",pad,H*.74f,W-2*pad,H*.12f,H*.086f,ink,ar);
+        label(ar?L"قد تختلف عن المسجد المحلي":L"Local mosque times may differ",pad,H*.87f,W-2*pad,H*.105f,H*.076f,ink,ar);
     }
 }

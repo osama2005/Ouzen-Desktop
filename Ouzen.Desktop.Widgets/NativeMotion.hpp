@@ -53,7 +53,7 @@ constexpr bool widgetButtons(std::string_view type){
     return type=="media"||type=="actions"||type=="agenda"||type=="pomodoro"||type=="stopwatch"||
            type=="focus"||type=="glassfocus"||type=="zenplayer"||type=="ref_neon_focus"||type=="ref_lcd_timer"||
            type=="ref_island_focus"||type=="ref_focus_blocks"||type=="ref_timer_island"||type=="ref_dot_stopwatch"||
-           type=="ref_breathe_square"||type=="ref_water_color"||type=="ref_island_media"||type=="ref_audio_island";
+           type=="ref_breathe_square"||type=="ref_water_color"||type=="ref_island_media"||type=="ref_audio_island"||type=="soft_media_tile"||type=="soft_shortcuts"||type=="ref_liquid_audio";
 }
 constexpr bool allowed(bool reduced,bool low,bool battery,bool full,bool locked,bool game,bool busy,bool osMotion){
     return !reduced&&!low&&!battery&&!full&&!locked&&!game&&!busy&&osMotion;

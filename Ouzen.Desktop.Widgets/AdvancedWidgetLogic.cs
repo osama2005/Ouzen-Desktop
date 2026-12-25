@@ -68,7 +68,7 @@ internal static class AdvancedWidgetLogic
     }
     // Appearance-only packs. Never serialize local file references, contents,
     // locations, executable targets, credentials, custom profile rules or IDs.
-    static readonly HashSet<string> Excluded=new(["launcher","launchergroup","photo","music","clipboard","notes","todo","agenda","appointments","text","actions","meeting","countdown","weather","forecast","weeklyweather","ref_weather_color"],StringComparer.Ordinal);
+    static readonly HashSet<string> Excluded=new(["launcher","launchergroup","photo","music","clipboard","notes","todo","agenda","appointments","text","actions","meeting","countdown","weather","forecast","weeklyweather","ref_weather_color","soft_weather_blob","soft_weather_tile","soft_weather_pill","arabic_prayer"],StringComparer.Ordinal);
     internal static bool PackType(string type,IReadOnlyCollection<string> allowed)=>allowed.Contains(type)&&!Excluded.Contains(type);
     static readonly Dictionary<string,(int lo,int hi)> Integers=new(StringComparer.Ordinal){
         ["x"]=(-20000,20000),["y"]=(-20000,20000),["width"]=(96,1600),["height"]=(52,1600),["radius"]=(0,90),["opacity"]=(12,100),["size"]=(9,136),["refresh"]=(1,60),["gridGap"]=(0,64),["pad"]=(0,50),["offset"]=(-720,840)

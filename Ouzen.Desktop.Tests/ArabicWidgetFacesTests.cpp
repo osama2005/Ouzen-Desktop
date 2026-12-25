@@ -31,5 +31,5 @@ int main(){
             assert(civilMonthStart(h.year,h.month)+h.day-1==jdn({year,month,day}));
             ++total;
         }
-    std::cout<<"Arabic widget date/time, five face IDs and "<<total<<" civil-calendar dates passed.\n";
+    std::cout<<"Arabic widget date/time, six face IDs and "<<total<<" civil-calendar dates passed.\n";
 }

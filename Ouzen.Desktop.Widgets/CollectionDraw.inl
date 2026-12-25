@@ -1,6 +1,6 @@
 // Original native faces based on the eight visual references. All metrics,
 // elapsed time, weather text and audio samples come from local real sources.
-void drawCollection(Canvas& c,int ink,int /*bg*/,int accent,bool preview,const SYSTEMTIME& now){
+void drawCollection(Canvas& c,int ink,int bg,int accent,bool preview,const SYSTEMTIME& now){
     using namespace collection_faces;
     const auto face=collection_faces::kind(type);
     const float W=float(w),H=float(h),S=std::min(W,H);
@@ -341,6 +341,140 @@ void drawCollection(Canvas& c,int ink,int /*bg*/,int accent,bool preview,const S
         label(battery<0?tr(L"Unavailable",L"غير متاحة"):supply==1?tr(L"AC power",L"طاقة الشاحن"):supply==0?tr(L"Battery power",L"طاقة البطارية"):tr(L"Source unknown",L"المصدر غير معروف"),.54f,.66f,.43f,.22f,.10f,muted);
         break;
     }
+    case Kind::softWeatherBlob:
+    case Kind::softWeatherTile:
+    case Kind::softWeatherPill:{
+        // A saved genuine reading only. No default city, weather or invented
+        // condition. Pastel soft shapes use the explicit per-widget accent.
+        const int mark=tone(dark?0xd8b4fe:0x8755ad),sun=tone(dark?0xffdd86:0x9e6800);
+        const bool pill=face==Kind::softWeatherPill,blob=face==Kind::softWeatherBlob;
+        if(blob){
+            dot(.50f,.49f,.43f,mark,.26f);
+            dot(.35f,.36f,.27f,mark,.28f);dot(.67f,.38f,.28f,mark,.24f);
+            dot(.62f,.65f,.29f,mark,.19f);
+        }else rect(.04f,.055f,.92f,.89f,pill?.40f:.19f,mark,dark?.20f:.14f);
+        const auto text=wide(item,"text").substr(0,160);const auto pos=text.find(L"·");
+        const bool saved=!text.empty()&&pos!=wstring::npos;
+        const int code=num(item,"code",-1);
+        auto icon=[&](float x,float y){
+            if(!saved||code<0)return;
+            if(code<=3){
+                dot(x,y,.090f,sun);
+                if(code>0){dot(x+.065f,y+.035f,.072f,ink,.90f);dot(x-.035f,y+.065f,.081f,ink,.86f);}
+            }else if(code>=45&&code<=99){
+                dot(x-.07f,y+.018f,.066f,ink,.79f);dot(x,y-.012f,.093f,ink,.90f);
+                dot(x+.07f,y+.035f,.073f,ink,.84f);
+                if(code>=51)for(int i=0;i<3;++i)line(x-.06f+i*.06f,y+.11f,x-.09f+i*.06f,y+.20f,.013f,mark);
+            }
+        };
+        if(!saved){
+            label(tr(L"Weather · saved",L"الطقس · محفوظ"),.07f,.11f,.86f,.16f,.105f,ink);
+            label(L"—",.09f,.27f,.82f,.37f,.34f,ink,L"Segoe UI");
+            label(tr(L"No saved reading",L"لا توجد قراءة محفوظة"),.08f,.66f,.84f,.18f,.105f,muted);break;
+        }
+        auto stamp=text.substr(pos+1);auto next=stamp.find(L'\n');if(next!=wstring::npos)stamp.resize(next);
+        const auto reading=text.substr(0,pos);
+        if(pill){
+            icon(.20f,.42f);
+            label(reading,.34f,.08f,.59f,.46f,.37f,ink,L"Segoe UI");
+            label(stamp,.30f,.57f,.64f,.19f,.12f,muted);
+            label(L"Open-Meteo",.35f,.79f,.55f,.12f,.085f,muted);
+        }else{
+            icon(.50f,.24f);
+            label(reading,.065f,.34f,.87f,.30f,.30f,ink,L"Segoe UI");
+            label(stamp,.09f,.68f,.82f,.14f,.088f,muted);
+            label(L"Open-Meteo",.12f,.82f,.76f,.10f,.075f,muted);
+        }
+        break;
+    }
+    case Kind::softScallopClock:
+    case Kind::softClockCard:{
+        const bool compact=face==Kind::softClockCard;
+        const int mark=tone(dark?0xd8adff:0x754597);
+        const int second=dark?0xffb7a8:0xa8474b;
+        const float cx=.50f,cy=compact?.33f:.44f,radius=compact?.22f:.31f;
+        if(compact)rect(.045f,.045f,.91f,.91f,.18f,mark,.18f);
+        // Original scalloped medallion (overlapping lobes + center).
+        for(int i=0;i<12;++i){
+            auto p=polar(cx,cy,radius*.78f,float(i),12);
+            dot(p.x/W,p.y/H,radius*.28f,mark);
+        }
+        dot(cx,cy,radius*.80f,mark);
+        const int hand=fg(mark);
+        auto center=at(cx,cy);
+        auto hourTip=polar(cx,cy,radius*.52f,float(now.wHour%12)+now.wMinute/60.f,12);
+        auto minuteTip=polar(cx,cy,radius*.72f,float(now.wMinute),60);
+        stroke(center,hourTip,.042f,second);dot(hourTip.x/W,hourTip.y/H,.021f,second);
+        stroke(center,minuteTip,.038f,hand);dot(minuteTip.x/W,minuteTip.y/H,.019f,hand);
+        dot(cx,cy,.030f,hand);
+        if(compact){
+            label(hm,.06f,.61f,.88f,.19f,.19f,ink,L"Segoe UI");
+            label(fullDate+L" · "+period,.06f,.81f,.88f,.12f,.075f,muted);
+        }else label(hm+L" "+period,.06f,.83f,.88f,.13f,.115f,ink,L"Segoe UI");
+        break;
+    }
+    case Kind::softBatteryPill:{
+        const int mark=tone(dark?0xb9e6ae:0x477845);
+        const int battery=num(stats,"battery",-1),supply=num(stats,"powerSource",-1),remaining=num(stats,"seconds",-1);
+        rect(.045f,.07f,.91f,.86f,.40f,mark,dark?.20f:.16f);
+        const int fill=cellFill(battery,100,100);
+        rect(.08f,.24f,.50f,.48f,.15f,ink,.12f);
+        rect(.59f,.38f,.025f,.20f,.025f,ink,.50f);
+        rail(.11f,.60f,.44f,.055f,fill<0?-1.f:fill/100.f,mark);
+        label(alternate&&remaining>=0&&battery>=0?duration(remaining):percent("battery"),.07f,.23f,.53f,.34f,.26f,ink,L"Segoe UI");
+        label(tr(L"Battery",L"البطارية"),.64f,.19f,.28f,.24f,.15f,ink);
+        label(battery<0?tr(L"Unavailable",L"غير متاحة"):supply==1?tr(L"Plugged in",L"متصلة بالشاحن"):supply==0?tr(L"On battery",L"على البطارية"):tr(L"Unknown source",L"مصدر غير معروف"),.62f,.48f,.32f,.32f,.11f,muted);
+        break;
+    }
+    case Kind::softMediaTile:{
+        const int mark=tone(dark?0xd7b4ff:0x8054b4);
+        rect(.04f,.05f,.92f,.90f,.16f,mark,dark?.16f:.12f);
+        label(tr(L"System media",L"وسائط النظام"),.07f,.07f,.86f,.15f,.13f,ink);
+        // The audio output meter is not a track timeline or metadata.
+        label(!output.available?tr(L"Audio unavailable",L"الصوت غير متاح"):output.raw<.01f?tr(L"Quiet",L"صامت"):tr(L"System audio level",L"مستوى صوت النظام"),.08f,.25f,.38f,.22f,.10f,muted);
+        if(output.available){
+            for(int i=0;i<18;++i){
+                const float sample=std::clamp(output.trail[size_t(i)*33/17],0.f,1.f);
+                const float ht=.035f+sample*.20f;
+                rect(.49f+i*.023f,.37f-ht/2,.014f,ht,.011f,mark,.93f);
+            }
+        }else label(L"—",.49f,.23f,.40f,.24f,.18f,muted);
+        for(int i=0;i<3;++i){
+            const float x=i==0?.06f:i==1?.385f:.71f;
+            const int fill=i==1?mark:ink;
+            actionPlate(c,W*x,H*.55f,W*.23f,H*.37f,S*(i==1?.14f:.18f),fill,i==1?1.f:.10f);
+            label(i==0?L"\uE892":i==1?L"\uE768":L"\uE893",x,.55f,.23f,.37f,.19f,i==1&&str(item,"controlStyle")!="outline"?fg(mark):ink,L"Segoe MDL2 Assets");
+        }
+        break;
+    }
+    case Kind::softResourceDial:{
+        const int mark=tone(dark?0x9ad9c8:0x25796b);
+        const string key=unitIndex==0?"cpu":unitIndex==1?"ram":"gpu";
+        const int amount=num(stats,key,-1);
+        dot(.50f,.48f,.405f,mark,.11f);
+        arc(.50f,.48f,.355f,amount<0?0.f:float(amount)/100.f,mark,.038f,60);
+        for(int i=0;i<12;++i)dot(polar(.50f,.48f,.29f,float(i),12).x/W,polar(.50f,.48f,.29f,float(i),12).y/H,.010f,ink,.45f);
+        label(unitIndex==0?L"CPU":unitIndex==1?L"RAM":L"GPU",.12f,.20f,.76f,.18f,.13f,muted,L"Segoe UI");
+        label(percent(key),.12f,.39f,.76f,.22f,.27f,ink,L"Segoe UI");
+        label(tr(L"Click to switch",L"انقر للتبديل"),.10f,.84f,.80f,.11f,.075f,muted);
+        break;
+    }
+    case Kind::softShortcuts:{
+        const int mark=tone(dark?0xb9e5ad:0x4e834a);
+        rect(.035f,.055f,.93f,.89f,.40f,mark,dark?.16f:.12f);
+        const wchar_t* glyphs[]={L"\uECA5",L"\uE713",L"\uE8B7"};
+        const wchar_t* names[]={tr(L"Widgets",L"الويدجت"),tr(L"Settings",L"الإعدادات"),tr(L"Files",L"الملفات")};
+        for(int i=0;i<3;++i){
+            const float x=i==0?.06f:i==1?.385f:.71f;
+            actionPlate(c,W*x,H*.12f,W*.23f,H*.76f,S*.26f,i==1?mark:ink,i==1?1.f:.10f);
+            const int fore=i==1&&str(item,"controlStyle")!="outline"?fg(mark):ink;
+            label(glyphs[i],x,.17f,.23f,.35f,.23f,fore,L"Segoe MDL2 Assets");
+            label(names[i],x,.53f,.23f,.25f,.10f,fore);
+        }
+        break;
+    }
+    case Kind::reactiveDisc:drawReactiveDisc(c,ink,bg,accent,preview);break;
+    case Kind::liquidAudio:drawLiquidAudio(c,ink,bg,accent,preview);break;
     default:break;
     }
 }

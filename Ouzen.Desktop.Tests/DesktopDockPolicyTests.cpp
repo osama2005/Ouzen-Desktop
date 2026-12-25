@@ -24,6 +24,13 @@ int main(){
     assert(!merge(state,"one",J{{"opacity",101}})&&state==prior);
     assert(!merge(state,"one",J{{"items",J::array()}})&&state==prior);
     assert(!merge(state,"one",J{{"style","unknown"}})&&state==prior);
+    assert(!merge(state,"one",J{{"controlStrip","unknown"}})&&state==prior);
+    assert(merge(state,"one",J{{"style","prism"},{"controlStrip","colorful"}}));
+    assert(str(state["docks"][0],"bg")=="#ECA2B8"&&str(state["docks"][0],"fg")=="#22243A");
+    assert(str(state["docks"][0],"controlStrip")=="colorful"&&state["docks"][0]["items"]==before["docks"][0]["items"]);
+    assert(merge(state,"one",J{{"style","ember"},{"bg","#123456"}})&&str(state["docks"][0],"bg")=="#123456");
+    assert(merge(state,"one",J{{"style","keycaps"},{"controlStrip","media"}})&&str(state["docks"][0],"bg")=="#25272D");
+
     assert(pathCandidate("C:\\Apps\\One.exe")&&pathCandidate("D:\\Desktop\\One.LNK"));
     assert(!pathCandidate("\\\\server\\share\\One.exe")&&!pathCandidate("https://example.com/app.exe")&&!pathCandidate("C:\\Apps\\..\\One.exe"));
     assert(!pathCandidate("C:\\App.exe:alternate")&&!pathCandidate("C:\\App.url")&&!pathCandidate("C:\\Apps.\\One.exe"));

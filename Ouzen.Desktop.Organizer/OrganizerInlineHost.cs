@@ -33,7 +33,8 @@ internal sealed partial class MainWindow
     [DllImport("user32.dll",EntryPoint="PostMessageW")] static extern bool InlinePost(nint h,uint message,nuint w,nint l);
 
     readonly DispatcherTimer organizerInlineTimer=new(){Interval=TimeSpan.FromMilliseconds(110)};
-    Grid? organizerInlineSlot;
+    Grid? organizerInlineSlot, organizerInlinePage;
+    bool organizerLayoutStudio;
     TextBlock? organizerInlineStatus;
     nint organizerInlineHost;
     bool organizerInlineShown,organizerInlineRequested,organizerInlineRequesting,organizerInlineClosing;
@@ -97,17 +98,33 @@ internal sealed partial class MainWindow
     {
         organizerInlineTimer.Tick+=(_,_)=>LayoutOrganizerInline();
     }
-    void AddOrganizerInline()
+    void AddOrganizerInline(StackPanel lifecycle)
     {
-        var slot=new Grid{Height=Math.Clamp(scroll.ActualHeight-100,400,760),
-            Background=Brush(surface),MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        // A full normal-page surface: the native child occupies the star row,
+        // rather than a boxed item buried in the general library scroll.
+        // Its original WebView owns its own navigation and scrolling.
+        var body=Find<Grid>("Body");
+        var page=new Grid{FlowDirection=Reading,RowSpacing=6};
+        page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        page.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        page.Children.Add(lifecycle);
+        var slot=new Grid{Background=Brush(Palette.Background),MinWidth=0,
+            HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch};
+        Grid.SetRow(slot,1);page.Children.Add(slot);
+        Grid.SetRow(page,1);
+        // The native page supplies its own section heading/navigation. Do not
+        // spend scarce vertical space on a second managed heading or library
+        // scrollbar; both are restored on leaving this real page.
+        heading.Visibility=Visibility.Collapsed;
+        scroll.Visibility=Visibility.Collapsed;
+        body.Children.Add(page);
+        organizerInlinePage=page;
         AutomationProperties.SetAutomationId(slot,"Ouzen.Organizer.InlineHost");
         AutomationProperties.SetName(slot,L("Integrated desktop organization settings","إعدادات تنظيم سطح المكتب المدمجة"));
         var status=Txt(L("Preparing integrated organizer settings…","جارٍ تجهيز إعدادات تنظيم سطح المكتب المدمجة…"),14,false,muted,true);
         status.HorizontalAlignment=HorizontalAlignment.Center;status.VerticalAlignment=VerticalAlignment.Center;
         slot.Children.Add(status);
         organizerInlineSlot=slot;organizerInlineStatus=status;
-        items.Children.Add(slot);
         organizerInlineTimer.Start();
         slot.Loaded+=(_,_)=>{if(ReferenceEquals(organizerInlineSlot,slot))LayoutOrganizerInline();};
     }
@@ -120,6 +137,13 @@ internal sealed partial class MainWindow
     void ClearOrganizerInlineSlot()
     {
         HideOrganizerInline();organizerInlineSlot=null;organizerInlineStatus=null;
+        if(organizerInlinePage is {} page){
+            Find<Grid>("Body").Children.Remove(page);
+            organizerInlinePage=null;
+            heading.Visibility=Visibility.Visible;
+            scroll.Visibility=Visibility.Visible;
+        }
+        if(vm.Page!="groups"||!vm.Organizer.B("ready"))organizerLayoutStudio=false;
         organizerInlineTimer.Stop();
     }
     void ResetOrganizerInlineRetry()
@@ -127,7 +151,7 @@ internal sealed partial class MainWindow
         organizerInlineRequested=false;organizerInlineRequestAt=default;
     }
     bool InlineEligible=>!closed&&!minimized&&!modal&&!organizerInlineClosing&&vm.Page=="groups"&&
-        vm.Organizer.B("ready")&&organizerInlineSlot!=null;
+        vm.Organizer.B("ready")&&!organizerLayoutStudio&&organizerInlinePage!=null&&organizerInlineSlot!=null;
 
     bool InlineHostVisible()=>InlineEligible&&organizerInlineHost!=0&&organizerInlineShown&&InlineVisible(organizerInlineHost);
     uint InlineEnginePid()=>uint.TryParse(vm.Organizer.S("pid"),out uint pid)?pid:0;
@@ -158,13 +182,14 @@ internal sealed partial class MainWindow
         try
         {
             var q=slot.TransformToVisual(visual).TransformBounds(new Windows.Foundation.Rect(0,0,slot.ActualWidth,slot.ActualHeight));
-            var v=scroll.TransformToVisual(visual).TransformBounds(new Windows.Foundation.Rect(0,0,scroll.ActualWidth,scroll.ActualHeight));
+            var page=organizerInlinePage!;
+            var v=page.TransformToVisual(visual).TransformBounds(new Windows.Foundation.Rect(0,0,page.ActualWidth,page.ActualHeight));
             double dpi=slot.XamlRoot.RasterizationScale;
             int l=(int)Math.Round(q.X*dpi),t=(int)Math.Round(q.Y*dpi),
                 r=(int)Math.Round((q.X+q.Width)*dpi),b=(int)Math.Round((q.Y+q.Height)*dpi);
-            // Clip to the actual scroll viewport and client area; the native
-            // child keeps its full logical bounds, potentially offset inside
-            // the clipped host. No child may cover toolbar/sidebar/popups.
+            // Clip to the exact page viewport and client area, including
+            // during resize. No native child can cover the app's toolbar,
+            // lifecycle controls, title bar or a managed dialog.
             int x=Math.Max(cr.Left,Math.Max(l,(int)Math.Ceiling(v.X*dpi))),
                 y=Math.Max(cr.Top,Math.Max(t,(int)Math.Ceiling(v.Y*dpi))),
                 right=Math.Min(cr.Right,Math.Min(r,(int)Math.Floor((v.X+v.Width)*dpi))),

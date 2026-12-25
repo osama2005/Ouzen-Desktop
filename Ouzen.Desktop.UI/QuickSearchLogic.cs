@@ -26,7 +26,7 @@ internal static class QuickSearchLogic
         Page("walls","Wallpapers","الخلفيات","wallpaper images backgrounds خلفية صورة فيديو"),
         Page("widgets","Widgets","الويدجت","widget cards tools أدوات بطاقات"),
         Page("dock","Dock","شريط التطبيقات","taskbar start pinned apps شريط المهام ابدأ التطبيقات المثبتة"),
-        Page("groups","Desktop Organization","تنظيم سطح المكتب","fences grouping organizer pecofence مجموعات ترتيب سطح المكتب"),
+        Page("groups","PecoFence","بيكو فنس","desktop organization organize fences grouping organizer pecofence تنظيم سطح المكتب بيكوفينس بيقو فنس بكو فنس مجموعات ترتيب سطح المكتب"),
         Page("themes","Themes","الثيمات","theme styles سمات قوالب"),
         Page("personal","Personalization","التخصيص","personalization icons cursor رموز مؤشر"),
         Page("profiles","Smart Profiles","الأوضاع الذكية","profiles gaming battery focus schedule day night wallpaper time وضع ألعاب طاقة تركيز جدول جدولة وقت خلفية نهار ليل"),

@@ -7,14 +7,15 @@
 #include <cstdint>
 
 namespace ouzen::arabic_faces {
-enum class Kind { none, weekday, clock, date, dualDate, month };
+enum class Kind { none, weekday, clock, date, dualDate, month, prayer };
 struct Design {std::string_view id;Kind kind;int width,height;};
-constexpr std::array<Design,5> designs{{
+constexpr std::array<Design,6> designs{{
     {"arabic_weekday",Kind::weekday,320,136},
     {"arabic_clock",Kind::clock,320,136},
     {"arabic_date",Kind::date,208,208},
     {"arabic_dualdate",Kind::dualDate,320,136},
-    {"arabic_month",Kind::month,208,208}
+    {"arabic_month",Kind::month,208,208},
+    {"arabic_prayer",Kind::prayer,320,208}
 }};
 constexpr Kind kind(std::string_view id){
     for(auto design:designs)if(design.id==id)return design.kind;

@@ -2,6 +2,31 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
+    // Presentation-only state, deliberately not persisted in the engine's
+    // preferences. Opening advanced controls never changes or applies settings.
+    readonly HashSet<string> expandedSettingsSections = new(StringComparer.Ordinal);
+    (StackPanel Panel, Button Header, Action Reveal) SettingsFold(StackPanel parent, string id, string title)
+    {
+        var details = Stack(10);
+        bool expanded = expandedSettingsSections.Contains(id);
+        var header = Act(title, () => {});
+        header.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(header, "Ouzen.Settings.Fold." + id);
+        void SetExpanded(bool value)
+        {
+            expanded = value;
+            if (value) expandedSettingsSections.Add(id); else expandedSettingsSections.Remove(id);
+            details.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            header.Content = title + (value ? "  ▴" : "  ▾");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(header, title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(header, value ? L("Expanded","موسّع") : L("Collapsed","مطوي"));
+        }
+        header.Click += (_,_) => SetExpanded(!expanded);
+        SetExpanded(expanded);
+        parent.Children.Add(header);
+        parent.Children.Add(details);
+        return (details, header, () => SetExpanded(true));
+    }
     async Task<bool> ChangeLogin(bool enabled, Func<Task> save)
     {
         var store = new WindowsLoginEntryStore();
@@ -20,13 +45,14 @@ internal sealed partial class MainWindow
     }
     void Settings()
     {
-        string[] ids = ["general", "appearance", "performance", "displays", "storage", "updates", "advanced", "shortcuts", "accessibility", "notifications", "changelog"];
-        string[] names = Ar ? ["عام", "المظهر", "الأداء", "الشاشات", "التخزين", "التحديثات", "متقدمة", "الاختصارات", "تسهيل الاستخدام", "الإشعارات", "ما الجديد"] : ["General", "Appearance", "Performance", "Displays", "Storage", "Updates", "Advanced", "Shortcuts", "Accessibility", "Notifications", "What’s new"];
+        string[] ids = ["general", "appearance", "performance", "updates", "displays", "storage", "accessibility", "shortcuts", "notifications", "advanced", "changelog"];
+        string[] names = Ar ? ["عام", "المظهر", "الأداء", "التحديثات", "الشاشات", "التخزين", "تسهيل الاستخدام", "الاختصارات", "الإشعارات", "متقدمة", "ما الجديد"] : ["General", "Appearance", "Performance", "Updates", "Displays", "Storage", "Accessibility", "Shortcuts", "Notifications", "Advanced", "What’s new"];
         if (!ids.Contains(tab))
             tab = "general";
-        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE7F4","\uEDA2","\uE895","\uE9D9","\uE765","\uE776","\uE7E7","\uE946"]);
+        SideMenu(ids,names,["\uE713","\uE790","\uE945","\uE895","\uE7F4","\uEDA2","\uE776","\uE765","\uE7E7","\uE9D9","\uE946"]);
         SettingsSearchBar();
-        Obj draft = tab=="appearance" ? appearanceDraft??CopyAppearance(S) : S.Copy();
+        Obj baseline = S.Copy();
+        Obj draft = tab=="appearance" ? appearanceDraft??CopyAppearance(baseline) : baseline.Copy();
         bool startupTouched = false;
         var p = Section(names[Array.IndexOf(ids, tab)]);
         if (tab == "shortcuts")ShortcutSettings(p);
@@ -35,7 +61,6 @@ internal sealed partial class MainWindow
         if(tab=="changelog")ChangeLogPanel(p);
         if (tab == "general")
         {
-            p.Children.Add(Btn(L("Open guided setup","فتح معالج الإعداد"),FirstRunWizard));
             InlineChoice(p,L("Language","اللغة"),["العربية","English"],Ar?0:1,i=>draft["lang"]=i==0?"ar":"en");
             Line(p);
             p.Children.Add(Txt(L("Startup & background", "بدء التشغيل والخلفية"), 17, true));
@@ -64,6 +89,7 @@ internal sealed partial class MainWindow
             Bool(p, L("Close window to tray (keep desktop features running)", "إغلاق النافذة إلى جوار الساعة (تبقى ميزات سطح المكتب قيد التشغيل)"), draft, "tray", true);
             Bool(p, L("Confirm exit", "تأكيد الخروج"), draft, "confirmExit", true);
             Line(p);
+            p.Children.Add(Btn(L("Open guided setup","فتح معالج الإعداد"),FirstRunWizard));
             p.Children.Add(Pair(Txt(L("Settings folder","مجلد حفظ الإعدادات"),14,true),IconBtn("\uE8B7",L("Open folder","فتح المجلد"),()=>Open(Library.Root))));
             p.Children.Add(Box(Txt(Library.Root,13,false,muted,true),11));
             p.Children.Add(Hint(L("Closing to the tray releases the interface while the desktop engine keeps running. Double-click the tray icon or choose Open to reopen. Use Exit to stop the engine and restore temporary changes. A still wallpaper stays in Windows until you restore or change it.", "إغلاق النافذة إلى جوار الساعة يحرّر ذاكرة الواجهة مع استمرار محرك سطح المكتب. انقر مرتين على الأيقونة أو اختر فتح لإعادة النافذة. استخدم خروج لإيقاف المحرك واستعادة التغييرات المؤقتة. تبقى الخلفية الثابتة في ويندوز حتى تستعيدها أو تغيّرها.")));
@@ -98,9 +124,6 @@ internal sealed partial class MainWindow
             WorkspacePaletteOptions(p,draft);
             WorkspaceGlassOption(p,draft);
             AppearanceActions(p);
-            var previewAnchor=new Border{Height=1,IsHitTestVisible=false};
-            p.Children.Add(previewAnchor);
-            PersonalizationCenterPreview(p);
             var colors=Row(13);
             var swatches=new List<Button>();
             foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19",LimeTheme.Accent,"#E9FF53"})
@@ -151,10 +174,11 @@ internal sealed partial class MainWindow
             p.Children.Add(Pair(Txt(L("Custom color","لون مخصّص")),custom));
             p.Children.Add(hexStatus);
             Line(p);
-            var typographyAnchor=Txt(L("Typography","الخطوط وحجم النص"),19,true);
-            p.Children.Add(typographyAnchor);
-            WorkspaceTypographyOptions(p,draft);
-            var scaleSlider=RangeControl(p,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
+            var specimen=SettingsFold(p,"appearance-preview",L("Preview cards","بطاقات المعاينة"));
+            PersonalizationCenterPreview(specimen.Panel);
+            var typography=SettingsFold(p,"appearance-typography",L("Typography and text size","الخطوط وحجم النص"));
+            WorkspaceTypographyOptions(typography.Panel,draft);
+            var scaleSlider=RangeControl(typography.Panel,L("Text scale","حجم النص"),draft,"scale",100,85,135,"%");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(scaleSlider,"Ouzen.Appearance.Scale");
             // Do not destroy the moving thumb/captured pointer while a user
             // drags. End-of-edit starts the live redraw.
@@ -162,23 +186,19 @@ internal sealed partial class MainWindow
             scaleSlider.PointerCaptureLost+=(_,_)=>QueueAppearancePreview();
             scaleSlider.AddHandler(UIElement.KeyUpEvent,new Microsoft.UI.Xaml.Input.KeyEventHandler((_,_)=>QueueAppearancePreview()),true);
             scaleSlider.LostFocus+=(_,_)=>QueueAppearancePreview();
-            Line(p);
-            var layoutAnchor=Txt(L("Layout and interaction","التخطيط والتفاعل"),19,true);
-            p.Children.Add(layoutAnchor);
-            WorkspaceDetailOptions(p,draft);
-            var compactToggle=Toggle(p,L("Compact top menu (icons only)","قائمة علوية صغيرة (أيقونات فقط)"),draft.B("compact"),
+            var layout=SettingsFold(p,"appearance-layout",L("Layout, motion and glow","التخطيط والحركة والنيون"));
+            WorkspaceDetailOptions(layout.Panel,draft);
+            var compactToggle=Toggle(layout.Panel,L("Compact top menu (icons only)","قائمة علوية صغيرة (أيقونات فقط)"),draft.B("compact"),
                 compact=>{if(rendering)return;SetSidebarPreference(draft,compact);QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(compactToggle,"Ouzen.Appearance.Compact");
-            var motionToggle=Toggle(p,L("Reduce page and widget motion","تقليل حركة الصفحات والويدجت"),draft.B("reduceMotion"),
+            var motionToggle=Toggle(layout.Panel,L("Reduce page and widget motion","تقليل حركة الصفحات والويدجت"),draft.B("reduceMotion"),
                 value=>{if(rendering)return;draft["reduceMotion"]=value;QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(motionToggle,"Ouzen.Appearance.ReduceMotion");
-            var dockMotion=Toggle(p,L("Reduce dock motion (applies after saving)","تقليل حركة الشريط (بعد الاعتماد)"),draft.B("reduce"),
+            var dockMotion=Toggle(layout.Panel,L("Reduce dock motion (applies after saving)","تقليل حركة الشريط (بعد الاعتماد)"),draft.B("reduce"),
                 value=>{if(rendering)return;draft["reduce"]=value;QueueAppearancePreview();});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dockMotion,"Ouzen.Appearance.ReduceDockMotion");
-            Line(p);
-            var savedAnchor=new Border{Height=1,IsHitTestVisible=false};
-            p.Children.Add(savedAnchor);
-            AppearancePresetsPanel(p);
+            var saved=SettingsFold(p,"appearance-saved",L("Saved appearances","المظاهر المحفوظة"));
+            AppearancePresetsPanel(saved.Panel);
             // Stable top-level jumps keep the expanded center easy to use even
             // on a small window or at 135% text scale. They scroll the actual
             // page and do not change, apply, or discard the current draft.
@@ -192,11 +212,11 @@ internal sealed partial class MainWindow
                 new BringIntoViewOptions{AnimationDesired=IsMotionAllowed,VerticalAlignmentRatio=0});
             heading.Children.Add(Strip(
                 Jump("Preview",L("Quick controls","تحكم سريع"),()=>scroll.ChangeView(null,0,null,!IsMotionAllowed)),
-                Jump("Specimen",L("Preview cards","بطاقات المعاينة"),()=>Reveal(previewAnchor)),
+                Jump("Specimen",L("Preview cards","بطاقات المعاينة"),()=>{specimen.Reveal();Reveal(specimen.Header);}),
                 Jump("Theme",L("Theme and glass","الثيم والزجاجية"),()=>Reveal(themeAnchor)),
-                Jump("Typography",L("Typography","الخطوط"),()=>Reveal(typographyAnchor)),
-                Jump("Layout",L("Layout","التخطيط"),()=>Reveal(layoutAnchor)),
-                Jump("Saved",L("Saved","المحفوظات"),()=>Reveal(savedAnchor))));
+                Jump("Typography",L("Typography","الخطوط"),()=>{typography.Reveal();Reveal(typography.Header);}),
+                Jump("Layout",L("Layout","التخطيط"),()=>{layout.Reveal();Reveal(layout.Header);}),
+                Jump("Saved",L("Saved","المحفوظات"),()=>{saved.Reveal();Reveal(saved.Header);})));
         }
         if (tab == "performance")
         {
@@ -307,8 +327,8 @@ internal sealed partial class MainWindow
         if (tab == "updates")
         {
             Bool(p,L("Automatically check for GitHub updates and notify me","التحقق تلقائيًا من تحديثات GitHub وإشعاري"),draft,"githubUpdates",true);
-            p.Children.Add(Hint(L("Checks stable releases on opening Ouzen and about every 20 minutes while the desktop engine runs, including in the tray. Retries slow down when offline; safe mode, gaming and battery-saving modes postpone automatic checks. You choose when to download and open the installer.",
-                "يفحص الإصدارات المستقرة عند فتح أوزن وتقريبًا كل 20 دقيقة أثناء عمل المحرك، حتى عند تصغيره بجانب الساعة. تتباعد المحاولات عند انقطاع الاتصال؛ يؤجّل الوضع الآمن ووضع الألعاب وتوفير البطارية الفحص التلقائي. أنت تختار وقت التنزيل وفتح المُثبّت.")));
+            p.Children.Add(Hint(L("Checks stable releases when Ouzen opens and about every 20 minutes, even in the tray. Installation always requires your approval. Offline, safe mode, gaming and battery saver delay checks.",
+                "يتحقق من الإصدارات المستقرة عند الفتح وكل 20 دقيقة تقريبًا، حتى بجوار الساعة. التثبيت بموافقتك فقط. يؤجّل التحقق عند انقطاع الاتصال والوضع الآمن والألعاب وتوفير البطارية.")));
             p.Children.Add(Act(L("Check now","تحقّق الآن"),()=>{ _=ReleaseNotice(true); },true,"\uE72C"));
             Line(p);
             p.Children.Add(Txt(L("Offline verification","التحقق من ملف محلي"),15,true));
@@ -316,7 +336,7 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Choose local release manifest", "اختيار ملف تعريف الإصدار"), async () => { var f = (await Pick(false, ".json")).FirstOrDefault(); if (f != null) { S["feed"] = f.Path; await Save(); } }));
             Bool(p, L("Check this file at startup", "التحقق من هذا الملف عند بدء الواجهة"), draft, "autoUpdates");
             p.Children.Add(Btn(L("Verify local file", "فحص الملف المحلي"), () => CheckUpdate(true)));
-            p.Children.Add(Hint("1.12.0  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
+            p.Children.Add(Hint(GitHubInstall.RunningVersion + "  ·  " + L("See What’s new for the included changes.", "اطّلع على ما الجديد لمعرفة التحسينات المرفقة.")));
             p.Children.Add(Act(L("GitHub releases","إصدارات GitHub"),()=>Open("https://github.com/osama2005/Ouzen-Desktop/releases")));
         }
         if (tab == "advanced")
@@ -349,13 +369,24 @@ internal sealed partial class MainWindow
             {
                 if (!ValidColor(draft.S("accent", "#287EFF")))
                     throw new InvalidDataException("#RRGGBB");
+                // Merge only fields the user actually edited against the latest
+                // engine state: a wallpaper/widget/dock change while Settings is
+                // open must not be discarded by saving an unrelated toggle.
+                await vm.Read();
                 bool wasEnabled=S.B("githubUpdates",true);
+                var merged=S.Copy();
+                foreach(var key in baseline.Select(pair=>pair.Key).Concat(draft.Select(pair=>pair.Key)).Distinct(StringComparer.Ordinal))
+                {
+                    if(baseline.ContainsKey(key)==draft.ContainsKey(key)&&Node.DeepEquals(baseline[key],draft[key]))continue;
+                    if(draft.ContainsKey(key))merged[key]=draft[key]?.DeepClone();
+                    else merged.Remove(key);
+                }
                 if (startupTouched)
                 {
-                    if (!await ChangeLogin(draft.B("startup"), () => Save(draft, false))) return;
+                    if (!await ChangeLogin(draft.B("startup"), () => Save(merged, false))) return;
                     Draw();
                 }
-                else await Save(draft);
+                else await Save(merged);
                 if (!S.B("githubUpdates",true) && downloadCancellation == null) { Notice.IsOpen=false;shownRelease=""; }
                 else if(!wasEnabled) _=ReleaseNotice(false,true);
             }, true, "\uE74E"));
@@ -419,7 +450,7 @@ internal sealed partial class MainWindow
     }
     void About()
     {
-        var p = Section("Ouzen Desktop   1.12.0");
+        var p = Section("Ouzen Desktop   "+GitHubInstall.RunningVersion);
         var logo = Picture(Path.Combine(Library.Assets, "Ouzen.png"), 86, 86);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         p.Children.Add(logo);

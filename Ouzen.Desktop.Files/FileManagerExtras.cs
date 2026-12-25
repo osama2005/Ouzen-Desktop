@@ -147,11 +147,18 @@ internal static partial class LocalFileManager
         }
         return values.ToArray();
     }
+    static bool MatchesLabel(FileLabel label,Entry entry)=>label.Directory==entry.Directory&&label.Bytes==entry.Bytes&&label.WriteTicks==entry.LastWriteUtc.Ticks;
     internal static string? LabelFor(IEnumerable<FileLabel> labels,Entry entry)
     {
-        return !entry.Link?labels.FirstOrDefault(x=>string.Equals(x.Path,entry.Path,PathComparison)&&
-            x.Directory==entry.Directory&&x.Bytes==entry.Bytes&&x.WriteTicks==entry.LastWriteUtc.Ticks)?.Color:null;
+        return !entry.Link?labels.FirstOrDefault(x=>string.Equals(x.Path,entry.Path,PathComparison)&&MatchesLabel(x,entry))?.Color:null;
     }
+    // Match the prior sequence semantics, including the first exact metadata
+    // match in a duplicate path. Avoid repeatedly walking all labels per row.
+    internal static IReadOnlyDictionary<string,FileLabel[]> IndexLabels(IEnumerable<FileLabel> labels)=>
+        labels.GroupBy(x=>x.Path,OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal)
+            .ToDictionary(g=>g.Key,g=>g.ToArray(),OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
+    internal static string? LabelFor(IReadOnlyDictionary<string,FileLabel[]> labels,Entry entry)=>
+        !entry.Link&&labels.TryGetValue(entry.Path,out var candidates)?candidates.FirstOrDefault(x=>MatchesLabel(x,entry))?.Color:null;
     internal static void SaveLabels(string path,FileLabel[] labels)=>SaveLocalJson(path,labels.Take(512).ToArray());
     internal static bool VideoPreviewSupported(string path)=>new[]{".mp4",".m4v",".mov",".wmv",".avi",".mkv",".webm"}.Contains(System.IO.Path.GetExtension(path),StringComparer.OrdinalIgnoreCase);
     internal sealed record PreviewCacheKey(string Path,string Hash,long Bytes,long WriteTicks,string Identity);

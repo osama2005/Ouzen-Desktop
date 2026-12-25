@@ -83,18 +83,24 @@ inline J thumbnail(const J &msg) {
     if(arabic_faces::kind(type)!=arabic_faces::Kind::none)entry["style"]="glass";
     if(auto face=collection_faces::kind(type);face!=collection_faces::Kind::none){
         entry["style"]="solid";entry["island"]=collection_faces::island(face);
-        const auto& cfg=get(msg,"config");
-        if(cfg.is_object()){
-            for(auto key:{"style","bg","fg","accent","font","text"}){
+    }
+    const auto& cfg=get(msg,"config");
+    if(cfg.is_object()){
+            for(auto key:{"style","bg","fg","accent","font","text","prayerCity","prayerMethod","prayerAsr"}){
                 auto value=str(cfg,key);if(!value.empty()&&value.size()<=160)entry[key]=value;
             }
             auto theme=str(cfg,"widgetTheme");if(theme=="light"||theme=="dark"||theme=="system")entry["widgetTheme"]=theme;
-            for(auto key:{"radius","size","minutes","amount","goal","code"})if(get(cfg,key).is_number())entry[key]=cfg[key];
-            for(auto key:{"island","clock12","seconds"})if(get(cfg,key).is_boolean())entry[key]=cfg[key];
-        }
+            auto buttons=str(cfg,"controlStyle");if(buttons=="original"||buttons=="round"||buttons=="soft"||buttons=="outline")entry["controlStyle"]=buttons;
+            for(auto key:{"radius","size","minutes","amount","goal","code","prayerLat","prayerLon","prayerOffset"})if(get(cfg,key).is_number())entry[key]=cfg[key];
+            for(auto key:{"island","clock12","seconds","arabicDigits","prayerConfigured"})if(get(cfg,key).is_boolean())entry[key]=cfg[key];
     }
     Panel card("widgets", -1, entry);
     auto [width, height] = card.faceSize();
+    if(cfg.is_object()&&get(cfg,"width").is_number_integer()&&get(cfg,"height").is_number_integer()){
+        const int requestedW=num(cfg,"width",width,96,1600),requestedH=num(cfg,"height",height,52,1600);
+        const float ratio=std::min(1.f,480.f/std::max(requestedW,requestedH));
+        width=std::max(1,int(std::round(requestedW*ratio)));height=std::max(1,int(std::round(requestedH*ratio)));
+    }
     card.w = width;
     card.h = height;
     card.paint(true);
