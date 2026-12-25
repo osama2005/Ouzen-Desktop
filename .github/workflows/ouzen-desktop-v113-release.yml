@@ -52,10 +52,15 @@ jobs:
           for n in BASE BASE_TREE PRODUCT_TREE FINAL_TREE PRODUCT_COMMIT DOCS_COMMIT PREVIOUS_TAG_SHA; do [[ "${!n}" =~ ^[0-9a-f]{40}$ ]]; done
           for n in PRODUCT_PATCH_SHA DOCS_SHA EXE_SHA PORTABLE_SHA GATE_SHA PINS_SHA; do [[ "${!n}" =~ ^[0-9a-f]{64}$ ]]; done
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $DOCS_COMMIT" ]]
+          failed_gate='de46ad3ea4976c665f95a636eb362d78e463ce62'
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $failed_gate" ]]
+          [[ "$(git rev-list --parents -n1 "$failed_gate")" == "$failed_gate $DOCS_COMMIT" ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$failed_gate")" == $'A\t.github/workflows/ouzen-desktop-v113-release.yml' ]]
+          [[ "$(git show "$failed_gate:.github/workflows/ouzen-desktop-v113-release.yml" | sha256sum | cut -d' ' -f1)" == '7644abc494903589516599d5a0715cb38561c5d8541c9e9a3d9dba0a4de0b611' ]]
+          gh api "repos/$REPO/actions/runs/51753145735" --jq '.head_sha + " " + .status + " " + .conclusion' | grep -Fx "$failed_gate completed failure"
           [[ "$(git rev-list --parents -n1 "$DOCS_COMMIT")" == "$DOCS_COMMIT $PRODUCT_COMMIT" ]]
           [[ "$(git rev-list --parents -n1 "$PRODUCT_COMMIT")" == "$PRODUCT_COMMIT $BASE" ]]
-          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'A\t.github/workflows/ouzen-desktop-v113-release.yml' ]]
+          [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r HEAD)" == $'M\t.github/workflows/ouzen-desktop-v113-release.yml' ]]
           [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$DOCS_COMMIT")" == $'A\touzen-113-reviewed-docs.zip' ]]
           [[ "$(git diff-tree --no-commit-id --no-renames --name-status -r "$PRODUCT_COMMIT")" == $'A\touzen-113-product.patch' ]]
           [[ "$(git rev-parse refs/remotes/origin/main)" == "$BASE" ]]
@@ -629,6 +634,7 @@ jobs:
           prev()
           (out/'gate-success.json').write_text(json.dumps({'schema':1,'version':'1.13.0','productTree':TREE,'finalTree':DOC['final_tree'],'verifiedLanes':65,'groupCounts':dict(Counter(str(P['runs'][ix]['run_id']) for ix,_,_ in winners.values())),'nativeLayoutOutcome':P['window_layout_native_outcome'],'reviewedImages':len(rc),'reactiveAudioOutcomes':audio_outcomes},indent=2)+'\n')
           print('PASS 65 exact same-byte runtime lanes, complete source/evidence and reviewed fresh docs; no remote writes')
+          
           OUZEN_VERIFY_PY
           cat > "$input/pins.json.b64" <<'OUZEN_PINS_JSON'
           H4sIAAAAAAACA+y9W5cjx5Em+Ffi1MM+VVb5/UI9cUiqe87owmGphw97+uTxi3kVmkggBSCrVNLygTeJw51z9vTzPvVqNbw0KTZF
