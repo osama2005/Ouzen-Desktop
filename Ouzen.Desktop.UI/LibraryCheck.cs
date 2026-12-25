@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.14.0";
+            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.15.0";
             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
@@ -196,10 +196,11 @@ internal sealed partial class MainWindow
         nexusTab = "content"; Draw();
         await Press(L("PecoFence","بيكو فنس"));
         await Capture("Groups");
-        foreach(var (index,name) in new[]{(5,"Themes"),(6,"Personalization"),(7,"Profiles"),(8,"Monitor"),(9,"Settings"),(10,"About")})
+        foreach(var (index,name) in new[]{(5,"Themes"),(6,"Personalization"),(7,"Profiles"),(8,"Monitor"),(9,"Settings"),(10,"About"),(11,"Files")})
         {
             Go(Program.Pages[index]);
             if(index==8)await Task.Delay(2150);
+            if(index==11)await Task.Delay(700);
             await Capture(name);
             if(vm.Page!=Program.Pages[index])throw new InvalidOperationException("Navigation: "+name);
         }

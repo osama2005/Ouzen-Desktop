@@ -416,7 +416,7 @@ void paint(HDC dc) {
     auto ir = rect(17, 24, 34, 34);
     DrawIconEx(dc, ir.left, ir.top, icon, px(34), px(34), 0, nullptr, DI_NORMAL);
     drawText(dc, rect(60, 20, 140, 40), L"Ouzen Desktop", bold, colors.fg);
-    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.14.0", L"واجهة خفيفة  ·  1.14.0"), regular, colors.muted);
+    drawText(dc, rect(22, 470, 168, 27), tr(L"Quick view  ·  1.15.0", L"واجهة خفيفة  ·  1.15.0"), regular, colors.muted);
     drawText(dc, rect(235, 20, 402, 45), label(page), title, colors.fg);
     auto c = connected ? colors.ok : colors.warning;
     drawText(dc, rect(622, 26, 142, 34),
@@ -857,7 +857,7 @@ int launch() {
     modern = fullOnly || !quickOnly;
     if (modern && route < 0)
         page = 0;
-    record("1.14.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
+    record("1.15.0 x64 Windows build " + to_string(os.dwBuildNumber) + (modern ? " full" : " quick"));
     icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW wc{};
     wc.hInstance = instance;
