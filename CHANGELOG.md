@@ -1,5 +1,19 @@
 # سجل التغييرات · Changelog
 
+**الإصدار 1.14.0 · Windows 10 22H2 / 11 (x64)**
+
+- **نيكسوس دوك (Nexus Dock)**: استُبدل شريط التطبيقات القديم بالكامل بنظام مستوحى من Winstep Nexus يضم 7 تبويبات إعدادات، معاينة تفاعلية حيّة، انعكاسات الأيقونات، تكبير انسيابي، 10 ثيمات جاهزة، 18 أمرًا داخليًا، 9 وحدات حيّة (الساعة، المعالج، الذاكرة، الشبكة، القرص، البطارية، السلة، التقويم، الطقس)، دعم الأشرطة المتعددة والأشرطة الفرعية ومكدّسات المجلدات والمنبّهات. / **Nexus Dock**: Replaced the legacy dock completely with a Winstep Nexus-inspired system featuring 7 settings tabs, interactive live preview, icon reflections, magnification effects, 10 built-in themes, 18 internal commands, 9 live modules, multi-dock support, sub-docks, grid stacks, and alarms.
+- **شريط تنقّل سفلي عائم وواجهة محدّثة**: نُقل التنقل الرئيسي وشريط الأدوات إلى شريط سفلي عائم متجاوب، مع تحسين حجز العرض لإظهار جميع الأزرار الـ8 كاملةً دون قصّ وإصلاح تباعد أيقونة البحث في RTL/LTR. / **Floating bottom navigation & UI refresh**: Moved navigation and the utility toolbar into a responsive floating bottom bar, tuned width reservation so all 8 nav buttons fit without clipping, and fixed RTL search-icon padding.
+- **بيكو فنس**: أُزيل استوديو ترتيب سطح المكتب والمجموعات القديمة وأسماء المجموعات المقترحة؛ تظهر إعدادات بيكو فنس الأصلية خلف تغبيش زجاجي (Frosted Blur) عند إيقاف البرنامج وتظهر كاملةً فور التفعيل. / **PecoFence**: Removed Layout Studio, legacy groups, and suggested group names; original PecoFence settings appear behind a frosted blur until enabled.
+- **الخلفيات (ثابتة وفيديو فقط)**: أُزيل خيار GIF والخلفيات المتحركة المنفصلة ليقتصر القسم على الخلفيات الثابتة والفيديو. / **Wallpapers (Static & Video only)**: Removed GIF and separate live options, keeping Static and Video wallpapers.
+- **إصلاحات التحقق والبناء**: أُبقيت أزرار التراجع والإعادة ظاهرةً في محرر الويدجت حتى عند تفريغ القائمة، وحُدّث `Ouzen.Desktop.Tests/verify_build.py` ليدعم اختصار الوضع الآمن وUTF-8 وImageMagick 7. / **Fixes**: Kept Undo/Redo visible on the empty widget editor state, and updated `Ouzen.Desktop.Tests/verify_build.py` for the Safe mode shortcut, UTF-8 decoding, and ImageMagick 7.
+
+بُني الإصدار `1.14.0` على `Windows Server 2025` المستضاف عبر GitHub Actions (تشغيل `51779064907`)، واجتاز اختبارات C++20 المحمولة، وجميع اختبارات `.NET 10`، وبناء `PecoFence` و`cargo test --locked --workspace`، و`verify_build.py`، وفحوصات الواجهة والتقاط الصور الفعلية بالعربية والإنجليزية عبر `LibraryCheck`. لم يُختبر التثبيت/الترقية التفاعلية من `1.13.0` أو مخرج الصوت الفعلي أو الشاشات المتعددة أو معدل الإطارات على عتاد فعلي في البيئة المستضافة.
+
+Built on hosted `Windows Server 2025` via GitHub Actions (run `51779064907`), passing portable C++20 tests, all `.NET 10` suites, PecoFence Rust build & workspace tests, `verify_build.py`, and real bilingual WinUI 3 interaction checks and screenshot captures via `LibraryCheck`. Interactive installer/upgrade from `1.13.0`, live audio output motion, multi-monitor hardware, and hardware frame rates were not tested on the hosted VM.
+
+لقطات البرنامج الفعلية المختارة · Curated actual gallery: **30** (`docs/screens/v1.14.0/`).
+
 **الإصدار 1.13.0 · Windows 10 22H2 / 11 (x64)**
 
 - واجهة Ouzen Minimal أبسط، قائمة علوية متحركة وثيم داكن ليموني افتراضي، مع إعدادات مجمعة وتقليل الحركة والحفاظ على ثيم المستخدم. / Simpler Ouzen Minimal interface, animated top navigation, default dark lime theme, grouped settings, reduced motion and preserved user themes.
