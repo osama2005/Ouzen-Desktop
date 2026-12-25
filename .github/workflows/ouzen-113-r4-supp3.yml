@@ -79,7 +79,7 @@ env:
   SUPP2_FIXTURE_SPECS: '{"Capture-Ouzen180.ps1":{"sha":"3afcd0c6cce9526d2cd0c8a1032dac2dec3813d10fd155a43c22b4693c6810a2","size":42306},"UnifiedPersonalizationWindowsCheck.ps1":{"sha":"d0ac76bc70d7a8e5737cada29b0b22e0af23f824122104a2b9393a7d8075a5e5","size":36080}}'
 jobs:
   production-runtime:
-    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-113-minimal-verify-r4-supp2'
+    if: github.repository == 'osama2005/Ouzen-Desktop' && github.ref == 'refs/heads/ouzen-113-minimal-verify-r4-supp3'
     runs-on: windows-2025
     timeout-minutes: 30
     strategy:
@@ -113,13 +113,25 @@ jobs:
         $ErrorActionPreference='Stop'
         if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'osama2005/Ouzen-Desktop' -or $env:GITHUB_REF -cne 'refs/heads/ouzen-113-minimal-verify-r4-supp3' -or $env:GITHUB_RUN_ATTEMPT -cne '1'){throw 'Refuse nonexact hosted supplemental run'}
         $head=(@(git rev-list --parents -n 1 HEAD)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
-        if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA -or $head[1] -cne $env:SUPPLEMENT_STAGE){throw 'Unexpected supplement workflow ancestry'}
+        if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA -or $head[1] -cne '774580398871955dcbcf760a45cc04af62a7d489'){throw 'Unexpected supplement workflow ancestry'}
         $stage=(@(git rev-list --parents -n 1 $env:SUPPLEMENT_STAGE)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
         if($LASTEXITCODE -ne 0 -or $stage.Count -ne 2 -or $stage[0] -cne $env:SUPPLEMENT_STAGE -or $stage[1] -cne $env:PINNED_BASE){throw 'Unexpected supplement staging ancestry'}
         if((git rev-parse "$env:PINNED_BASE^{tree}") -cne $env:BASE_TREE_SHA -or $LASTEXITCODE -ne 0){throw 'Prior release tree differs'}
         if((git rev-parse refs/remotes/origin/main) -cne $env:PINNED_BASE -or $LASTEXITCODE -ne 0){throw 'Published main changed'}
         $hp=@(git diff-tree --no-commit-id --no-renames --name-status -r $head[0])
-        if($LASTEXITCODE -ne 0 -or $hp.Count -ne 1 -or $hp[0] -cne "A`t.github/workflows/ouzen-113-r4-supp3.yml"){throw 'Unexpected workflow commit scope'}
+        if($LASTEXITCODE -ne 0 -or $hp.Count -ne 1 -or $hp[0] -cne "M`t.github/workflows/ouzen-113-r4-supp3.yml"){throw 'Unexpected workflow commit scope'}
+        $skippedHead='774580398871955dcbcf760a45cc04af62a7d489'
+        $skippedParent=(@(git rev-list --parents -n 1 $skippedHead)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+        if($LASTEXITCODE-ne0-or$skippedParent.Count-ne2-or$skippedParent[0]-cne$skippedHead-or$skippedParent[1]-cne$env:SUPPLEMENT_STAGE){throw 'Skipped workflow direct inert stage ancestry differs'}
+        $skippedScope=@(git diff-tree --no-commit-id --no-renames --name-status -r $skippedHead)
+        if($LASTEXITCODE-ne0-or$skippedScope.Count-ne1-or$skippedScope[0]-cne "A`t.github/workflows/ouzen-113-r4-supp3.yml"){throw 'Skipped workflow sole addition differs'}
+        $skippedRun=gh api 'repos/osama2005/Ouzen-Desktop/actions/runs/51747991443'|ConvertFrom-Json
+        if($LASTEXITCODE-ne0-or[string]$skippedRun.id-cne'51747991443'-or$skippedRun.head_sha-cne$skippedHead-or$skippedRun.head_branch-cne'ouzen-113-minimal-verify-r4-supp3'-or$skippedRun.path-cne'.github/workflows/ouzen-113-r4-supp3.yml'-or$skippedRun.run_attempt-ne1-or$skippedRun.status-cne'completed'-or$skippedRun.conclusion-cne'skipped'){throw 'Exact skipped pre-matrix run differs'}
+        $skipList=gh api 'repos/osama2005/Ouzen-Desktop/actions/runs/51747991443/jobs?per_page=100'|ConvertFrom-Json
+        if($LASTEXITCODE-ne0-or$skipList.total_count-ne1-or@($skipList.jobs).Count-ne1){throw 'Skipped pre-matrix census differs'}
+        $skipJob=$skipList.jobs[0]
+        if([string]$skipJob.id-cne'159974085514'-or[string]$skipJob.run_id-cne'51747991443'-or$skipJob.name-cne'production-runtime'-or$skipJob.status-cne'completed'-or$skipJob.conclusion-cne'skipped'-or@($skipJob.steps|Where-Object {$null-ne$_}).Count-ne0){throw 'Skipped pre-matrix unexpectedly exercised candidate'}
+
           $retry2Head='1a8362e31055c9bfb95ffb3d87411b1d52b70aa9'
           $retry2Parent=(@(git rev-list --parents -n 1 $retry2Head)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE-ne0-or$retry2Parent.Count-ne2-or$retry2Parent[0]-cne$retry2Head-or$retry2Parent[1]-cne'f64e24d45e64602b2e3d5029f6c6c8e97a02232e'){throw 'Prior workflow-only retry ancestry differs'}
@@ -245,6 +257,8 @@ jobs:
           b=z.read(n);need(len(b)==p['size'] and hashlib.sha256(b).hexdigest()==p['sha'],'prior supplement2 exact fixture '+n)
         b=git('show','449b0fa2ebc949c425cae133ad1a25dcd9c5d665:.github/workflows/ouzen-113-r4-supp2.yml')
         need(len(b)==91838 and hashlib.sha256(b).hexdigest()=='173d31c5590e39ce206edb3e23d5412ab89b0e5bc51c24225993e28615abb3b4','prior actual retry exact workflow bytes')
+        b=git('show','774580398871955dcbcf760a45cc04af62a7d489:.github/workflows/ouzen-113-r4-supp3.yml')
+        need(len(b)==96455 and hashlib.sha256(b).hexdigest()=='0d8241af6949150f950c69a93d11b58ad41f9c97658832edffce1d93737d61ba','prior skipped workflow exact bytes')
         head=e['PRIOR_HEAD'];stage=e['PRIOR_STAGE'];base=e['PINNED_BASE']
         need(git('rev-list','--parents','-n','1',head).decode().split()==[head,stage],'prior workflow ancestry')
         need(git('rev-list','--parents','-n','1',stage).decode().split()==[stage,base],'prior inert ancestry')
@@ -1011,7 +1025,7 @@ jobs:
         if($env:LANE -in @('screens-en','screens-ar')){
           Copy-Bounded (Join-Path $env:RUNNER_TEMP 'Ouzen180Screens') 'screens' @('capture-manifest-EN.json','capture-manifest-AR.json') @('^[A-Za-z0-9_-]+[.]png$')
         }
-        [ordered]@{schema=1;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;verificationCommit=$env:GITHUB_SHA;productTree=$env:PRODUCT_TREE_SHA;portableSha=$env:OUZEN_PORTABLE_SHA;uiSha=$env:OUZEN_UI_SHA;coreSha=$env:OUZEN_CORE_SHA;launcherSha=$env:OUZEN_LAUNCHER_SHA;lane=$env:LANE;exerciseOutcome=$env:EXERCISE_OUTCOME;originalRunId=$env:ORIGINAL_RUN;originalVerificationCommit=$env:ORIGINAL_HEAD;priorSupplementRunId=$env:PRIOR_RUN;priorSupplementCommit=$env:PRIOR_HEAD;previousActualSupplementRunId='51746803326';previousActualSupplementCommit='449b0fa2ebc949c425cae133ad1a25dcd9c5d665';fixtureCorrections=($env:SUPPLEMENT_SPECS|ConvertFrom-Json -AsHashtable);files=@($copies.ToArray())} |
+        [ordered]@{schema=1;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;verificationCommit=$env:GITHUB_SHA;productTree=$env:PRODUCT_TREE_SHA;portableSha=$env:OUZEN_PORTABLE_SHA;uiSha=$env:OUZEN_UI_SHA;coreSha=$env:OUZEN_CORE_SHA;launcherSha=$env:OUZEN_LAUNCHER_SHA;lane=$env:LANE;exerciseOutcome=$env:EXERCISE_OUTCOME;originalRunId=$env:ORIGINAL_RUN;originalVerificationCommit=$env:ORIGINAL_HEAD;priorSupplementRunId=$env:PRIOR_RUN;priorSupplementCommit=$env:PRIOR_HEAD;previousActualSupplementRunId='51746803326';previousActualSupplementCommit='449b0fa2ebc949c425cae133ad1a25dcd9c5d665';previousSkippedRunId='51747991443';previousSkippedCommit='774580398871955dcbcf760a45cc04af62a7d489';fixtureCorrections=($env:SUPPLEMENT_SPECS|ConvertFrom-Json -AsHashtable);files=@($copies.ToArray())} |
           ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'evidence-receipt.json') -Encoding utf8NoBOM
         "path=$evidence" >> $env:GITHUB_OUTPUT
         Write-Host "Copied $($copies.Count) exact scoped evidence files under Actions workspace; exercise outcome remains $env:EXERCISE_OUTCOME"
