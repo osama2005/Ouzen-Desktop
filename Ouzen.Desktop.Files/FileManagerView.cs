@@ -694,7 +694,7 @@ internal sealed partial class MainWindow
             ToolTipService.SetToolTip(crumb,ancestor);crumbs.Add(crumb);
         }
         var breadcrumbs=Strip(crumbs.ToArray());
-        var address=new TextBox{Text=current.Path,FontFamily=InterfaceFont,Background=Brush(elevated),Foreground=Brush(fg),BorderBrush=Brush(border),CornerRadius=new CornerRadius(10),PlaceholderText=L("Local folder path","مسار مجلد محلي"),FlowDirection=FlowDirection.LeftToRight};
+        var address=new TextBox{Text=current.Path,FontFamily=InterfaceFont,Background=Brush(elevated,light?(byte)245:(byte)215),Foreground=Brush(fg),BorderBrush=Brush(border),CornerRadius=new CornerRadius(14),PlaceholderText=L("Local folder path","مسار مجلد محلي"),FlowDirection=FlowDirection.LeftToRight};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(address,"Ouzen.Files.Address"+(index+1));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(address,L("Local folder path","مسار مجلد محلي"));
         pane.Address=address;
@@ -710,7 +710,7 @@ internal sealed partial class MainWindow
             content.Children.Add(navigation);
         }else{content.Children.Add(navTools);content.Children.Add(addressGrid);}
         content.Children.Add(breadcrumbs);
-        var filter=new TextBox{Text=current.Query,FontFamily=InterfaceFont,Background=Brush(elevated),Foreground=Brush(fg),BorderBrush=Brush(border),CornerRadius=new CornerRadius(10),PlaceholderText=L("Filter names in this folder","تصفية الأسماء في هذا المجلد")};
+        var filter=new TextBox{Text=current.Query,FontFamily=InterfaceFont,Background=Brush(elevated,light?(byte)245:(byte)215),Foreground=Brush(fg),BorderBrush=Brush(border),CornerRadius=new CornerRadius(14),PlaceholderText=L("Filter names in this folder","تصفية الأسماء في هذا المجلد")};
         pane.FilterInput=filter;
         filter.KeyDown+=(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;ApplyFileFilter(index,filter.Text);}};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(filter,"Ouzen.Files.FilterText"+(index+1));
@@ -765,8 +765,8 @@ internal sealed partial class MainWindow
         pane.EmptyHint=Hint("");pane.EmptyHint.HorizontalAlignment=HorizontalAlignment.Center;
         pane.EmptyHint.VerticalAlignment=VerticalAlignment.Center;pane.EmptyHint.IsHitTestVisible=false;
         pane.EmptyHint.Visibility=Visibility.Collapsed;listBody.Children.Add(pane.EmptyHint);
-        content.Children.Add(new Border{Background=Brush(surface),BorderBrush=Brush(border),BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(9),Padding=new Thickness(2),Child=listBody});
+        content.Children.Add(new Border{Background=Brush(surface,light?(byte)238:(byte)214),BorderBrush=Brush(border,195),BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(16),Padding=new Thickness(4),Child=listBody});
         pane.Status=Hint("");Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pane.Status,"Ouzen.Files.ListStatus"+(index+1));
         content.Children.Add(pane.Status);
         pane.SelectionHint=Hint("");pane.SelectionHint.TextTrimming=TextTrimming.CharacterEllipsis;

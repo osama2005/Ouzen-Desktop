@@ -153,7 +153,7 @@ internal sealed partial class MainWindow
         panel.Children.Add(row);
         return slider;
     }
-    void ColorChoices(StackPanel p,string title,Obj o,string key,string fallback)
+    Action<string> ColorChoices(StackPanel p,string title,Obj o,string key,string fallback)
     {
         var hex = new TextBox {Text=o.S(key,fallback),Width=99,MaxLength=7,FlowDirection=FlowDirection.LeftToRight};
         var chip=new Border { Width=26,Height=26,CornerRadius=new(6),Background=Brush(hex.Text),BorderThickness=new(1),BorderBrush=Brush(border)};
@@ -168,9 +168,16 @@ internal sealed partial class MainWindow
         btn.Flyout=new Flyout {Content=picker};
         Tip(btn,title);
         row.Children.Add(btn);
-        hex.TextChanged+=(_,_)=>{if(ValidColor(hex.Text)){o[key]=hex.Text;chip.Background=Brush(hex.Text);} };
-        picker.ColorChanged+=(_,e)=>hex.Text=$"#{e.NewColor.R:X2}{e.NewColor.G:X2}{e.NewColor.B:X2}";
+        bool syncing=false;
+        hex.TextChanged+=(_,_)=>{if(!syncing&&ValidColor(hex.Text)){o[key]=hex.Text;chip.Background=Brush(hex.Text);} };
+        picker.ColorChanged+=(_,e)=>{if(!syncing)hex.Text=$"#{e.NewColor.R:X2}{e.NewColor.G:X2}{e.NewColor.B:X2}";};
         p.Children.Add(Pair(Txt(title,13,false,null,true),row,5));
+        return value=>{
+            if(!ValidColor(value))return;
+            syncing=true;
+            try{hex.Text=value;chip.Background=Brush(value);picker.Color=Colour(value);}
+            finally{syncing=false;}
+        };
     }
     string DesktopImage(Obj? display=null)
     {

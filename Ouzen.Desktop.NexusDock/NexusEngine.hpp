@@ -14,6 +14,7 @@ inline constexpr UINT_PTR AnimTimerId = 84;
 inline constexpr UINT_PTR PollTimerId = 85;
 inline constexpr int HotkeyBaseId = 0x4E58;
 inline constexpr DWORD DwmBackdropAttr = 38;
+inline constexpr DWORD DwmCornerPrefAttr = 33;
 inline constexpr UINT AppBarCallbackMsg = WM_APP + 41;
 
 inline ComPtr<ID2D1Factory> d2dFactory;
@@ -24,6 +25,7 @@ inline string registeredHotkeyStr;
 inline std::map<string, string> alarmLastFired;
 inline uint64_t lastAlarmMinute = UINT64_MAX;
 inline uint64_t lastMetricSample = 0;
+inline J appliedNexusSig;
 
 inline void ensureGraphics() {
     if (!d2dFactory)
@@ -173,6 +175,9 @@ struct Slot {
     bool runningSeparator = false;
     HICON icon = nullptr;
     vector<popups::RunningWin> windows;
+    vector<BYTE> cachedBgra;
+    int cachedBgraSz = 0;
+    ComPtr<ID2D1Bitmap> cachedBitmap;
     float centerCoord = 0.0f;
     float slotSize = 48.0f;
     float hoverAmount = 0.0f;
@@ -188,9 +193,11 @@ struct Slot {
     Slot(Slot &&o) noexcept
         : item(std::move(o.item)), separator(o.separator), dynamicRunning(o.dynamicRunning),
           runningSeparator(o.runningSeparator), icon(o.icon), windows(std::move(o.windows)),
+          cachedBgra(std::move(o.cachedBgra)), cachedBgraSz(o.cachedBgraSz), cachedBitmap(std::move(o.cachedBitmap)),
           centerCoord(o.centerCoord), slotSize(o.slotSize), hoverAmount(o.hoverAmount),
           launchProgress(o.launchProgress), launchStarted(o.launchStarted), lastDrawRect(o.lastDrawRect) {
         o.icon = nullptr;
+        o.cachedBgraSz = 0;
     }
     Slot &operator=(Slot &&o) noexcept {
         if (this != &o) {
@@ -202,6 +209,10 @@ struct Slot {
             icon = o.icon;
             o.icon = nullptr;
             windows = std::move(o.windows);
+            cachedBgra = std::move(o.cachedBgra);
+            cachedBgraSz = o.cachedBgraSz;
+            o.cachedBgraSz = 0;
+            cachedBitmap = std::move(o.cachedBitmap);
             centerCoord = o.centerCoord;
             slotSize = o.slotSize;
             hoverAmount = o.hoverAmount;
@@ -233,10 +244,16 @@ struct DockSurface {
     bool hiddenBySpaceMode = false;
     uint64_t leaveStarted = 0;
     int hoveredIndex = -1;
-    float pointerPos = -1.0f;
+    bool pointerInside = false;
+    float pointerAxis = 0.0f;
+    float lastHoverSlot = -1.0f;
+    float dockHoverAmount = 0.0f;
     uint64_t hoverPhaseStart = 0;
     vector<Slot> slots;
     uint64_t lastRunningPoll = 0;
+    string lastRunningSig;
+    int lastModuleMinute = -1;
+    int lastModuleSecond = -1;
     RECT shelfRect{};
 
     ~DockSurface() {
@@ -247,6 +264,8 @@ struct DockSurface {
     }
 
     void freeBuffer() {
+        for (auto &s : slots)
+            s.cachedBitmap.Reset();
         rt.Reset();
         if (memDc) {
             if (oldBmp) SelectObject(memDc, oldBmp);
@@ -302,18 +321,27 @@ struct DockSurface {
     void applyBackdropHint() {
         if (!hwnd)
             return;
-        if (jflag(cfg, "blurBehind", true) && jstr(cfg, "backgroundStyle", "glass3d") != "transparent") {
-            int backdrop = 3; // DWMSBT_TRANSIENTWINDOW
-            DwmSetWindowAttribute(hwnd, DwmBackdropAttr, &backdrop, sizeof(backdrop));
-        } else {
-            int backdrop = 1; // DWMSBT_NONE
-            DwmSetWindowAttribute(hwnd, DwmBackdropAttr, &backdrop, sizeof(backdrop));
+        // Per-pixel alpha WS_EX_LAYERED windows conflict with DWMSBT_TRANSIENTWINDOW
+        // on Windows 11 (can render opaque/black backdrop artifacts). Keep pure Direct2D
+        // rounded corners and disable OS-level rounded corner clipping.
+        int backdrop = 1; // DWMSBT_NONE
+        DwmSetWindowAttribute(hwnd, DwmBackdropAttr, &backdrop, sizeof(backdrop));
+        int cornerPref = 1; // DWMWCP_DONOTROUND
+        DwmSetWindowAttribute(hwnd, DwmCornerPrefAttr, &cornerPref, sizeof(cornerPref));
+    }
+
+    bool hasLiveModules() const {
+        for (const auto &s : slots) {
+            if (jstr(s.item, "kind") == "module")
+                return true;
         }
+        return false;
     }
 
     void rebuildSlots(bool includeRunning = true) {
         slots.clear();
         const auto &items = get(cfg, "items");
+        bool hasSettingsItem = hasControlSettingsItem(items);
         if (items.is_array()) {
             for (const auto &it : items) {
                 Slot s;
@@ -325,7 +353,7 @@ struct DockSurface {
                 slots.push_back(std::move(s));
             }
         }
-        if (jflag(cfg, "showControlIcon", true)) {
+        if (jflag(cfg, "showControlIcon", true) && !hasSettingsItem) {
             Slot ctrl;
             ctrl.item = J{{"id", "__nexus_ctrl"}, {"kind", "command"}, {"label", ar ? "إعدادات نيكسوس" : "Nexus Settings"}, {"target", "nexus_settings"}};
             slots.push_back(std::move(ctrl));
@@ -334,15 +362,38 @@ struct DockSurface {
             mergeRunningApps();
     }
 
-    void mergeRunningApps() {
+    static string runningSignature(const vector<popups::RunningWin> &running) {
+        string sig;
+        for (const auto &w : running) {
+            sig += std::to_string(reinterpret_cast<uintptr_t>(w.hwnd));
+            sig += '|';
+            sig += utf(lowerW(w.exe));
+            sig += w.active ? "|1;" : "|0;";
+        }
+        return sig;
+    }
+
+    bool mergeRunningApps(const vector<popups::RunningWin> *precomputed = nullptr) {
+        if (!jflag(cfg, "showRunningApps", true)) {
+            bool hadDynamic = !slots.empty() && (slots.back().dynamicRunning || slots.back().runningSeparator);
+            while (!slots.empty() && (slots.back().dynamicRunning || slots.back().runningSeparator))
+                slots.pop_back();
+            for (auto &s : slots)
+                s.windows.clear();
+            lastRunningSig.clear();
+            return hadDynamic;
+        }
+        vector<popups::RunningWin> owned;
+        const auto &running = precomputed ? *precomputed : (owned = enumerateRunningWindows());
+        string sig = runningSignature(running);
+        if (sig == lastRunningSig && precomputed == nullptr)
+            return false;
         // Erase previously appended dynamic running slots
         while (!slots.empty() && (slots.back().dynamicRunning || slots.back().runningSeparator))
             slots.pop_back();
         for (auto &s : slots)
             s.windows.clear();
-        if (!jflag(cfg, "showRunningApps", true))
-            return;
-        auto running = enumerateRunningWindows();
+        lastRunningSig = sig;
         bool separate = jflag(cfg, "separateRunningApps", true);
         bool group = jflag(cfg, "groupRunningWindows", true);
         vector<popups::RunningWin> unpinned;
@@ -363,7 +414,7 @@ struct DockSurface {
                 unpinned.push_back(w);
         }
         if (unpinned.empty())
-            return;
+            return true;
         if (separate && !slots.empty()) {
             Slot sep;
             sep.separator = true;
@@ -392,6 +443,7 @@ struct DockSurface {
             if (slots.size() >= 84)
                 break;
         }
+        return true;
     }
 
     void unregisterAppBar() {
@@ -475,80 +527,87 @@ struct DockSurface {
         }
     }
 
-    // Draw vertically flipped reflection with linear alpha fade directly onto D2D using a temporary WIC bitmap or GDI DC.
-    void drawIconWithReflection(ID2D1DCRenderTarget *target, HICON hIcon, float x, float y, float sz,
+    // Draw cached icon and vertically flipped reflection with linear alpha fade directly onto D2D.
+    void drawIconWithReflection(ID2D1DCRenderTarget *target, Slot &slot, float x, float y, float sz,
                                 bool drawReflect, float reflectAlpha, float reflectH, float floorY,
                                 float rotDeg, bool verticalDock) {
-        if (!hIcon || sz < 4.0f)
+        if (!slot.icon || sz < 4.0f)
             return;
-        // Render icon to a small temporary premultiplied BGRA DIB so D2D transforms & alpha reflections look crisp.
-        int dim = std::clamp(static_cast<int>(std::lround(sz)), 16, 192);
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = dim;
-        bi.bmiHeader.biHeight = -dim;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        void *iconBits = nullptr;
-        HDC tmpDc = CreateCompatibleDC(nullptr);
-        HBITMAP tmpBmp = CreateDIBSection(tmpDc, &bi, DIB_RGB_COLORS, &iconBits, nullptr, 0);
-        if (!tmpBmp || !iconBits) {
-            if (tmpBmp) DeleteObject(tmpBmp);
+        int cacheDim = std::clamp(px(std::max(jnum(cfg, "iconSize", 52, 24, 128) * 2, 96)), 64, 192);
+        if (slot.cachedBgra.empty() || slot.cachedBgraSz != cacheDim) {
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bi.bmiHeader.biWidth = cacheDim;
+            bi.bmiHeader.biHeight = -cacheDim;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            void *iconBits = nullptr;
+            HDC tmpDc = CreateCompatibleDC(nullptr);
+            HBITMAP tmpBmp = CreateDIBSection(tmpDc, &bi, DIB_RGB_COLORS, &iconBits, nullptr, 0);
+            if (!tmpBmp || !iconBits) {
+                if (tmpBmp) DeleteObject(tmpBmp);
+                DeleteDC(tmpDc);
+                return;
+            }
+            memset(iconBits, 0, static_cast<size_t>(cacheDim) * cacheDim * 4);
+            HGDIOBJ prev = SelectObject(tmpDc, tmpBmp);
+            DrawIconEx(tmpDc, 0, 0, slot.icon, cacheDim, cacheDim, 0, nullptr, DI_NORMAL);
+            SelectObject(tmpDc, prev);
             DeleteDC(tmpDc);
-            return;
-        }
-        memset(iconBits, 0, static_cast<size_t>(dim) * dim * 4);
-        HGDIOBJ prev = SelectObject(tmpDc, tmpBmp);
-        DrawIconEx(tmpDc, 0, 0, hIcon, dim, dim, 0, nullptr, DI_NORMAL);
-        SelectObject(tmpDc, prev);
-        DeleteDC(tmpDc);
 
-        // Fix alpha channel when legacy icons draw opaque pixels with alpha=0
-        BYTE *pxBytes = static_cast<BYTE *>(iconBits);
-        bool anyAlpha = false;
-        for (int i = 3; i < dim * dim * 4; i += 4)
-            if (pxBytes[i] != 0) { anyAlpha = true; break; }
-        if (!anyAlpha) {
-            for (int i = 0; i < dim * dim * 4; i += 4)
-                if (pxBytes[i] | pxBytes[i + 1] | pxBytes[i + 2]) pxBytes[i + 3] = 255;
+            BYTE *pxBytes = static_cast<BYTE *>(iconBits);
+            bool anyAlpha = false;
+            size_t totalBytes = static_cast<size_t>(cacheDim) * cacheDim * 4;
+            for (size_t i = 3; i < totalBytes; i += 4)
+                if (pxBytes[i] != 0) { anyAlpha = true; break; }
+            if (!anyAlpha) {
+                for (size_t i = 0; i < totalBytes; i += 4)
+                    if (pxBytes[i] | pxBytes[i + 1] | pxBytes[i + 2]) pxBytes[i + 3] = 255;
+            }
+            slot.cachedBgra.assign(pxBytes, pxBytes + totalBytes);
+            slot.cachedBgraSz = cacheDim;
+            slot.cachedBitmap.Reset();
+            DeleteObject(tmpBmp);
         }
 
         D2D1_BITMAP_PROPERTIES bprops = D2D1::BitmapProperties(
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        ComPtr<ID2D1Bitmap> bmp;
-        if (SUCCEEDED(target->CreateBitmap(D2D1::SizeU(dim, dim), iconBits, dim * 4, &bprops, &bmp))) {
-            D2D1_MATRIX_3X2_F saved;
-            target->GetTransform(&saved);
-            if (std::fabs(rotDeg) > 0.1f) {
-                target->SetTransform(D2D1::Matrix3x2F::Rotation(rotDeg, D2D1::Point2F(x + sz * 0.5f, y + sz * 0.5f)) * saved);
-            }
-            target->DrawBitmap(bmp.Get(), D2D1::RectF(x, y, x + sz, y + sz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            target->SetTransform(saved);
+        if (!slot.cachedBitmap) {
+            if (FAILED(target->CreateBitmap(D2D1::SizeU(slot.cachedBgraSz, slot.cachedBgraSz),
+                                            slot.cachedBgra.data(), slot.cachedBgraSz * 4, &bprops, &slot.cachedBitmap)))
+                return;
+        }
+        D2D1_MATRIX_3X2_F saved;
+        target->GetTransform(&saved);
+        if (std::fabs(rotDeg) > 0.1f) {
+            target->SetTransform(D2D1::Matrix3x2F::Rotation(rotDeg, D2D1::Point2F(x + sz * 0.5f, y + sz * 0.5f)) * saved);
+        }
+        target->DrawBitmap(slot.cachedBitmap.Get(), D2D1::RectF(x, y, x + sz, y + sz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        target->SetTransform(saved);
 
-            if (drawReflect && !verticalDock && reflectH > 3.0f) {
-                int rRows = std::min(dim, std::max(2, static_cast<int>(std::lround(reflectH))));
-                vector<BYTE> refl(static_cast<size_t>(dim) * rRows * 4);
-                for (int ry = 0; ry < rRows; ++ry) {
-                    int srcY = dim - 1 - (ry * dim / std::max(1, rRows * 2));
-                    srcY = std::clamp(srcY, 0, dim - 1);
-                    float fade = (1.0f - static_cast<float>(ry) / rRows) * reflectAlpha;
-                    const BYTE *src = pxBytes + static_cast<size_t>(srcY) * dim * 4;
-                    BYTE *dst = refl.data() + static_cast<size_t>(ry) * dim * 4;
-                    for (int rx = 0; rx < dim; ++rx) {
-                        dst[rx * 4 + 0] = static_cast<BYTE>(src[rx * 4 + 0] * fade);
-                        dst[rx * 4 + 1] = static_cast<BYTE>(src[rx * 4 + 1] * fade);
-                        dst[rx * 4 + 2] = static_cast<BYTE>(src[rx * 4 + 2] * fade);
-                        dst[rx * 4 + 3] = static_cast<BYTE>(src[rx * 4 + 3] * fade);
-                    }
+        if (drawReflect && !verticalDock && reflectH > 3.0f) {
+            int dim = slot.cachedBgraSz;
+            int rRows = std::min(dim, std::max(2, static_cast<int>(std::lround(reflectH))));
+            vector<BYTE> refl(static_cast<size_t>(dim) * rRows * 4);
+            for (int ry = 0; ry < rRows; ++ry) {
+                int srcY = dim - 1 - (ry * dim / std::max(1, rRows * 2));
+                srcY = std::clamp(srcY, 0, dim - 1);
+                float fade = (1.0f - static_cast<float>(ry) / rRows) * reflectAlpha;
+                const BYTE *src = slot.cachedBgra.data() + static_cast<size_t>(srcY) * dim * 4;
+                BYTE *dst = refl.data() + static_cast<size_t>(ry) * dim * 4;
+                for (int rx = 0; rx < dim; ++rx) {
+                    dst[rx * 4 + 0] = static_cast<BYTE>(src[rx * 4 + 0] * fade);
+                    dst[rx * 4 + 1] = static_cast<BYTE>(src[rx * 4 + 1] * fade);
+                    dst[rx * 4 + 2] = static_cast<BYTE>(src[rx * 4 + 2] * fade);
+                    dst[rx * 4 + 3] = static_cast<BYTE>(src[rx * 4 + 3] * fade);
                 }
-                ComPtr<ID2D1Bitmap> reflBmp;
-                if (SUCCEEDED(target->CreateBitmap(D2D1::SizeU(dim, rRows), refl.data(), dim * 4, &bprops, &reflBmp))) {
-                    target->DrawBitmap(reflBmp.Get(), D2D1::RectF(x, floorY + 2.0f, x + sz, floorY + 2.0f + reflectH),
-                                       1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                }
+            }
+            ComPtr<ID2D1Bitmap> reflBmp;
+            if (SUCCEEDED(target->CreateBitmap(D2D1::SizeU(dim, rRows), refl.data(), dim * 4, &bprops, &reflBmp))) {
+                target->DrawBitmap(reflBmp.Get(), D2D1::RectF(x, floorY + 2.0f, x + sz, floorY + 2.0f + reflectH),
+                                   1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             }
         }
-        DeleteObject(tmpBmp);
     }
 
     void drawGlyphIcon(ID2D1DCRenderTarget *target, const string &kind, const string &targetId,
@@ -581,6 +640,30 @@ struct DockSurface {
         modules::drawCenteredText(target, dwFactory.Get(), g, x, y, sz, sz, sz * 0.44f, fg, false, L"Segoe MDL2 Assets");
     }
 
+    float computeHoverSlot(float axisPos) const {
+        float bestSlot = -1.0f;
+        float bestDist = 1e9f;
+        int prevVis = -1;
+        float prevCenter = 0.0f;
+        int vis = 0;
+        for (const auto &s : slots) {
+            if (s.separator) continue;
+            float c = s.centerCoord;
+            float d = std::fabs(axisPos - c);
+            if (prevVis >= 0 && axisPos >= prevCenter && axisPos <= c && (c - prevCenter) > 1.0f) {
+                return prevVis + (axisPos - prevCenter) / (c - prevCenter);
+            }
+            if (d < bestDist) {
+                bestDist = d;
+                bestSlot = static_cast<float>(vis);
+            }
+            prevVis = vis;
+            prevCenter = c;
+            ++vis;
+        }
+        return bestSlot;
+    }
+
     void paint() {
         if (!hwnd || winW <= 0 || winH <= 0 || hiddenBySpaceMode)
             return;
@@ -588,15 +671,15 @@ struct DockSurface {
         if (!rt || !memDc)
             return;
 
-        auto bgHex = jstr(cfg, "backgroundColor", "#151819");
-        auto acHex = jstr(cfg, "accentColor", "#E8FF39");
-        auto fgHex = jstr(cfg, "textColor", "#F5F6F1");
-        int bgCol = modules::parseHex(bgHex, 0x151819);
-        int acCol = modules::parseHex(acHex, 0xE8FF39);
-        int fgCol = modules::parseHex(fgHex, 0xF5F6F1);
-        float bgOpacity = jnum(cfg, "opacity", 88, 15, 100) / 100.0f;
-        float cornerR = static_cast<float>(px(jnum(cfg, "cornerRadius", 20, 0, 48)));
-        string bgStyle = jstr(cfg, "backgroundStyle", "neonEdge");
+        auto bgHex = jstr(cfg, "backgroundColor", "#101722");
+        auto acHex = jstr(cfg, "accentColor", "#5CC8FF");
+        auto fgHex = jstr(cfg, "textColor", "#F2F6FC");
+        int bgCol = modules::parseHex(bgHex, 0x101722);
+        int acCol = modules::parseHex(acHex, 0x5CC8FF);
+        int fgCol = modules::parseHex(fgHex, 0xF2F6FC);
+        float bgOpacity = jnum(cfg, "opacity", 82, 15, 100) / 100.0f;
+        float cornerR = static_cast<float>(px(jnum(cfg, "cornerRadius", 22, 0, 48)));
+        string bgStyle = jstr(cfg, "backgroundStyle", "glass3d");
         string edge = jstr(cfg, "edge", "bottom");
         int iconSz = px(jnum(cfg, "iconSize", 52, 24, 128));
         int gap = px(jnum(cfg, "iconSpacing", 10, 2, 36));
@@ -614,11 +697,56 @@ struct DockSurface {
         uint64_t now = ticks();
         float phaseSec = hoverPhaseStart ? (now - hoverPhaseStart) / 1000.0f : 0.0f;
 
-        // Calculate shelf rect
+        // Smoothly ease dock hover intensity in and out (no instant snap on leave).
+        float targetDockHover = (pointerInside && hoverEff != "none") ? 1.0f : 0.0f;
+        if (reducedMotion()) {
+            dockHoverAmount = targetDockHover;
+        } else {
+            dockHoverAmount += (targetDockHover - dockHoverAmount) * (pointerInside ? 0.34f : 0.24f);
+            if (!pointerInside && dockHoverAmount < 0.008f) dockHoverAmount = 0.0f;
+            if (pointerInside && dockHoverAmount > 0.992f) dockHoverAmount = 1.0f;
+        }
+        // Pre-compute slot poses and dynamic expanded lengths so magnified icons push neighbors apart cleanly.
+        vector<IconPose> poses(slots.size());
+        vector<float> slotAxes(slots.size(), 0.0f);
+        float sepLen = static_cast<float>(px(14));
         float contentLen = static_cast<float>(px(24));
-        for (const auto &s : slots)
-            contentLen += static_cast<float>(s.separator ? px(14) : (iconSz + gap));
-        contentLen = std::min(contentLen, static_cast<float>(vertical ? winH - px(8) : winW - px(8)));
+        int visIdx = 0;
+        for (size_t i = 0; i < slots.size(); ++i) {
+            auto &s = slots[i];
+            if (s.separator) {
+                slotAxes[i] = sepLen;
+                contentLen += sepLen;
+                continue;
+            }
+            float dist = lastHoverSlot >= 0.0f ? (static_cast<float>(visIdx) - lastHoverSlot) : 99.0f;
+            s.hoverAmount += (targetDockHover - s.hoverAmount) * (reducedMotion() ? 1.0f : (pointerInside ? 0.35f : 0.25f));
+            if (!pointerInside && s.hoverAmount < 0.008f) s.hoverAmount = 0.0f;
+            IconPose pose = hoverTransform(hoverEff, dockHoverAmount, phaseSec, dist, magRange, maxScale);
+            if (s.launchStarted) {
+                float lp = (now - s.launchStarted) / 480.0f;
+                if (lp >= 1.0f) {
+                    s.launchStarted = 0;
+                    s.launchProgress = 0.0f;
+                } else {
+                    s.launchProgress = lp;
+                    auto lpose = launchTransform(launchEff, lp);
+                    pose.scaleX *= lpose.scaleX;
+                    pose.scaleY *= lpose.scaleY;
+                    pose.offsetY += lpose.offsetY;
+                    pose.rotationDeg += lpose.rotationDeg;
+                    pose.glowAlpha = std::max(pose.glowAlpha, lpose.glowAlpha);
+                }
+            }
+            poses[i] = pose;
+            float drawAxis = vertical ? (iconSz * pose.scaleY) : (iconSz * pose.scaleX);
+            slotAxes[i] = std::max(static_cast<float>(iconSz), drawAxis) + gap;
+            contentLen += slotAxes[i];
+            ++visIdx;
+        }
+        float maxSpan = static_cast<float>(vertical ? winH - px(8) : winW - px(8));
+        float fitRatio = (contentLen > maxSpan && contentLen > 1.0f) ? (maxSpan / contentLen) : 1.0f;
+        contentLen = std::min(contentLen, maxSpan);
         float shelfThick = static_cast<float>(iconSz + px(22) + static_cast<int>(reflectH));
         float padMargin = static_cast<float>(px(6));
 
@@ -636,7 +764,10 @@ struct DockSurface {
                      static_cast<LONG>(plate.right), static_cast<LONG>(plate.bottom)};
 
         RECT bindRect{0, 0, winW, winH};
-        rt->BindDC(memDc, &bindRect);
+        if (FAILED(rt->BindDC(memDc, &bindRect))) {
+            rt.Reset();
+            return;
+        }
         rt->BeginDraw();
         rt->Clear(D2D1::ColorF(0, 0, 0, 0));
 
@@ -646,7 +777,7 @@ struct DockSurface {
             ComPtr<ID2D1SolidColorBrush> fillBrush, borderBrush, sheenBrush;
             rt->CreateSolidColorBrush(modules::d2c(bgCol, bgOpacity), &fillBrush);
             rt->CreateSolidColorBrush(
-                modules::d2c(bgStyle == "neonEdge" ? acCol : fgCol, bgStyle == "neonEdge" ? 0.72f : 0.22f),
+                modules::d2c(bgStyle == "neonEdge" ? acCol : fgCol, bgStyle == "neonEdge" ? 0.72f : 0.24f),
                 &borderBrush);
             if (bgStyle == "pill") {
                 float pr = std::min(plate.right - plate.left, plate.bottom - plate.top) * 0.5f;
@@ -656,9 +787,9 @@ struct DockSurface {
             }
             if (bgStyle == "glass3d" || bgStyle == "shelf") {
                 D2D1_GRADIENT_STOP stops[] = {
-                    {0.0f, modules::d2c(0xFFFFFF, bgOpacity * 0.24f)},
-                    {0.45f, modules::d2c(bgCol, bgOpacity * 0.90f)},
-                    {1.0f, modules::d2c(0x000000, std::min(1.0f, bgOpacity + 0.08f))},
+                    {0.0f, modules::d2c(0xFFFFFF, bgOpacity * 0.22f)},
+                    {0.42f, modules::d2c(bgCol, bgOpacity * 0.92f)},
+                    {1.0f, modules::d2c(0x05080F, std::min(1.0f, bgOpacity + 0.08f))},
                 };
                 ComPtr<ID2D1GradientStopCollection> coll;
                 ComPtr<ID2D1LinearGradientBrush> grad;
@@ -681,63 +812,41 @@ struct DockSurface {
             }
             rt->DrawRoundedRectangle(rr, borderBrush.Get(), bgStyle == "neonEdge" ? 1.8f : 1.0f);
             if (bgStyle == "glass3d") {
-                rt->CreateSolidColorBrush(modules::d2c(0xFFFFFF, 0.20f), &sheenBrush);
+                rt->CreateSolidColorBrush(modules::d2c(0xFFFFFF, 0.24f), &sheenBrush);
                 rt->DrawLine(D2D1::Point2F(plate.left + cornerR, plate.top + 1.5f),
                              D2D1::Point2F(plate.right - cornerR, plate.top + 1.5f), sheenBrush.Get(), 1.0f);
             }
         }
 
-        // Draw Slots with magnification, reflections, effects, and running indicators
-        float cursor = (vertical ? plate.top : plate.left) + static_cast<float>(px(12));
-        float hoverSlotIdx = -1.0f;
-        if (hoveredIndex >= 0 && hoveredIndex < static_cast<int>(slots.size()))
-            hoverSlotIdx = static_cast<float>(hoveredIndex);
-
-        int visualSlot = 0;
+        // Draw Slots advancing cursor by expanded slotAxes[i] so icons never overlap
+        float cursor = (vertical ? plate.top : plate.left) + static_cast<float>(px(12)) * fitRatio;
         for (size_t i = 0; i < slots.size(); ++i) {
             auto &s = slots[i];
+            float slotStep = slotAxes[i] * fitRatio;
             if (s.separator) {
                 ComPtr<ID2D1SolidColorBrush> sepBrush;
                 rt->CreateSolidColorBrush(modules::d2c(s.runningSeparator ? acCol : fgCol, s.runningSeparator ? 0.55f : 0.26f), &sepBrush);
-                float mid = cursor + px(7);
+                float mid = cursor + slotStep * 0.5f;
                 if (!vertical)
                     rt->DrawLine(D2D1::Point2F(mid, plate.top + px(12)), D2D1::Point2F(mid, plate.bottom - px(12) - reflectH), sepBrush.Get(), 1.5f);
                 else
                     rt->DrawLine(D2D1::Point2F(plate.left + px(12), mid), D2D1::Point2F(plate.right - px(12), mid), sepBrush.Get(), 1.5f);
                 s.lastDrawRect = {static_cast<LONG>(cursor), static_cast<LONG>(plate.top),
-                                  static_cast<LONG>(cursor + px(14)), static_cast<LONG>(plate.bottom)};
-                cursor += static_cast<float>(px(14));
+                                  static_cast<LONG>(cursor + slotStep), static_cast<LONG>(plate.bottom)};
+                cursor += slotStep;
                 continue;
             }
-            float dist = hoverSlotIdx >= 0.0f ? (static_cast<float>(i) - hoverSlotIdx) : 99.0f;
-            float targetHover = hoveredIndex >= 0 ? 1.0f : 0.0f;
-            s.hoverAmount += (targetHover - s.hoverAmount) * (reducedMotion() ? 1.0f : 0.35f);
-            IconPose pose = hoverTransform(hoverEff, s.hoverAmount, phaseSec, dist, magRange, maxScale);
-            if (s.launchStarted) {
-                float lp = (now - s.launchStarted) / 480.0f;
-                if (lp >= 1.0f) {
-                    s.launchStarted = 0;
-                    s.launchProgress = 0.0f;
-                } else {
-                    s.launchProgress = lp;
-                    auto lpose = launchTransform(launchEff, lp);
-                    pose.scaleX *= lpose.scaleX;
-                    pose.scaleY *= lpose.scaleY;
-                    pose.offsetY += lpose.offsetY;
-                    pose.rotationDeg += lpose.rotationDeg;
-                    pose.glowAlpha = std::max(pose.glowAlpha, lpose.glowAlpha);
-                }
-            }
-            float drawW = iconSz * pose.scaleX;
-            float drawH = iconSz * pose.scaleY;
-            float slotStep = static_cast<float>(iconSz + gap);
-            float centerX = vertical ? (plate.left + plate.right) * 0.5f : (cursor + iconSz * 0.5f);
+            const IconPose &pose = poses[i];
+            float drawW = iconSz * pose.scaleX * fitRatio;
+            float drawH = iconSz * pose.scaleY * fitRatio;
+            float centerAxis = cursor + slotStep * 0.5f;
+            float centerX = vertical ? (plate.left + plate.right) * 0.5f : centerAxis;
             float floorY = vertical ? 0.0f : (plate.bottom - px(10) - reflectH);
             float drawX = vertical ? (centerX - drawW * 0.5f) : (centerX - drawW * 0.5f);
             float drawY = vertical
-                              ? (cursor + (iconSz - drawH) * 0.5f)
+                              ? (centerAxis - drawH * 0.5f)
                               : (edge == "top" ? (plate.top + px(10) - pose.offsetY) : (floorY - drawH + pose.offsetY));
-            s.centerCoord = vertical ? (cursor + iconSz * 0.5f) : centerX;
+            s.centerCoord = centerAxis;
             s.slotSize = slotStep;
             s.lastDrawRect = {static_cast<LONG>(drawX), static_cast<LONG>(drawY),
                               static_cast<LONG>(drawX + drawW), static_cast<LONG>(drawY + drawH)};
@@ -753,7 +862,7 @@ struct DockSurface {
             if (kind == "module") {
                 modules::draw(rt.Get(), dwFactory.Get(), targetId, modulesCfg, drawX, drawY, std::min(drawW, drawH), acCol, fgCol, ar);
             } else if (s.icon) {
-                drawIconWithReflection(rt.Get(), s.icon, drawX, drawY, std::min(drawW, drawH), doReflect, reflectAlpha, reflectH, floorY, pose.rotationDeg, vertical);
+                drawIconWithReflection(rt.Get(), s, drawX, drawY, std::min(drawW, drawH), doReflect, reflectAlpha, reflectH, floorY, pose.rotationDeg, vertical);
             } else {
                 drawGlyphIcon(rt.Get(), kind, targetId, drawX, drawY, std::min(drawW, drawH), acCol, fgCol);
             }
@@ -765,12 +874,12 @@ struct DockSurface {
                 rt->CreateSolidColorBrush(modules::d2c(anyActive ? acCol : fgCol, anyActive ? 1.0f : 0.72f), &indBrush);
                 if (indStyle == "glowDot") {
                     float ix = vertical ? (plate.right - px(5)) : centerX;
-                    float iy = vertical ? (cursor + iconSz * 0.5f) : (floorY + px(5));
+                    float iy = vertical ? centerAxis : (floorY + px(5));
                     rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(ix, iy), px(3), px(3)), indBrush.Get());
                 } else if (indStyle == "neonBar") {
                     float len = anyActive ? px(16) : px(8);
                     float ix = vertical ? (plate.right - px(5)) : centerX;
-                    float iy = vertical ? (cursor + iconSz * 0.5f) : (floorY + px(5));
+                    float iy = vertical ? centerAxis : (floorY + px(5));
                     auto bar = vertical
                                    ? D2D1::RoundedRect(D2D1::RectF(ix - 2, iy - len * 0.5f, ix + 2, iy + len * 0.5f), 2, 2)
                                    : D2D1::RoundedRect(D2D1::RectF(ix - len * 0.5f, iy - 2, ix + len * 0.5f, iy + 2), 2, 2);
@@ -791,7 +900,7 @@ struct DockSurface {
             }
 
             // Label rendering (hover or always)
-            bool showLabel = (labelMode == "always") || (labelMode == "hover" && static_cast<int>(i) == hoveredIndex);
+            bool showLabel = (labelMode == "always") || (labelMode == "hover" && static_cast<int>(i) == hoveredIndex && pointerInside);
             if (showLabel && !vertical) {
                 wstring lbl = ws(jstr(s.item, "label"));
                 if (lbl.empty() && kind == "command")
@@ -813,10 +922,15 @@ struct DockSurface {
             }
 
             cursor += slotStep;
-            ++visualSlot;
         }
 
-        rt->EndDraw();
+        HRESULT hr = rt->EndDraw();
+        if (FAILED(hr)) {
+            for (auto &s : slots)
+                s.cachedBitmap.Reset();
+            rt.Reset();
+            return;
+        }
         POINT dst{winX, winY}, src{0, 0};
         SIZE sz{winW, winH};
         BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
@@ -835,12 +949,17 @@ struct DockSurface {
     }
 
     bool animating() const {
-        if (hoveredIndex >= 0 && jstr(cfg, "hoverEffect", "magnify") != "none" && !reducedMotion())
-            return true;
+        string hoverEff = reducedMotion() ? "none" : jstr(cfg, "hoverEffect", "magnify");
+        if (hoverEff != "none") {
+            if (pointerInside && (dockHoverAmount < 0.992f || hoverEff == "bounce" || hoverEff == "swing" || hoverEff == "rock" || hoverEff == "fluidWave"))
+                return true;
+            if (!pointerInside && dockHoverAmount > 0.008f)
+                return true;
+        }
         for (const auto &s : slots) {
             if (s.launchStarted != 0)
                 return true;
-            if (s.hoverAmount > 0.01f && hoveredIndex < 0)
+            if (s.hoverAmount > 0.01f && !pointerInside)
                 return true;
         }
         return false;
@@ -849,30 +968,34 @@ struct DockSurface {
     void checkSpaceMode() {
         string mode = jstr(cfg, "spaceMode", "overlay");
         bool wantHide = false;
-        if (mode == "autoHide") {
+        if (mode == "autoHide" || mode == "dodgeWindows") {
             POINT pt{};
             GetCursorPos(&pt);
             RECT r{winX - px(8), winY - px(8), winX + winW + px(8), winY + winH + px(8)};
             Display disp = screen(jstr(cfg, "screen"));
+            const RECT &ref = jflag(cfg, "respectTaskbar", true) ? disp.work : disp.bounds;
             string edge = jstr(cfg, "edge", "bottom");
-            bool atEdge = (edge == "bottom" && pt.y >= disp.bounds.bottom - 3) ||
-                          (edge == "top" && pt.y <= disp.bounds.top + 3) ||
-                          (edge == "left" && pt.x <= disp.bounds.left + 3) ||
-                          (edge == "right" && pt.x >= disp.bounds.right - 3);
-            if (PtInRect(&r, pt) || (jflag(cfg, "edgeBumpReveal", true) && atEdge)) {
-                leaveStarted = 0;
-                wantHide = false;
+            bool atEdge = (edge == "bottom" && (pt.y >= ref.bottom - 6 || pt.y >= disp.bounds.bottom - 6)) ||
+                          (edge == "top" && (pt.y <= ref.top + 6 || pt.y <= disp.bounds.top + 6)) ||
+                          (edge == "left" && (pt.x <= ref.left + 6 || pt.x <= disp.bounds.left + 6)) ||
+                          (edge == "right" && (pt.x >= ref.right - 6 || pt.x >= disp.bounds.right - 6));
+            bool reveal = PtInRect(&r, pt) || (jflag(cfg, "edgeBumpReveal", true) && atEdge);
+            if (mode == "autoHide") {
+                if (reveal) {
+                    leaveStarted = 0;
+                    wantHide = false;
+                } else {
+                    if (!leaveStarted) leaveStarted = ticks();
+                    uint64_t delay = static_cast<uint64_t>(jnum(cfg, "autoHideDelayMs", 650, 100, 3000));
+                    wantHide = (ticks() - leaveStarted) >= delay;
+                }
             } else {
-                if (!leaveStarted) leaveStarted = ticks();
-                uint64_t delay = static_cast<uint64_t>(jnum(cfg, "autoHideDelayMs", 650, 100, 3000));
-                wantHide = (ticks() - leaveStarted) >= delay;
-            }
-        } else if (mode == "dodgeWindows") {
-            HWND fg = GetForegroundWindow();
-            if (fg && fg != hwnd && fg != GetShellWindow()) {
-                RECT fgRect{}, myRect{winX, winY, winX + winW, winY + winH}, inter{};
-                if (GetWindowRect(fg, &fgRect) && IntersectRect(&inter, &fgRect, &myRect))
-                    wantHide = true;
+                HWND fg = GetForegroundWindow();
+                if (!reveal && fg && fg != hwnd && fg != GetShellWindow()) {
+                    RECT fgRect{}, myRect{winX, winY, winX + winW, winY + winH}, inter{};
+                    if (GetWindowRect(fg, &fgRect) && IntersectRect(&inter, &fgRect, &myRect))
+                        wantHide = true;
+                }
             }
         }
         if (wantHide != hiddenBySpaceMode) {
@@ -1044,10 +1167,18 @@ inline LRESULT CALLBACK dockProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return MA_NOACTIVATE;
     case WM_MOUSEMOVE: {
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+        float axis = static_cast<float>(d->vertical ? y : x);
+        bool wasInside = d->pointerInside;
+        d->pointerInside = true;
+        d->pointerAxis = axis;
+        float hs = d->computeHoverSlot(axis);
+        bool slotMoved = hs >= 0.0f && std::fabs(hs - d->lastHoverSlot) > 0.02f;
+        if (hs >= 0.0f) d->lastHoverSlot = hs;
         int idx = d->hitSlot(x, y);
-        if (idx != d->hoveredIndex) {
+        if (!wasInside || idx != d->hoveredIndex || slotMoved) {
+            if (!wasInside || idx != d->hoveredIndex)
+                d->hoverPhaseStart = ticks();
             d->hoveredIndex = idx;
-            d->hoverPhaseStart = ticks();
             d->paint();
             SetTimer(host, AnimTimerId, 16, nullptr);
         }
@@ -1056,7 +1187,8 @@ inline LRESULT CALLBACK dockProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSELEAVE:
-        if (d->hoveredIndex != -1) {
+        if (d->pointerInside || d->hoveredIndex != -1) {
+            d->pointerInside = false;
             d->hoveredIndex = -1;
             d->paint();
             SetTimer(host, AnimTimerId, 16, nullptr);
@@ -1071,8 +1203,22 @@ inline LRESULT CALLBACK dockProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SetTimer(host, AnimTimerId, 16, nullptr);
             POINT pt{x, y};
             ClientToScreen(h, &pt);
-            if (!s.windows.empty() && jflag(d->cfg, "singleInstanceLaunch", true))
-                popups::showRunningList(h, s.windows, pt);
+            if (!s.windows.empty() && jflag(d->cfg, "singleInstanceLaunch", true)) {
+                if (s.windows.size() == 1) {
+                    HWND target = s.windows[0].hwnd;
+                    if (IsWindow(target)) {
+                        if (GetForegroundWindow() == target && !IsIconic(target)) {
+                            ShowWindowAsync(target, SW_MINIMIZE);
+                        } else {
+                            if (IsIconic(target))
+                                ShowWindowAsync(target, SW_RESTORE);
+                            SetForegroundWindow(target);
+                        }
+                    }
+                } else {
+                    popups::showRunningList(h, s.windows, pt);
+                }
+            }
             else if (jstr(s.item, "kind") == "gridstack" && jflag(d->cfg, "openFoldersAsMenus", true))
                 popups::showGridStack(h, ws(jstr(s.item, "target")), pt);
             else if (jstr(s.item, "kind") == "subdock")
@@ -1163,10 +1309,19 @@ inline void clear() {
     KillTimer(host, AnimTimerId);
     KillTimer(host, PollTimerId);
     docks.clear();
+    appliedNexusSig = J();
     unregisterHotkeys();
 }
 
-inline void rebuild(bool /*force*/ = false) {
+inline void rebuild(bool force = false) {
+    J dispSig = J::array();
+    for (const auto &disp : displays) {
+        dispSig.push_back(J::array({disp.id, disp.work.left, disp.work.top, disp.work.right, disp.work.bottom, disp.dpi}));
+    }
+    J sig = J::array({get(state, "nexus"), policy.hideDock, policy.profile, policy.low, safe, ar, workspace::clean, dispSig});
+    if (!force && sig == appliedNexusSig)
+        return;
+    appliedNexusSig = sig;
     docks.clear();
     KillTimer(host, AnimTimerId);
     KillTimer(host, PollTimerId);
@@ -1261,20 +1416,46 @@ inline void tick() {
     if (docks.empty())
         return;
     uint64_t now = ticks();
+    bool sampledMetrics = false;
     if (now - lastMetricSample >= 1000) {
         modules::history.sample();
         lastMetricSample = now;
+        sampledMetrics = true;
     }
-    bool needRepaint = false;
+    bool needRunningPoll = false;
+    for (const auto &d : docks) {
+        if (jflag(d->cfg, "showRunningApps", true) && now - d->lastRunningPoll >= 1200) {
+            needRunningPoll = true;
+            break;
+        }
+    }
+    vector<popups::RunningWin> running;
+    string runSig;
+    if (needRunningPoll) {
+        running = enumerateRunningWindows();
+        runSig = DockSurface::runningSignature(running);
+    }
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
     for (auto &d : docks) {
         d->checkSpaceMode();
-        if (now - d->lastRunningPoll >= 1200) {
-            d->mergeRunningApps();
+        bool layoutChanged = false;
+        bool needRepaint = false;
+        if (needRunningPoll && jflag(d->cfg, "showRunningApps", true) && now - d->lastRunningPoll >= 1200) {
             d->lastRunningPoll = now;
+            if (runSig != d->lastRunningSig) {
+                layoutChanged = d->mergeRunningApps(&running);
+                needRepaint = layoutChanged;
+            }
+        }
+        if (!d->hiddenBySpaceMode && d->hasLiveModules() && (sampledMetrics || st.wSecond != d->lastModuleSecond)) {
+            d->lastModuleMinute = st.wMinute;
+            d->lastModuleSecond = st.wSecond;
             needRepaint = true;
         }
         if (needRepaint && !d->hiddenBySpaceMode) {
-            d->computeGeometry();
+            if (layoutChanged)
+                d->computeGeometry();
             d->paint();
         }
     }

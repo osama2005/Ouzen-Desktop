@@ -187,6 +187,16 @@ try
     Verify(LimeTheme.AccentOnPalette("lime","garnet",LimeTheme.Accent)==LimeTheme.FollowPalette&&
         LimeTheme.AccentOnPalette("garnet","lime",LimeTheme.FollowPalette)==LimeTheme.Accent&&
         LimeTheme.AccentOnPalette("lime","ink","#AA1122")=="#AA1122","palette changes preserve explicit custom accents");
+    var glass=new JsonObject{{"name",LimeTheme.GlassName},{"appearance",LimeTheme.Mode},
+        {"accent",LimeTheme.GlassAccent},{"bg",LimeTheme.GlassBackground},{"fg",LimeTheme.GlassForeground}};
+    var glassStage=PersonalizationPreviewLogic.StageTheme(rawAppearance,glass)!;
+    Verify(LimeTheme.IsGlassPreset(glass)&&glassStage["workspacePalette"]!.GetValue<string>()==LimeTheme.GlassPalette&&
+        glassStage["appearance"]!.GetValue<string>()=="dark"&&glassStage["accent"]!.GetValue<string>()=="#5CC8FF",
+        "Ouzen Glass preset stages its dedicated dark glass palette");
+    Verify(LimeTheme.FollowsPalette(LimeTheme.GlassPalette,LimeTheme.GlassAccent)&&
+        LimeTheme.AccentOnPalette(LimeTheme.GlassPalette,"garnet",LimeTheme.GlassAccent)==LimeTheme.FollowPalette&&
+        LimeTheme.AccentOnPalette("garnet",LimeTheme.GlassPalette,LimeTheme.FollowPalette)==LimeTheme.GlassAccent,
+        "Ouzen Glass accent tracks palette switches cleanly");
     var named=AppearancePresetLogic.Capture(rawAppearance)!;
     var namedValues=AppearancePresetLogic.Read(named)!;
     Verify(namedValues.Count==13 && !namedValues.ContainsKey("widgets")&&!namedValues.ContainsKey("clipboard")&&

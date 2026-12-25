@@ -32,7 +32,7 @@ struct ThemePreset {
 };
 
 inline constexpr std::array<ThemePreset, 10> Themes{{
-    {"nexus_dark_glass", "#141820", "#4DA3FF", "#F5F7FA", "glass3d", 78, 22, true, true},
+    {"nexus_dark_glass", "#101722", "#5CC8FF", "#F2F6FC", "glass3d", 78, 22, true, true},
     {"ouzen_lime_neon", "#151819", "#E8FF39", "#F5F6F1", "neonEdge", 88, 20, true, true},
     {"aero_crystal", "#1B2A3D", "#66D9FF", "#FFFFFF", "glass3d", 68, 18, true, true},
     {"macos_frosted", "#F0F2F7", "#007AFF", "#141820", "pill", 72, 26, true, true},
@@ -307,17 +307,17 @@ inline J defaultDock(const string &id = "nexus-main", const string &name = "Nexu
         {"autoHideDelayMs", 650},
         {"edgeBumpReveal", true},
         {"respectTaskbar", true},
-        {"theme", "ouzen_lime_neon"},
+        {"theme", "nexus_dark_glass"},
         {"lockTheme", false},
         {"iconSize", 52},
         {"iconSpacing", 10},
-        {"backgroundStyle", "neonEdge"},
-        {"backgroundColor", "#151819"},
-        {"accentColor", "#E8FF39"},
-        {"textColor", "#F5F6F1"},
-        {"opacity", 88},
+        {"backgroundStyle", "glass3d"},
+        {"backgroundColor", "#101722"},
+        {"accentColor", "#5CC8FF"},
+        {"textColor", "#F2F6FC"},
+        {"opacity", 82},
         {"blurBehind", true},
-        {"cornerRadius", 20},
+        {"cornerRadius", 22},
         {"reflections", true},
         {"reflectionOpacity", 38},
         {"reflectionHeight", 42},
@@ -363,6 +363,16 @@ inline J defaultDock(const string &id = "nexus-main", const string &name = "Nexu
         })}};
 }
 
+inline bool hasControlSettingsItem(const J &items) {
+    if (!items.is_array())
+        return false;
+    for (const auto &it : items) {
+        if (jstr(it, "kind") == "command" && jstr(it, "target") == "nexus_settings")
+            return true;
+    }
+    return false;
+}
+
 inline J defaultModules() {
     return J{
         {"clock", {{"enabled", true}, {"style", "digital"}, {"seconds", false}, {"hour12", false}, {"disableAnim", false}}},
@@ -381,7 +391,7 @@ inline J defaultConfig() {
     return J{
         {"enabled", false},
         {"activeDockId", "nexus-main"},
-        {"themePreset", "ouzen_lime_neon"},
+        {"themePreset", "nexus_dark_glass"},
         {"hotkey", "Ctrl+Shift+Space"},
         {"modules", defaultModules()},
         {"sounds", {{"enabled", false}, {"volume", 45}, {"onHover", false}, {"onLaunch", true}, {"onAttention", true}, {"onDelete", true}}},

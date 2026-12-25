@@ -22,7 +22,7 @@ internal static class PersonalizationPreviewLogic
             if(draft.ContainsKey(key))next[key]=draft[key]?.DeepClone();
         next["appearance"]=mode;
         next["accent"]=accent;
-        next["workspacePalette"]=LimeTheme.IsPreset(theme)?LimeTheme.Palette:"theme";
+        next["workspacePalette"]=LimeTheme.IsGlassPreset(theme)?LimeTheme.GlassPalette:LimeTheme.IsPreset(theme)?LimeTheme.Palette:"theme";
         next["workspaceThemeBackground"]=bg;
         next["workspaceThemeForeground"]=fg;
         return next;

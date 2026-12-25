@@ -43,7 +43,7 @@ internal sealed partial class MainWindow : Window
     readonly Stack<string> backStack = new();
     readonly DispatcherTimer layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     int bucket = -1;
-    string accent = LimeTheme.Accent, surface = "#171F2E", border = "#2A3549", muted = "#ADBBD0", fg = "#F4F5F7", elevated = "#202A3B";
+    string accent = "#5CC8FF", surface = "#161E2D", border = "#2B3950", muted = "#9BA9BF", fg = "#F2F6FC", elevated = "#1E283B";
     string tab = ""; double zoom = 1;
     double WidthAvailable => CanvasWidth;
     T Find<T>(string name) where T : class => shell.FindName(name) as T ?? throw new InvalidOperationException("Control not found: " + name);
@@ -58,7 +58,7 @@ internal sealed partial class MainWindow : Window
         vm.Page = page;
         shell = new Shell();
         root = Find<Grid>("Root");
-        Content = CreateWindowChrome(shell);
+        Content = shell;
         rail = Find<Grid>("Rail");
         brand = Find<Grid>("Brand");
         body = Find<Grid>("Body");
@@ -76,6 +76,9 @@ internal sealed partial class MainWindow : Window
         InitializeOrganizerInline();
         handler = (h, m, w, l, id, data) =>
         {
+            // Top 5px borderless resize handle when not maximized.
+            if (m == 0x0084 /* WM_NCHITTEST */ && HandleTopEdgeResizeHitTest(l, out nint hit))
+                return hit;
             // A hosted test desktop can be 1024 pixels wide. Let the test size its own
             // window beyond that work area, without changing display or DPI settings.
             if (m == 0x0024 && l != 0 && CheckLibrary)
@@ -211,8 +214,8 @@ internal sealed partial class MainWindow : Window
         };
         RegisterShortcuts();
         root.Loaded += Start;
-        root.Background = Brush(LimeTheme.Background);
-        rail.Background = Brush("#25292A");
+        root.Background = Brush("#0E1117");
+        rail.Background = Brush("#141B27");
         inspector.Visibility = Visibility.Collapsed;
         items.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40, Margin = new Thickness(20) });
     }
@@ -297,7 +300,7 @@ internal sealed partial class MainWindow : Window
         bool monitor = vm.Page is "home" or "monitor" || S.B("history");
         if (closed || minimized || !monitor)
             ReleaseMetrics();
-        if (closed || (minimized && !S.B("history")) || (!monitor && vm.Page is not ("walls" or "widgets" or "groups")))
+        if (closed || (minimized && !S.B("history")) || (!monitor && vm.Page is not ("walls" or "widgets" or "groups" or "dock")))
             return;
         // Starting/stopping the native organizer is asynchronous and does not
         // change persisted settings. Update its controls without metric demand,
@@ -391,7 +394,16 @@ internal sealed partial class MainWindow : Window
             workspace.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.12)):Brush(palette.Background);
+            if (WorkspaceGradients && PaletteId == "glass" && !light)
+            {
+                var bg = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+                bg.GradientStops.Add(new GradientStop { Offset = 0, Color = Colour("#0C131F") });
+                bg.GradientStops.Add(new GradientStop { Offset = 0.52, Color = Colour("#0E1117") });
+                bg.GradientStops.Add(new GradientStop { Offset = 1, Color = Colour("#141222") });
+                root.Background = bg;
+            }
+            else
+                root.Background = WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.12)):Brush(palette.Background);
             search.FontFamily=InterfaceFont;
             if(shell.Resources["ToggleSwitchFillOn"] is SolidColorBrush onFill)onFill.Color=Colour(WorkspaceAccent);
             if(shell.Resources["ToggleSwitchStrokeOn"] is SolidColorBrush onStroke)onStroke.Color=Colour(WorkspaceAccent);

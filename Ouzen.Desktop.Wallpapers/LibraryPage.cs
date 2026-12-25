@@ -395,8 +395,9 @@ internal sealed partial class MainWindow
         // Keep the same selection, details, context menu and automation names.
         double footer=Math.Max(57,Math.Ceiling(50*zoom));
         double height=vm.ListMode?Math.Max(82,footer+16):Math.Max(h,footer+90);
-        var frame=new Grid{CornerRadius=new(WorkspaceTileRadius),Height=height,Background=Brush(surface)};
-        var bg=new Grid{CornerRadius=new(WorkspaceTileRadius)};
+        double cardRadius=Math.Max(18,WorkspaceTileRadius);
+        var frame=new Grid{CornerRadius=new(cardRadius),Height=height,Background=WorkspaceSurfaceBrush()};
+        var bg=new Grid{CornerRadius=new(cardRadius)};
         double thumbWidth=vm.ListMode?Math.Clamp(WidthAvailable*.26,76,135):double.NaN;
         double photoHeight=vm.ListMode?height:height-footer;
         var cover=WallpaperPreview(w,photoHeight,thumbWidth);
@@ -414,9 +415,12 @@ internal sealed partial class MainWindow
         text.Children.Add(meta);
         bg.Children.Add(new Border{Child=text,VerticalAlignment=vm.ListMode?VerticalAlignment.Center:VerticalAlignment.Bottom,
             Height=vm.ListMode?double.NaN:footer,
+            CornerRadius=vm.ListMode?new(0):new(0,0,cardRadius,cardRadius),
+            BorderThickness=vm.ListMode?new(0):new(0,1,0,0),
+            BorderBrush=Brush(border,130),
             Padding=vm.ListMode?(Ar?new Thickness(42,8,thumbWidth+12,8):new Thickness(thumbWidth+12,8,42,8)):
                 (Ar?new Thickness(42,6,12,6):new Thickness(12,6,42,6)),
-            Background=vm.ListMode?Brush("#000000",0):Brush(surface)});
+            Background=vm.ListMode?Brush("#000000",0):Brush(surface,light?(byte)236:(byte)214)});
         if(selected)
         {
             var check=Glyph("\uE73E",14);check.Foreground=Brush(OnFill(WorkspacePrimaryFill));

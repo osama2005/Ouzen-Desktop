@@ -47,7 +47,7 @@ inline void updateTimers() {
     for (auto &entry : get(state, "custom"))
         if (str(entry, "name") == policy.profile && video(str(entry, "wall")))
             live = true;
-    bool periodic =
+    bool periodic = !nexus::docks.empty() ||
         std::any_of(panels::all.begin(), panels::all.end(), [](const auto &p) {
             return periodicPanel(p->item)||(panels::smartEnabled()&&liveFace(p->type));
         });
@@ -61,7 +61,7 @@ inline void updateTimers() {
         heartbeat = period;
     }
     panels::pace();
-    if ((!lastUI || ctx.locked) && (!metricWant("gpu") && !metricWant("rings") && !metricWant("instrument") && !metricWant("soft_resource_dial") && !metricWant("disk")))
+    if ((!lastUI || ctx.locked) && (!metricWant("gpu") && !metricWant("rings") && !metricWant("instrument") && !metricWant("soft_resource_dial") && !metricWant("disk") && !nexus::wantsMetric(get(state, "nexus"), "disk")))
         metrics.close();
 }
 inline void refresh(bool force) {
@@ -81,6 +81,14 @@ inline void refresh(bool force) {
     lastTimeAppearancePhase=timeAppearancePhase(state,ctx.minute,safe);
     panels::rebuild(force);
     nexus::rebuild(force);
+    if (!nexus::docks.empty() && measuring()) {
+        metrics.collect(false);
+        nexus::modules::history.sample();
+        for (auto &d : nexus::docks) {
+            if (!d->hiddenBySpaceMode && d->hasLiveModules())
+                d->paint();
+        }
+    }
     workspace::syncKeys();
     updateTimers();
     updates::schedule();

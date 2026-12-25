@@ -1,17 +1,133 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
-  <title>Ouzen Desktop — O desktop workspace mark</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="graphite" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#393A3A"/><stop offset="1" stop-color="#171A1B"/>
+    <!-- Deep midnight glass squircle background -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1018"/>
+      <stop offset="48%" stop-color="#131C2D"/>
+      <stop offset="100%" stop-color="#0D1320"/>
     </linearGradient>
+    <!-- Atmospheric inner glow -->
+    <radialGradient id="ambientCyan" cx="28%" cy="22%" r="62%">
+      <stop offset="0%" stop-color="#5CC8FF" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#38BDF8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0B1018" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ambientViolet" cx="76%" cy="80%" r="58%">
+      <stop offset="0%" stop-color="#8B7BFF" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#6C5CE7" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#0B1018" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Luminous outer border -->
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5CC8FF" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#76A4FF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#8B7BFF" stop-opacity="0.72"/>
+    </linearGradient>
+    <!-- Top specular glass sheen -->
+    <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Crystal O prism facet gradients -->
+    <linearGradient id="facetCyanTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A5E7FF"/>
+      <stop offset="45%" stop-color="#5CC8FF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="facetSkyLeft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5CC8FF"/>
+      <stop offset="100%" stop-color="#5882F5"/>
+    </linearGradient>
+    <linearGradient id="facetVioletRight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6FA8FF"/>
+      <stop offset="50%" stop-color="#8B7BFF"/>
+      <stop offset="100%" stop-color="#6A5CE0"/>
+    </linearGradient>
+    <linearGradient id="facetBottom" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#6D8DFF"/>
+      <stop offset="100%" stop-color="#8B7BFF"/>
+    </linearGradient>
+    <linearGradient id="innerRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5CC8FF" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#8B7BFF" stop-opacity="0.85"/>
+    </linearGradient>
+    <radialGradient id="apertureGrad" cx="45%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#1A2740"/>
+      <stop offset="70%" stop-color="#0E1524"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </radialGradient>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="14" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="464" height="464" rx="116" ry="116"/>
+    </clipPath>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#graphite)"/>
-  <rect x="2.7" y="2.7" width="58.6" height="58.6" rx="13.3" fill="none" stroke="#5B5D5B" stroke-width="1.2"/>
-  <!-- The O is also a desktop monitor; the two simple tiles make the tool visible at small sizes. -->
-  <rect x="11" y="11" width="42" height="34" rx="10" fill="#E8FF39"/>
-  <rect x="17" y="17" width="30" height="22" rx="4.5" fill="#25292A"/>
-  <rect x="21" y="21" width="9" height="14" rx="2" fill="#EFEDE1"/>
-  <rect x="33" y="21" width="10" height="6" rx="1.8" fill="#E8FF39"/>
-  <rect x="33" y="29" width="10" height="6" rx="1.8" fill="#8F9B59"/>
-  <path d="M29 44.4h6v5.1h7.2a2.5 2.5 0 0 1 0 5H21.8a2.5 2.5 0 0 1 0-5H29z" fill="#E8FF39"/>
+
+  <!-- Outer shadow halo -->
+  <rect x="24" y="24" width="464" height="464" rx="116" ry="116" fill="url(#bgGrad)"/>
+
+  <!-- Atmospheric glow layers clipped to squircle -->
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="464" height="464" fill="url(#ambientCyan)"/>
+    <rect x="24" y="24" width="464" height="464" fill="url(#ambientViolet)"/>
+    <!-- Subtle glass top sheen -->
+    <path d="M24 24 H488 V200 C370 250 150 150 24 236 Z" fill="url(#sheenGrad)"/>
+  </g>
+
+  <!-- Crisp luminous glass border -->
+  <rect x="26" y="26" width="460" height="460" rx="114" ry="114" fill="none" stroke="url(#borderGrad)" stroke-width="5"/>
+
+  <!-- Subtle outer halo behind the crystal O -->
+  <g opacity="0.45" filter="url(#softGlow)">
+    <polygon points="256,88 398,170 398,342 256,424 114,342 114,170" fill="none" stroke="url(#innerRing)" stroke-width="26"/>
+  </g>
+
+  <!-- Faceted crystal-glass geometric "O" prism ring -->
+  <g>
+    <!-- Top-left luminous facet -->
+    <polygon points="256,88 114,170 176,206 256,160" fill="url(#facetCyanTop)" opacity="0.96"/>
+    <!-- Top-right sky-violet facet -->
+    <polygon points="256,88 398,170 336,206 256,160" fill="url(#facetVioletRight)" opacity="0.88"/>
+    <!-- Left vertical beveled facet -->
+    <polygon points="114,170 114,342 176,306 176,206" fill="url(#facetSkyLeft)" opacity="0.92"/>
+    <!-- Right vertical beveled facet -->
+    <polygon points="398,170 398,342 336,306 336,206" fill="url(#facetVioletRight)" opacity="0.95"/>
+    <!-- Bottom-left facet -->
+    <polygon points="114,342 256,424 256,352 176,306" fill="url(#facetBottom)" opacity="0.90"/>
+    <!-- Bottom-right facet -->
+    <polygon points="398,342 256,424 256,352 336,306" fill="url(#facetVioletRight)" opacity="0.84"/>
+
+    <!-- Translucent specular ridge highlights along prism bevels -->
+    <polygon points="256,88 114,170 144,187 256,123" fill="#FFFFFF" opacity="0.34"/>
+    <polygon points="256,88 398,170 368,187 256,123" fill="#D8E6FF" opacity="0.16"/>
+    <polygon points="114,170 114,342 138,328 138,184" fill="#B5EEFF" opacity="0.24"/>
+    <polygon points="176,306 256,352 336,306 336,318 256,364 176,318" fill="#0B1018" opacity="0.28"/>
+
+    <!-- Inner edge bevels between facets -->
+    <g stroke="#E2F4FF" stroke-opacity="0.38" stroke-width="2" stroke-linejoin="round" fill="none">
+      <line x1="256" y1="88" x2="256" y2="160"/>
+      <line x1="114" y1="170" x2="176" y2="206"/>
+      <line x1="398" y1="170" x2="336" y2="206"/>
+      <line x1="114" y1="342" x2="176" y2="306"/>
+      <line x1="398" y1="342" x2="336" y2="306"/>
+      <line x1="256" y1="424" x2="256" y2="352"/>
+    </g>
+
+    <!-- Crisp outer prism contour -->
+    <polygon points="256,88 398,170 398,342 256,424 114,342 114,170" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Clean dark-glass inner aperture with luminous ring -->
+    <polygon points="256,160 336,206 336,306 256,352 176,306 176,206" fill="url(#apertureGrad)" stroke="url(#innerRing)" stroke-width="4" stroke-linejoin="round"/>
+
+    <!-- Center floating crystal glint -->
+    <circle cx="256" cy="256" r="46" fill="none" stroke="#5CC8FF" stroke-opacity="0.26" stroke-width="2.5"/>
+    <circle cx="256" cy="256" r="24" fill="url(#facetCyanTop)" opacity="0.90"/>
+    <circle cx="247" cy="247" r="7" fill="#FFFFFF" opacity="0.72"/>
+  </g>
 </svg>

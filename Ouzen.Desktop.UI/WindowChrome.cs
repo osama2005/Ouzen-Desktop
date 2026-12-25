@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Input;
 using ThemeSettings = Microsoft.UI.System.ThemeSettings;
 using Windows.UI.ViewManagement;
 
@@ -7,297 +8,335 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    // A separate tall title strip, never part of the workspace toolbar.
-    // Windows still renders and owns the three caption buttons, snapping,
-    // click/double-click, keyboard commands, native animations and dragging.
-    Grid? captionBand,captionDrag;
-    Button? captionAppearance;
-    FontIcon? captionAppearanceGlyph;
-    TextBlock? captionAppearanceText;
-    ColumnDefinition? captionLeft,captionRight;
-    TextBlock? captionTitle,captionRouteText;
-    Border? captionRoutePill;
+    Grid? captionBand, topDragLeft, topDragRight;
+    StackPanel? topBrand;
+    Button? winMinBtn, winMaxBtn, winCloseBtn, topQuickSearchBtn;
+    FontIcon? winMinGlyph, winMaxGlyph, winCloseGlyph;
+    TextBlock? captionTitle, captionRouteText;
+    Border? captionRoutePill, topChromeDivider;
     Image? captionLogo;
     ThemeSettings? titleAccessibility;
-    bool captionContrastSubscribed,captionContrastMessageAvailable,captionContrastRefreshPending;
-    bool captionAttached,captionMetricsPending,captionUnavailable;
-    bool captionActive=true;
+    bool captionContrastSubscribed, captionContrastMessageAvailable, captionContrastRefreshPending;
+    bool captionAttached, captionMetricsPending;
+    bool captionActive = true;
     string? appliedCaptionPalette;
-    // Capability diagnostics are deliberately mode/reason only; no HWNDs,
-    // personal paths, or synthetic test switch. They make the actual native
-    // fallback distinguishable from a successfully attached custom caption.
     string? captionModeDiagnostic;
-    void ReportCaptionMode(string mode,string reason)
-    {
-        string next=$"Caption mode={mode} reason={reason}";
-        if(captionModeDiagnostic==next)return;
-        captionModeDiagnostic=next;
-        Program.Log(next);
-    }
-    Grid CreateWindowChrome(Shell view)
-    {
-        var outer=new Grid{FlowDirection=FlowDirection.LeftToRight};
-        outer.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        outer.RowDefinitions.Add(new(){Height=new(1,GridUnitType.Star)});
-        captionBand=new Grid{Height=40,Visibility=Visibility.Collapsed,
-            Background=Brush("#111514"),BorderBrush=Brush("#38433B"),BorderThickness=new(0,0,0,1),
-            FlowDirection=FlowDirection.LeftToRight,RequestedTheme=ElementTheme.Dark};
-        captionLeft=new ColumnDefinition{Width=new(16)};
-        captionRight=new ColumnDefinition{Width=new(150)};
-        captionBand.ColumnDefinitions.Add(captionLeft);
-        captionBand.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
-        captionBand.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-        captionBand.ColumnDefinitions.Add(captionRight);
+    long lastTitlePressTick;
 
-        // A dedicated noninteractive drag surface, with a real Button in a
-        // distinct adjacent client region. The OS owns its caption insets.
-        captionDrag=new Grid{Background=Brush("#000000",0)};
-        var identity=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Left,
-            VerticalAlignment=VerticalAlignment.Center,Margin=new(12,0,8,0),IsHitTestVisible=false};
-        captionLogo=Picture(Path.Combine(Library.Assets,"Ouzen.png"),26,26);
-        captionLogo.Stretch=Stretch.Uniform;
-        identity.Children.Add(captionLogo);
-        captionTitle=new TextBlock{Text="Ouzen Desktop",FontFamily=new("Segoe UI"),FontSize=17,
-            FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Foreground=Brush(LimeTheme.Foreground),
-            VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
-        identity.Children.Add(captionTitle);
-        captionRouteText=new TextBlock{Text="",FontFamily=new("Segoe UI"),FontSize=11,
-            FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Foreground=Brush(LimeTheme.Accent),
-            VerticalAlignment=VerticalAlignment.Center};
-        captionRoutePill=new Border{CornerRadius=new(8),Padding=new(8,2,8,2),Margin=new(4,0,0,0),
-            BorderThickness=new(1),VerticalAlignment=VerticalAlignment.Center,Child=captionRouteText,Visibility=Visibility.Collapsed};
-        identity.Children.Add(captionRoutePill);
-        captionDrag.Children.Add(identity);
-        Grid.SetColumn(captionDrag,1);
-        captionBand.Children.Add(captionDrag);
-        captionAppearance=new Button{Height=28,MinHeight=0,Padding=new(11,2,11,2),
-            Margin=new(4,0,12,0),CornerRadius=new(7),BorderThickness=new(1),
-            VerticalAlignment=VerticalAlignment.Center};
-        var controlRow=Row(8);
-        captionAppearanceGlyph=new FontIcon{Glyph="\uE9E9",FontSize=17,FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets")};
-        captionAppearanceText=new TextBlock{Text="Interface appearance",FontSize=15,VerticalAlignment=VerticalAlignment.Center};
-        controlRow.Children.Add(captionAppearanceGlyph);controlRow.Children.Add(captionAppearanceText);
-        captionAppearance.Content=controlRow;
-        captionAppearance.Click+=(_,_)=>{if(ready&&!busy&&!modal&&!closed)OpenAppearanceCenter();};
-        AutomationProperties.SetAutomationId(captionAppearance,"Ouzen.Toolbar.Appearance");
-        AutomationProperties.SetItemStatus(captionAppearance,L("Custom title bar","شريط عنوان مخصص"));
-        Grid.SetColumn(captionAppearance,2);
-        captionBand.Children.Add(captionAppearance);
-        AutomationProperties.SetName(captionBand,"Ouzen Desktop title bar");
-        AutomationProperties.SetAutomationId(captionBand,"Ouzen.Window.Caption");
-        outer.Children.Add(captionBand);
-        Grid.SetRow(view,1);
-        outer.Children.Add(view);
-        return outer;
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern nint SendMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32.dll")] static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32.dll")] static extern uint GetMessagePos();
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hWnd, int nCmdShow);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(nint hWnd, out RECT rect);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+    void ReportCaptionMode(string mode, string reason)
+    {
+        string next = $"Caption mode={mode} reason={reason}";
+        if (captionModeDiagnostic == next) return;
+        captionModeDiagnostic = next;
+        Program.Log(next);
     }
 
     void InitializeWindowChrome()
     {
         try
         {
-            var nativeWindow=AppWindow;
-            // Desktop WinUI has no CoreWindow; AccessibilitySettings.HighContrastChanged
-            // is specifically unsupported. ThemeSettings is the Windows App SDK
-            // desktop event. If this optional subscription fails, the original
-            // top-level HWND still receives supported Win32 setting/theme messages.
-            // https://learn.microsoft.com/uwp/api/windows.ui.viewmanagement.accessibilitysettings.highcontrastchanged
+            captionBand = Find<Grid>("TopBar");
+            topBrand = Find<StackPanel>("TopBrand");
+            topDragLeft = Find<Grid>("TopDragLeft");
+            topDragRight = Find<Grid>("TopDragRight");
+            captionLogo = Find<Image>("TopLogo");
+            captionTitle = Find<TextBlock>("TopTitle");
+            captionRoutePill = Find<Border>("TopRoutePill");
+            captionRouteText = Find<TextBlock>("TopRouteText");
+            topQuickSearchBtn = Find<Button>("TopQuickSearchBtn");
+            topChromeDivider = Find<Border>("TopChromeDivider");
+            winMinBtn = Find<Button>("WinMinBtn");
+            winMaxBtn = Find<Button>("WinMaxBtn");
+            winCloseBtn = Find<Button>("WinCloseBtn");
+            winMinGlyph = Find<FontIcon>("WinMinGlyph");
+            winMaxGlyph = Find<FontIcon>("WinMaxGlyph");
+            winCloseGlyph = Find<FontIcon>("WinCloseGlyph");
+
+            string logoPath = Path.Combine(Library.Assets, "Ouzen.png");
+            if (File.Exists(logoPath) && captionLogo != null)
+            {
+                captionLogo.Source = new BitmapImage(new Uri(Path.GetFullPath(logoPath))) { DecodePixelWidth = 64 };
+            }
+
+            if (topQuickSearchBtn != null)
+            {
+                topQuickSearchBtn.Click += (_, _) => { if (ready && !busy && !modal && !closed) _ = OpenQuickSearch(); };
+                Tip(topQuickSearchBtn, L("Quick search (Ctrl+K)", "بحث سريع (Ctrl+K)"));
+            }
+
+            if (winMinBtn != null)
+            {
+                winMinBtn.Click += (_, _) =>
+                {
+                    if (AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
+                    else ShowWindow(hwnd, 6 /* SW_MINIMIZE */);
+                };
+                AttachChromeHover(winMinBtn, winMinGlyph, false);
+            }
+            if (winMaxBtn != null)
+            {
+                winMaxBtn.Click += (_, _) => ToggleWindowMaximize();
+                AttachChromeHover(winMaxBtn, winMaxGlyph, false);
+            }
+            if (winCloseBtn != null)
+            {
+                // Route through WM_CLOSE so AppWindow.Closing always enforces tray/confirmExit/busy/modal/organizer checks.
+                winCloseBtn.Click += (_, _) => PostMessageW(hwnd, 0x0010 /* WM_CLOSE */, 0, 0);
+                AttachChromeHover(winCloseBtn, winCloseGlyph, true);
+            }
+
+            // Native borderless frame drag & double-click maximize on top bar chrome regions.
+            void AttachDrag(UIElement el)
+            {
+                el.PointerPressed += (_, e) =>
+                {
+                    var pt = e.GetCurrentPoint(el);
+                    if (!pt.Properties.IsLeftButtonPressed) return;
+                    long now = Environment.TickCount64;
+                    if (now - lastTitlePressTick <= 320)
+                    {
+                        lastTitlePressTick = 0;
+                        ToggleWindowMaximize();
+                        e.Handled = true;
+                        return;
+                    }
+                    lastTitlePressTick = now;
+                    ReleaseCapture();
+                    nint pos = (nint)(int)GetMessagePos();
+                    SendMessageW(hwnd, 0x00A1 /* WM_NCLBUTTONDOWN */, 2 /* HTCAPTION */, pos);
+                };
+                el.DoubleTapped += (_, e) =>
+                {
+                    lastTitlePressTick = 0;
+                    ToggleWindowMaximize();
+                    e.Handled = true;
+                };
+            }
+            if (topBrand != null) AttachDrag(topBrand);
+            if (topDragLeft != null) AttachDrag(topDragLeft);
+            if (topDragRight != null) AttachDrag(topDragRight);
+
+            // Switch native window chrome to borderless overlapped frame while retaining resize borders & snap.
             try
             {
-                titleAccessibility=ThemeSettings.CreateForWindowId(nativeWindow.Id);
-                titleAccessibility.Changed+=CaptionHighContrastChanged;
-                captionContrastSubscribed=true;
+                if (AppWindow.Presenter is OverlappedPresenter presenter)
+                {
+                    presenter.SetBorderAndTitleBar(true, false);
+                    captionAttached = true;
+                    ReportCaptionMode("in-app", "overlapped-borderless");
+                }
+                else
+                {
+                    ReportCaptionMode("system", "presenter-unavailable");
+                }
             }
-            catch(Exception ex)
+            catch (Exception ex)
+            {
+                Program.Log($"In-app borderless title bar {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
+                ReportCaptionMode("system", "borderless-api-error");
+            }
+
+            try
+            {
+                titleAccessibility = ThemeSettings.CreateForWindowId(AppWindow.Id);
+                titleAccessibility.Changed += CaptionHighContrastChanged;
+                captionContrastSubscribed = true;
+            }
+            catch (Exception ex)
             {
                 Program.Log($"Caption contrast notification {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
             }
-            nativeWindow.Changed+=CaptionWindowChanged;
-            Activated+=CaptionActivationChanged;
-            if(captionBand!=null)captionBand.SizeChanged+=CaptionSizeChanged;
-            Closed+=(_,_)=>{
-                if(captionContrastSubscribed&&titleAccessibility!=null)
-                    titleAccessibility.Changed-=CaptionHighContrastChanged;
-                titleAccessibility=null;
-                nativeWindow.Changed-=CaptionWindowChanged;
-                Activated-=CaptionActivationChanged;
-                if(captionBand!=null)captionBand.SizeChanged-=CaptionSizeChanged;
+
+            AppWindow.Changed += CaptionWindowChanged;
+            Activated += CaptionActivationChanged;
+            Closed += (_, _) =>
+            {
+                if (captionContrastSubscribed && titleAccessibility != null)
+                    titleAccessibility.Changed -= CaptionHighContrastChanged;
+                titleAccessibility = null;
+                AppWindow.Changed -= CaptionWindowChanged;
+                Activated -= CaptionActivationChanged;
             };
             UpdateNativeTitleBar();
         }
-        catch(Exception ex){captionUnavailable=true;Program.Log($"Window chrome initialization {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");RestoreSystemTitleBar();ReportCaptionMode("system","initialization-error");}
+        catch (Exception ex)
+        {
+            Program.Log($"Window chrome initialization {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");
+            ReportCaptionMode("system", "initialization-error");
+        }
     }
 
-    // The property itself is supported in desktop WinRT; only its old event
-    // requires CoreWindow. Never assume high contrast is off if a read fails.
+    void ToggleWindowMaximize()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter p)
+        {
+            if (p.State == OverlappedPresenterState.Maximized) p.Restore();
+            else p.Maximize();
+        }
+        SyncMaximizeGlyph();
+    }
+
+    void SyncMaximizeGlyph()
+    {
+        if (winMaxBtn == null || winMaxGlyph == null) return;
+        bool maximized = AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Maximized;
+        winMaxGlyph.Glyph = maximized ? "\uE923" : "\uE922";
+        Tip(winMaxBtn, maximized ? L("Restore", "استعادة") : L("Maximize", "تكبير"));
+    }
+
+    void AttachChromeHover(Button btn, FontIcon? glyph, bool isClose)
+    {
+        btn.PointerEntered += (_, _) =>
+        {
+            btn.Background = isClose ? Brush("#E5484D", 235) : Brush(light ? "#000000" : "#FFFFFF", 28);
+            if (glyph != null) glyph.Foreground = isClose ? Brush("#FFFFFF") : Brush(fg);
+        };
+        btn.PointerExited += (_, _) =>
+        {
+            btn.Background = Brush("#000000", 0);
+            if (glyph != null) glyph.Foreground = Brush(light ? fg : "#D4DCE9");
+        };
+        btn.PointerPressed += (_, _) =>
+        {
+            btn.Background = isClose ? Brush("#C9363B", 245) : Brush(light ? "#000000" : "#FFFFFF", 42);
+        };
+    }
+
     bool? ReadCaptionHighContrast()
     {
-        if(!captionContrastSubscribed&&!captionContrastMessageAvailable)return null;
-        try {if(titleAccessibility!=null)return titleAccessibility.HighContrast;}
-        catch(Exception ex){Program.Log($"Caption ThemeSettings read {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");}
-        try {return new AccessibilitySettings().HighContrast;}
-        catch(Exception ex){Program.Log($"Caption contrast read {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");return null;}
+        if (!captionContrastSubscribed && !captionContrastMessageAvailable) return null;
+        try { if (titleAccessibility != null) return titleAccessibility.HighContrast; }
+        catch (Exception ex) { Program.Log($"Caption ThemeSettings read {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}"); }
+        try { return new AccessibilitySettings().HighContrast; }
+        catch (Exception ex) { Program.Log($"Caption contrast read {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}"); return null; }
     }
-    void CaptionHighContrastChanged(ThemeSettings sender,object args)=>QueueCaptionContrastRefresh();
+
+    void CaptionHighContrastChanged(ThemeSettings sender, object args) => QueueCaptionContrastRefresh();
     void CaptionSystemColorsChanged()
     {
-        if(captionContrastMessageAvailable&&!captionContrastSubscribed)QueueCaptionContrastRefresh();
+        if (captionContrastMessageAvailable && !captionContrastSubscribed) QueueCaptionContrastRefresh();
     }
     void QueueCaptionContrastRefresh()
     {
-        if(closed||captionContrastRefreshPending)return;
-        captionContrastRefreshPending=true;
-        if(!DispatcherQueue.TryEnqueue(()=>{
-            captionContrastRefreshPending=false;
-            if(!closed){UpdateNativeTitleBar();if(ready)Draw();}
-        }))captionContrastRefreshPending=false;
+        if (closed || captionContrastRefreshPending) return;
+        captionContrastRefreshPending = true;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            captionContrastRefreshPending = false;
+            if (!closed) { UpdateNativeTitleBar(); if (ready) Draw(); }
+        })) captionContrastRefreshPending = false;
     }
-    void CaptionWindowChanged(AppWindow sender,AppWindowChangedEventArgs args)=>QueueCaptionMetrics();
-    void CaptionSizeChanged(object sender,SizeChangedEventArgs args)=>QueueCaptionMetrics();
-    void CaptionActivationChanged(object sender,WindowActivatedEventArgs args)
+
+    void CaptionWindowChanged(AppWindow sender, AppWindowChangedEventArgs args) => QueueCaptionMetrics();
+    void CaptionActivationChanged(object sender, WindowActivatedEventArgs args)
     {
-        captionActive=args.WindowActivationState!=WindowActivationState.Deactivated;
-        QueueCaptionMetrics();
-        if(!closed)UpdateNativeTitleBar();
+        captionActive = args.WindowActivationState != WindowActivationState.Deactivated;
+        if (!closed) UpdateNativeTitleBar();
     }
     void QueueCaptionMetrics()
     {
-        if(!captionAttached||captionMetricsPending||closed)return;
-        captionMetricsPending=true;
-        if(!DispatcherQueue.TryEnqueue(()=>{
-            captionMetricsPending=false;
-            if(!closed&&captionAttached)RefreshCaptionMetrics();
-        }))captionMetricsPending=false;
-    }
-    void RefreshCaptionMetrics()
-    {
-        try
+        if (captionMetricsPending || closed) return;
+        captionMetricsPending = true;
+        if (!DispatcherQueue.TryEnqueue(() =>
         {
-            if(captionBand==null||captionRight==null||captionLeft==null)return;
-            var native=AppWindow.TitleBar;
-            double scale=captionBand.XamlRoot?.RasterizationScale??Math.Max(1d,GetDpiForWindow(hwnd)/96d);
-            // AppWindow metrics are physical pixels. Both insets are reserved,
-            // with no interactive client controls underneath native buttons.
-            if(native.Height>0)
-            {
-                double desired=native.Height/scale;
-                if(Math.Abs(captionBand.Height-desired)>.2)captionBand.Height=desired;
-            }
-            double left=Math.Max(0,native.LeftInset/scale);
-            double right=Math.Max(0,native.RightInset/scale);
-            if(Math.Abs(captionLeft.Width.Value-left)>.2)captionLeft.Width=new(left);
-            if(Math.Abs(captionRight.Width.Value-right)>.2)captionRight.Width=new(right);
-            // When the OS draws its own reserved icon, avoid a duplicate.
-            if(captionLogo!=null)captionLogo.Visibility=left>8?Visibility.Collapsed:Visibility.Visible;
-            if(captionAppearanceText!=null)
-                captionAppearanceText.Visibility=captionBand.ActualWidth-left-right<390?Visibility.Collapsed:Visibility.Visible;
-        }
-        catch(Exception ex){captionUnavailable=true;Program.Log($"Caption metrics {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");RestoreSystemTitleBar();ReportCaptionMode("system","metrics-error");}
+            captionMetricsPending = false;
+            if (!closed) SyncMaximizeGlyph();
+        })) captionMetricsPending = false;
     }
-    void RestoreSystemTitleBar()
+
+    bool HandleTopEdgeResizeHitTest(nint lParam, out nint result)
     {
-        bool wasAttached=captionAttached;
-        captionAttached=false;
-        appliedCaptionPalette=null;
-        if(captionBand!=null)captionBand.Visibility=Visibility.Collapsed;
-        try{SetTitleBar(null);}catch(Exception ex){Program.Log("System drag restore "+ex.Message);}
-        try{ExtendsContentIntoTitleBar=false;}catch(Exception ex){Program.Log("System title restore "+ex.Message);}
-        try{if(AppWindowTitleBar.IsCustomizationSupported())AppWindow.TitleBar.ResetToDefault();}
-        catch(Exception ex){Program.Log("System title palette reset "+ex.Message);}
-        if(wasAttached&&ready&&!closed&&!rendering)DispatcherQueue.TryEnqueue(()=>{if(!closed)Draw();});
+        result = 0;
+        if (!captionAttached) return false;
+        if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Maximized)
+            return false;
+        int screenX = (short)(lParam.ToInt64() & 0xFFFF);
+        int screenY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+        if (!GetWindowRect(hwnd, out var rect)) return false;
+        double scale = Math.Max(1d, GetDpiForWindow(hwnd) / 96d);
+        int borderY = (int)Math.Ceiling(5 * scale);
+        int cornerX = (int)Math.Ceiling(10 * scale);
+        if (screenY >= rect.Top && screenY < rect.Top + borderY && screenX >= rect.Left && screenX <= rect.Right)
+        {
+            if (screenX < rect.Left + cornerX) result = 13; // HTTOPLEFT
+            else if (screenX > rect.Right - cornerX) result = 14; // HTTOPRIGHT
+            else result = 12; // HTTOP
+            return true;
+        }
+        return false;
     }
 
     void UpdateNativeTitleBar()
     {
+        if (captionBand == null) return;
         try
         {
-            // Color support is partial on Windows 10. Keep the entire standard
-            // caption there (and in high contrast), rather than trapping input
-            // under custom controls or losing accessibility colors.
-            // The OS build alone cannot prove WinUI title-bar customization
-            // is available (notably some hosted Windows Server environments).
-            // Report the exact runtime capability decision and keep the safe
-            // native caption instead of manufacturing custom support.
-            bool? highContrast=ReadCaptionHighContrast();
-            string? fallbackReason= captionUnavailable?"runtime-unavailable":
-                !OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)?"older-os":
-                !AppWindowTitleBar.IsCustomizationSupported()?"native-api-unsupported":
-                highContrast==null?"accessibility-unavailable":
-                highContrast==true?"high-contrast":
-                captionBand==null||captionDrag==null?"missing-controls":null;
-            if(fallbackReason!=null)
+            // Keep reading order responsive: Arabic places Brand on right, Min/Max/Close on left.
+            captionBand.FlowDirection = Reading;
+            captionBand.Padding = Ar ? new Thickness(8, 0, 14, 0) : new Thickness(14, 0, 8, 0);
+            if (topBrand != null) topBrand.FlowDirection = Reading;
+
+            string barFill = captionActive
+                ? (light ? Tint(Palette.Surface, "#FFFFFF", .16) : Tint(Palette.Background, Palette.Surface, .42))
+                : (light ? Tint(Palette.Background, "#000000", .03) : Tint(Palette.Background, "#000000", .16));
+            string barBorder = Tint(Palette.Border, WorkspaceAccent, light ? .06 : .14);
+            string ink = light ? fg : "#F2F6FC";
+            string chromeInk = light ? fg : "#D4DCE9";
+
+            string key = $"{barFill}|{barBorder}|{ink}|{RailHighlight}|{Ar}|{captionActive}|{vm.Page}|{AppearanceStyle.S("arabicTypeface")}|{light}";
+            if (appliedCaptionPalette == key)
             {
-                if(captionAttached||appliedCaptionPalette!="system")
-                {RestoreSystemTitleBar();appliedCaptionPalette="system";}
-                // Keep the first explicit error reason if async native metrics
-                // already reported it. Never label an error as unsupported OS.
-                if(fallbackReason!="runtime-unavailable"||captionModeDiagnostic==null)
-                    ReportCaptionMode("system",fallbackReason);
+                SyncMaximizeGlyph();
                 return;
             }
 
-            var titleBar=AppWindow.TitleBar;
-            string caption=Tint(RailBase,"#080B09",.36);
-            string inactive=Tint(caption,"#000000",.15);
-            string hover=Tint(caption,"#FFFFFF",.13);
-            string pressed=Tint(caption,"#FFFFFF",.20);
-            const string ink=LimeTheme.Foreground;
-            if(new[]{caption,inactive,hover,pressed}.Any(bg=>Contrast(ink,bg)<4.5))
-            {RestoreSystemTitleBar();appliedCaptionPalette="system";ReportCaptionMode("system","insufficient-contrast");return;}
+            captionBand.Background = Brush(barFill, light ? (byte)238 : (byte)228);
+            captionBand.BorderBrush = Brush(barBorder, 195);
+            if (captionTitle != null)
+                captionTitle.Foreground = Brush(ink);
 
-            if(!captionAttached)
+            if (captionRoutePill != null && captionRouteText != null)
             {
-                captionBand!.Visibility=Visibility.Visible;
-                captionBand.Height=40;
-                ExtendsContentIntoTitleBar=true;
-                titleBar.PreferredHeightOption=TitleBarHeightOption.Standard;
-                SetTitleBar(captionDrag);
-                captionAttached=true;
-                ReportCaptionMode("custom","native-api-supported");
-                QueueCaptionMetrics();
+                string routeLabel = RouteCaption(vm.Page);
+                captionRouteText.Text = routeLabel;
+                captionRouteText.Foreground = Brush(RailHighlight);
+                captionRouteText.FontFamily = ReadingFont(true);
+                captionRoutePill.Background = Brush(Tint(barFill, RailHighlight, .16), 210);
+                captionRoutePill.BorderBrush = Brush(RailHighlight, 110);
+                captionRoutePill.Visibility = string.IsNullOrWhiteSpace(routeLabel) ? Visibility.Collapsed : Visibility.Visible;
             }
 
-            var key=$"{caption}|{inactive}|{hover}|{pressed}|{RailHighlight}|{Ar}|{captionActive}|{vm.Page}|{AppearanceStyle.S("arabicTypeface")}";
-            if(appliedCaptionPalette==key)return;
-            titleBar.BackgroundColor=Colour(caption);
-            titleBar.ForegroundColor=Colour(ink);
-            titleBar.InactiveBackgroundColor=Colour(inactive);
-            titleBar.InactiveForegroundColor=Colour(ink);
-            titleBar.ButtonBackgroundColor=Colour(caption);
-            titleBar.ButtonForegroundColor=Colour(ink);
-            titleBar.ButtonHoverBackgroundColor=Colour(hover);
-            titleBar.ButtonHoverForegroundColor=Colour(ink);
-            titleBar.ButtonPressedBackgroundColor=Colour(pressed);
-            titleBar.ButtonPressedForegroundColor=Colour(ink);
-            titleBar.ButtonInactiveBackgroundColor=Colour(inactive);
-            titleBar.ButtonInactiveForegroundColor=Colour(ink);
-            captionBand!.Background=Brush(captionActive?caption:inactive);
-            captionBand.BorderBrush=Brush(Tint(caption,ink,.19));
-            captionTitle!.Foreground=Brush(ink);
-            if(captionRoutePill!=null&&captionRouteText!=null)
+            if (topQuickSearchBtn != null)
             {
-                string routeLabel=RouteCaption(vm.Page);
-                captionRouteText.Text=routeLabel;
-                captionRouteText.Foreground=Brush(RailHighlight);
-                captionRouteText.FontFamily=ReadingFont(true);
-                captionRoutePill.Background=Brush(Tint(caption,RailHighlight,.16));
-                captionRoutePill.BorderBrush=Brush(RailHighlight,120);
-                captionRoutePill.Visibility=string.IsNullOrWhiteSpace(routeLabel)?Visibility.Collapsed:Visibility.Visible;
+                topQuickSearchBtn.Background = Brush(elevated, 210);
+                topQuickSearchBtn.BorderBrush = Brush(border, 200);
+                if (topQuickSearchBtn.Content is TextBlock kbd)
+                    kbd.Foreground = Brush(muted);
+                Tip(topQuickSearchBtn, L("Quick search (Ctrl+K)", "بحث سريع (Ctrl+K)"));
             }
-            if(captionDrag!.Children[0] is StackPanel identity)identity.HorizontalAlignment=Ar?HorizontalAlignment.Right:HorizontalAlignment.Left;
-            captionAppearance!.Background=Brush(Tint(caption,"#FFFFFF",.10));
-            captionAppearance.BorderBrush=Brush(Tint(caption,"#FFFFFF",.24));
-            captionAppearance.Foreground=Brush(ink);
-            ((StackPanel)captionAppearance.Content).FlowDirection=Reading;
-            captionAppearanceText!.Text=L("Interface appearance","مظهر الواجهة");
-            captionAppearanceText.FontFamily=ReadingFont(false);
-            captionAppearanceText.FlowDirection=Reading;
-            captionAppearanceText.Foreground=Brush(ink);
-            captionAppearanceGlyph!.Foreground=Brush(ink);
-            Tip(captionAppearance,captionAppearanceText.Text);
-            AutomationProperties.SetItemStatus(captionAppearance,L("Custom title bar","شريط عنوان مخصص"));
-            AutomationProperties.SetName(captionBand,L("Ouzen Desktop title bar","شريط عنوان أوزن"));
-            appliedCaptionPalette=key;
+            if (topChromeDivider != null)
+                topChromeDivider.Background = Brush(border, 190);
+            if (winMinGlyph != null) winMinGlyph.Foreground = Brush(chromeInk);
+            if (winMaxGlyph != null) winMaxGlyph.Foreground = Brush(chromeInk);
+            if (winCloseGlyph != null) winCloseGlyph.Foreground = Brush(chromeInk);
+            if (winMinBtn != null) Tip(winMinBtn, L("Minimize", "تصغير"));
+            if (winCloseBtn != null) Tip(winCloseBtn, L("Close", "إغلاق"));
+            SyncMaximizeGlyph();
+
+            AutomationProperties.SetName(captionBand, L("Ouzen Desktop title bar", "شريط عنوان أوزن"));
+            appliedCaptionPalette = key;
         }
-        catch(Exception ex){captionUnavailable=true;Program.Log($"Native title colors {ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}");RestoreSystemTitleBar();appliedCaptionPalette="system";ReportCaptionMode("system","runtime-error");}
+        catch (Exception ex)
+        {
+            Program.Log($"In-app title bar update {ex.GetType().Name}: {ex.Message}");
+        }
     }
 }

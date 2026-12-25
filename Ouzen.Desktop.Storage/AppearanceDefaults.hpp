@@ -2,9 +2,9 @@
 #include "../Ouzen.Desktop.Profiles/Rules.hpp"
 
 namespace ouzen::appearance_defaults {
-inline constexpr const char *theme = "Ouzen Lime";
-inline constexpr const char *palette = "lime";
-inline constexpr const char *accent = "#E8FF39"; // Actual lime in Assets/Ouzen.svg.
+inline constexpr const char *theme = "Ouzen Glass";
+inline constexpr const char *palette = "glass";
+inline constexpr const char *accent = "#5CC8FF"; // Ice-blue accent matching the Ouzen Glass emblem.
 inline constexpr const char *mode = "dark";
 
 // A v1.9 profile with no mode/palette and only the old factory values never

@@ -266,15 +266,15 @@ internal sealed partial class MainWindow
         // Real WinUI 3 frosted blur overlay obscuring the original settings until activated
         var blurOverlay = new Border
         {
-            CornerRadius = new CornerRadius(16),
-            BorderBrush = Brush(border),
+            CornerRadius = new CornerRadius(20),
+            BorderBrush = Brush(NeonEdge(border, 0.35), 185),
             BorderThickness = new Thickness(1),
             Background = new AcrylicBrush
             {
-                TintColor = Colour(Palette.Background),
-                TintOpacity = light ? 0.52 : 0.64,
-                TintLuminosityOpacity = 0.72,
-                FallbackColor = Colour(Palette.Background, 215)
+                TintColor = Colour(PaletteId == "glass" && !light ? "#0C1422" : Palette.Background),
+                TintOpacity = light ? 0.48 : 0.62,
+                TintLuminosityOpacity = light ? 0.72 : 0.68,
+                FallbackColor = Colour(PaletteId == "glass" && !light ? "#0C1422" : Palette.Background, 212)
             }
         };
 
@@ -284,15 +284,18 @@ internal sealed partial class MainWindow
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
 
+        var badgeFill = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+        badgeFill.GradientStops.Add(new GradientStop { Offset = 0, Color = Colour(WorkspaceAccent, 52) });
+        badgeFill.GradientStops.Add(new GradientStop { Offset = 1, Color = Colour("#8B7BFF", 44) });
         var iconBadge = new Border
         {
-            Width = 56,
-            Height = 56,
-            CornerRadius = new CornerRadius(18),
+            Width = 60,
+            Height = 60,
+            CornerRadius = new CornerRadius(20),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Background = Brush(Tint(elevated, WorkspaceAccent, 0.16)),
-            BorderBrush = Brush(WorkspaceAccent, 150),
-            BorderThickness = new Thickness(1),
+            Background = badgeFill,
+            BorderBrush = Brush(WorkspaceAccent, 185),
+            BorderThickness = new Thickness(1.2),
             Child = Symbol("\uE81E", 26, WorkspaceAccent)
         };
         card.Children.Add(iconBadge);
@@ -321,7 +324,8 @@ internal sealed partial class MainWindow
             var enable = Btn(L("Enable PecoFence", "تفعيل بيكو فنس"), () => OrganizerLifecycle(true), true, "\uE768");
             enable.HorizontalAlignment = HorizontalAlignment.Center;
             enable.MinHeight = 44;
-            enable.Padding = new Thickness(24, 8, 24, 8);
+            enable.CornerRadius = new CornerRadius(22);
+            enable.Padding = new Thickness(28, 8, 28, 8);
             enable.IsEnabled = canEnable;
             AutomationProperties.SetAutomationId(enable, "Ouzen.Organizer.EnableOverlay");
             card.Children.Add(enable);
@@ -334,21 +338,24 @@ internal sealed partial class MainWindow
             }
         }
 
+        var promptBorder = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+        promptBorder.GradientStops.Add(new GradientStop { Offset = 0, Color = Colour(WorkspaceAccent, 170) });
+        promptBorder.GradientStops.Add(new GradientStop { Offset = 1, Color = Colour("#8B7BFF", 145) });
         var promptBox = new Border
         {
-            CornerRadius = new CornerRadius(20),
-            Background = Brush(surface, 242),
-            BorderBrush = Brush(NeonEdge(border, 0.45)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(28, 24, 28, 24),
+            CornerRadius = new CornerRadius(24),
+            Background = WorkspaceSurfaceBrush(),
+            BorderBrush = WorkspaceGlow && !light ? promptBorder : Brush(NeonEdge(border, 0.55)),
+            BorderThickness = new Thickness(1.2),
+            Padding = new Thickness(32, 26, 32, 26),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Child = card
         };
         AutomationProperties.SetAutomationId(promptBox, "Ouzen.Organizer.BlurredPrompt");
 
-        var container = new Grid { CornerRadius = new CornerRadius(16), FlowDirection = Reading };
-        container.Children.Add(new Border { CornerRadius = new CornerRadius(16), Background = Brush(Palette.Background), Child = underlay });
+        var container = new Grid { CornerRadius = new CornerRadius(20), FlowDirection = Reading };
+        container.Children.Add(new Border { CornerRadius = new CornerRadius(20), Background = Brush(Palette.Background), Child = underlay });
         container.Children.Add(blurOverlay);
         container.Children.Add(promptBox);
         AutomationProperties.SetAutomationId(container, "Ouzen.Organizer.BlurredSettings");

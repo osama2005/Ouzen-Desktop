@@ -112,9 +112,15 @@ struct Canvas {
         rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     }
     bool present(HWND window, BYTE opacity) {
-        if (rt)
-            check(rt->EndDraw(), "Render widget");
-        else
+        if (rt) {
+            HRESULT hr = rt->EndDraw();
+            if (FAILED(hr)) {
+                glow.Reset();
+                brush.Reset();
+                rt.Reset();
+                return false;
+            }
+        } else
             GdiFlush();
         if(!window){GdiFlush();return false;}
         return presentCached(window,opacity);
@@ -407,21 +413,20 @@ struct Panel {
     void place() {
         auto display = screen(str(item, "screen"));
         auto a = display.work;
-        int aw = a.right - a.left, ah = a.bottom - a.top;
+        int aw = std::max(1, int(a.right - a.left)), ah = std::max(1, int(a.bottom - a.top));
         scale = display.dpi / 96.f;
         x = a.left + px(num(item, "x", 28));
         y = a.top + px(num(item, "y", 36));
         w = px(num(item, "width", 260, 96, 1600));
         h = px(num(item, "height", 120, 52, 1600));
         unit = px(num(item, "row", 36, 28, 80));
-        w = std::min({w, aw, 4096});
-        h = std::min({h, ah, 4096});
+        w = std::max(1, std::min({w, aw, 4096}));
+        h = std::max(1, std::min({h, ah, 4096}));
         if (autoArrange() && gridPosition) { x = gridPosition->x; y = gridPosition->y; }
         x = std::clamp(x, int(a.left), int(a.right) - w);
         y = std::clamp(y, int(a.top), int(a.bottom) - h);
         if (window) {
             HWND after = HWND_BOTTOM;
-            UINT flags = SWP_NOACTIVATE;
             HWND shell = nullptr;
             EnumWindows(
                 [](HWND h, LPARAM data) -> BOOL {
@@ -431,14 +436,18 @@ struct Panel {
                     return FALSE;
                 },
                 reinterpret_cast<LPARAM>(&shell));
-            if (shell) {
-                after = GetWindow(shell, GW_HWNDPREV);
-                if (after == window || !after)
-                    flags |= SWP_NOZORDER;
-            }
-            initialPositionOk=SetWindowPos(window,after,x,y,w,h,flags)!=FALSE;
+            HWND prev = shell ? GetWindow(shell, GW_HWNDPREV) : nullptr;
+            if (prev && prev != window && IsWindow(prev) && (GetWindowLongPtrW(prev, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0)
+                after = prev;
+            BOOL ok = SetWindowPos(window, after, x, y, w, h, SWP_NOACTIVATE);
+            if (!ok && after != HWND_BOTTOM)
+                ok = SetWindowPos(window, HWND_BOTTOM, x, y, w, h, SWP_NOACTIVATE);
+            if (!ok)
+                ok = SetWindowPos(window, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            initialPositionOk = ok != FALSE;
         }
     }
+    bool paintRetryActive = false;
     void paint(bool preview=false) {
         if ((!window&&!preview) || w <= 0 || h <= 0 || hidden)
             return;
@@ -449,15 +458,15 @@ struct Panel {
         c.fitCompactWidgetText=std::min(w,h)<px(165);
         c.begin();
         int fg = rgb(item, "fg", 0xf4f5f7), bg = rgb(item, "bg", 0x20242e),
-            accent = rgb(item, "accent", rgb(state, "accent", 0x287eff));
+            accent = rgb(item, "accent", rgb(state, "accent", 0x5cc8ff));
         auto style = str(item, "style", "modern");
         lastWidgetAdaptivePhase=widgetAdaptivePhase();
         if(lastWidgetAdaptivePhase==2&&flag(item,"adaptiveGlass"))style="glass";
         if(card() && item.contains("face")){
-            bool dark=widgetDark(false);
+            bool dark=widgetDark(true);
             bg=rgb(item,"bg",dark?0x0b0b0d:0xffffff);
             fg=rgb(item,"fg",dark?0xffffff:0x111217);
-            if(!item.contains("accent"))accent=dark?0x6594ff:0x2557de;
+            if(!item.contains("accent"))accent=dark?0x5cc8ff:0x2557de;
         }
         float radius = (float)px(num(item, "radius", 14, 0, 90));
         if (style == "classic")
@@ -563,7 +572,13 @@ struct Panel {
         if (c.rt && !preview && !flag(item, "locked"))
             c.rt->DrawLine(D2D1::Point2F(w - 14.f, h - 6.f), D2D1::Point2F(w - 6.f, h - 14.f), c.color(fg, .45f),
                            1.7f);
-        replacementPaintOk=c.present(window,widgetOpacity());
+        replacementPaintOk = c.present(window, widgetOpacity());
+        if (!preview && !replacementPaintOk && !canvas->rt && !paintRetryActive) {
+            paintRetryActive = true;
+            canvas.reset();
+            paint(false);
+            paintRetryActive = false;
+        }
     }
     void ensureInitialWidgetPosition(bool visible=false){
         // Attempt placement again only for the failed widget. Never move
@@ -1039,7 +1054,9 @@ inline LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 inline void rebuild(bool force) {
     J sig = J::array({get(state, "widgets"), str(state, "accent"),
-                      policy.profile, policy.base, policy.hideWidgets, ar, safe, organizer::active()});
+                      policy.profile, policy.base, policy.hideWidgets, policy.low,
+                      ar, safe, organizer::active(), workspace::clean,
+                      timeAppearancePhase(state, ctx.minute, safe), flag(state, "reduceMotion"), displays.size()});
     if (!force && sig == applied)
         return;
     if (menuDepth) {

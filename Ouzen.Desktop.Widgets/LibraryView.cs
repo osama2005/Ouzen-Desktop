@@ -216,7 +216,9 @@ internal sealed partial class MainWindow
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,id=="arabic_prayer"?"Ouzen.Widgets.ArabicPrayer":"Ouzen.Widgets.CollectionFace."+id);
                 if(nativeReady)PreviewReady();
             }
-            tile.Background=Brush(dark?"#0B0B0D":"#FFFFFF");tile.BorderBrush=Brush(dark?"#21242B":"#E9EBF0");
+            tile.Background=dark?Brush("#131B2A",(byte)(PaletteId=="glass"?228:246)):Brush("#FFFFFF",(byte)(PaletteId=="glass"?238:255));
+            tile.BorderBrush=Brush(dark?"#29374E":"#DCE4F0");
+            tile.CornerRadius=new CornerRadius(Math.Max(18,WorkspaceTileRadius));
             if(liveMode)ToolTipService.SetToolTip(tile,Gesture(id));
             if(id is "temperature" or "fps")
             {

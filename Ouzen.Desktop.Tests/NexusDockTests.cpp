@@ -84,6 +84,20 @@ int main() {
     expect(wantsMetric(cfg, "cpu") && wantsMetric(cfg, "ram"), "enabled default dock demands cpu and ram");
     expect(!wantsMetric(cfg, "weather"), "weather module not on default dock");
 
+    // Control icon deduplication
+    expect(hasControlSettingsItem(defaultDock()["items"]), "default dock includes nexus_settings item");
+    J noSettingsItems = J::array({J{{"id", "x1"}, {"kind", "command"}, {"target", "explorer"}}});
+    expect(!hasControlSettingsItem(noSettingsItems), "dock without nexus_settings returns false");
+
+    // Continuous fractional magnification monotonicity
+    float m0 = magnifyFactor(0.0f, 3, 1.6f);
+    float m05 = magnifyFactor(0.5f, 3, 1.6f);
+    float m125 = magnifyFactor(1.25f, 3, 1.6f);
+    float m25 = magnifyFactor(2.5f, 3, 1.6f);
+    float m30 = magnifyFactor(3.0f, 3, 1.6f);
+    expect(m0 > m05 && m05 > m125 && m125 > m25 && m25 > m30 && std::fabs(m30 - 1.0f) < 1e-4f,
+           "fractional magnification curve strictly monotonic");
+
     std::cout << checked << " Nexus Dock native checks passed\n";
     return 0;
 }

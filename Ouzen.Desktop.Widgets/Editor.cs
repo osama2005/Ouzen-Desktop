@@ -26,12 +26,24 @@ internal sealed partial class MainWindow
     static readonly string[] Styles = ["minimal", "classic", "modern", "transparent", "glass", "compact", "outline", "solid"];
     static readonly string[] Swatches = ["#222630", "#080808", "#F8F8F8", "#132943", "#131822", "#526879", "#252932", "#25121D", "#EAF1FB", "#342042", "#25272D", "#D96B24", "#ECA2B8"];
     Obj? CurrentPanel() => S.A(Kind).OfType<Obj>().FirstOrDefault(x => x.S("id") == selectedId);
-    async Task Mutate(Action<Arr> change)
+    async Task Mutate(Action<Arr> change) => await MutateWidgetState((_, arr) => change(arr));
+    async Task MutateWidgetState(Action<Obj, Arr> change)
     {
-        var fresh = S.Copy();
         var previous = S.Copy();
-        change(fresh.A(Kind));
-        await Save(fresh, false);
+        try
+        {
+            var fresh = S.Copy();
+            change(fresh, fresh.A(Kind));
+            await Save(fresh, false);
+        }
+        catch (Exception e) when (e.Message.Contains("changed on the desktop", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("تغيّرت الإعدادات من سطح المكتب", StringComparison.Ordinal))
+        {
+            await vm.Read();
+            previous = S.Copy();
+            var fresh = S.Copy();
+            change(fresh, fresh.A(Kind));
+            await Save(fresh, false);
+        }
         undo.Push(previous);
         redo.Clear();
         Draw();
@@ -120,7 +132,10 @@ internal sealed partial class MainWindow
         }
         widgetEditor=true;scroll.ChangeView(null,0,null,true);
         selectedId = v.S("id");
-        await Mutate(a => a.Add(v));
+        await MutateWidgetState((state, a) => { state["pauseWidgets"] = false; a.Add(v); });
+        if (vm.Safe || vm.Active is "gaming" or "minimal")
+            Warn(L("Widget saved, but the current mode hides desktop widgets. Switch profile or leave Safe mode to show it.",
+                "حُفظ الويدجت، لكن الوضع الحالي يخفي ويدجت سطح المكتب. بدّل الوضع أو أوقف الوضع الآمن لإظهاره."));
     }
     async Task<bool> Weather(Obj obj)
     {
@@ -192,16 +207,29 @@ internal sealed partial class MainWindow
         pick.SelectionChanged+=(_,_)=>{if(!rendering && pick.SelectedIndex>=0 && pick.SelectedIndex<array.Count)
             {selectedId=array[pick.SelectedIndex]!.AsObject().S("id"); Draw();}};
         bar.Add(pick);
-        bar.Add(IconBtn(active.B("enabled",true)?"\uE7B3":"\uED1A",active.B("enabled",true)?L("Hide","إخفاء"):L("Show","إظهار"),()=>Run(()=>Mutate(a=>a[i]!["enabled"]=!active.B("enabled",true)))));
-        bar.Add(IconBtn(active.B("locked")?"\uE785":"\uE72E",active.B("locked")?L("Unlock","إلغاء القفل"):L("Lock","قفل"),()=>Run(()=>Mutate(a=>a[i]!["locked"]=!active.B("locked")))));
+        string targetId = active.S("id");
+        bar.Add(IconBtn(active.B("enabled",true)?"\uE7B3":"\uED1A",active.B("enabled",true)?L("Hide","إخفاء"):L("Show","إظهار"),()=>Run(()=>MutateWidgetState((state,a)=>{
+            var item=a.OfType<Obj>().FirstOrDefault(w=>w.S("id")==targetId);
+            if(item==null)return;
+            bool nextEnabled=!item.B("enabled",true);
+            item["enabled"]=nextEnabled;
+            if(nextEnabled)state["pauseWidgets"]=false;
+        }))));
+        bar.Add(IconBtn(active.B("locked")?"\uE785":"\uE72E",active.B("locked")?L("Unlock","إلغاء القفل"):L("Lock","قفل"),()=>Run(()=>Mutate(a=>{
+            var item=a.OfType<Obj>().FirstOrDefault(w=>w.S("id")==targetId);
+            if(item!=null)item["locked"]=!item.B("locked");
+        }))));
         bar.Add(IconBtn("\uE8C8",L("Duplicate","تكرار"),()=>Run(async()=>{
             var copy=active.Copy();selectedId=Access.Id();copy["id"]=selectedId;copy["x"]=active.I("x")+32;copy["y"]=active.I("y")+32;
-            copy["name"]=active.S("name")+" 2";await Mutate(a=>a.Add(copy));
+            copy["name"]=active.S("name")+" 2";await MutateWidgetState((state,a)=>{state["pauseWidgets"]=false;a.Add(copy);});
         })));
         bar.Add(IconBtn("\uE74D",L("Remove","إزالة"),()=>Run(async()=>{
             if(await Confirm(L("Remove this desktop widget? The original files are preserved.","إزالة الويدجت من سطح المكتب؟ تبقى ملفاتك الأصلية محفوظة.")))
             {
-                await Mutate(a=>a.RemoveAt(i));
+                await Mutate(a=>{
+                    var item=a.OfType<Obj>().FirstOrDefault(w=>w.S("id")==targetId);
+                    if(item!=null)a.Remove(item);
+                });
             }
         })));
         heading.Children.Add(Strip(bar.ToArray()));
@@ -236,7 +264,7 @@ internal sealed partial class MainWindow
         var o = v.Copy();
         int i = S.A(Kind).IndexOf(v);
         string type = o.S("type");
-        Task ApplyDraft()
+        async Task ApplyDraft()
         {
             if(widget&&type=="arabic_prayer"){
                 string city=o.S("prayerCity").Trim();
@@ -251,16 +279,21 @@ internal sealed partial class MainWindow
                     !double.TryParse(lon,System.Globalization.NumberStyles.Float,culture,out double longitude)||!double.IsFinite(longitude)||longitude< -180||longitude>180||
                     !int.TryParse(offset,System.Globalization.NumberStyles.Integer,culture,out int minutes)||minutes< -720||minutes>840){
                     Warn(L("Enter city, valid latitude/longitude and UTC offset in minutes, or clear all four fields to disable.","أدخل المدينة والإحداثيات الصحيحة وفارق UTC بالدقائق أو امسح الحقول الأربعة لإيقاف الحساب."));
-                    return Task.CompletedTask;
+                    return;
                 }else{
                     o["prayerCity"]=city;o["prayerLat"]=latitude;o["prayerLon"]=longitude;o["prayerOffset"]=minutes;o["prayerConfigured"]=true;
                 }
             }
             if(widget&&type=="appointments"){
                 try{o["appointments"]=AdvancedWidgetLogic.Appointments(o.S("appointments"));}
-                catch(InvalidDataException error){Warn(error.Message);return Task.CompletedTask;}
+                catch(InvalidDataException error){Warn(error.Message);return;}
             }
-            return widget?Mutate(arr => InstalledWidgetLogic.Apply(arr, v, o)):Mutate(arr => arr[i] = o.Copy());
+            if(widget)
+                await MutateWidgetState((state,arr)=>{if(o.B("enabled",true))state["pauseWidgets"]=false;InstalledWidgetLogic.Apply(arr,v,o);});
+            else
+                await Mutate(arr=>{var match=arr.OfType<Obj>().FirstOrDefault(w=>w.S("id")==v.S("id"));if(match!=null)arr[arr.IndexOf(match)]=o.Copy();});
+            if(widget&&vm.Warning.Length==0)
+                Warn(L("Widget updated on desktop.","تم تحديث الويدجت على سطح المكتب."),true);
         }
         if(widget)
         {
@@ -281,6 +314,7 @@ internal sealed partial class MainWindow
         StackPanel appearance=p, placement=p, content=p, advanced=p;
         NumberBox? presetX=null,presetY=null;
         Action refreshPresets=()=>{};
+        Action<string> syncBgColor=_=>{}, syncFgColor=_=>{};
         if(widget){
             appearance=WidgetEditSection(inspectorRoot,L("Appearance","المظهر"),true);
             placement=WidgetEditSection(inspectorRoot,L("Size and position","الحجم والموقع"),false,"Ouzen.Widget.Edit.Placement");
@@ -293,8 +327,11 @@ internal sealed partial class MainWindow
             Select(p,L("Widget colors","ألوان البطاقة"),Ar?["فاتح","داكن","حسب ويندوز"]:["Light","Dark","Follow Windows"],
                 Math.Max(0,Array.IndexOf(themes,currentTheme)),k=>{
                 o["widgetTheme"]=themes[k];
+                bool isDark = k == 2 ? !light : k == 1;
                 if(k!=2)o["night"]=k==1;
                 o["face"]=o.S("face","studio");o.Remove("bg");o.Remove("fg");
+                syncBgColor(isDark ? "#20242E" : "#FFFFFF");
+                syncFgColor(isDark ? "#F4F5F7" : "#111217");
             });
             // The most-used controls stay together and are visible without
             // expanding placement, content or advanced sections.
@@ -343,8 +380,8 @@ internal sealed partial class MainWindow
             };
             widthBox.ValueChanged+=(_,_)=>refreshPresets();heightBox.ValueChanged+=(_,_)=>refreshPresets();
             refreshPresets();
-            ColorChoices(appearance,L("Background","الخلفية"),o,"bg",!o.B("night",true)?"#FFFFFF":"#20242E");
-            ColorChoices(appearance,L("Text","النص"),o,"fg",!o.B("night",true)?"#111217":"#F4F5F7");
+            syncBgColor=ColorChoices(appearance,L("Background","الخلفية"),o,"bg",!o.B("night",true)?"#FFFFFF":"#20242E");
+            syncFgColor=ColorChoices(appearance,L("Text","النص"),o,"fg",!o.B("night",true)?"#111217":"#F4F5F7");
             advanced.Children.Add(Hint(L("On the desktop, right-click this widget and choose Customize this widget. Changes affect only the selected widget.", "اضغط بالزر الأيمن على الويدجت في سطح المكتب واختر تخصيص هذا الويدجت. التعديلات تخص المحدد فقط.")));
             Toggle(placement,L("Arrange in desktop grid","الترتيب ضمن شبكة سطح المكتب"),o.B("autoGrid"),v=>{o["autoGrid"]=v;refreshPresets();});
             var gapBox=Num(placement,L("Grid spacing (px at 100%)","تباعد الشبكة (بكسل عند 100٪)"),o,"gridGap",12,0,64);
@@ -404,7 +441,7 @@ internal sealed partial class MainWindow
             RangeControl(p,L("Opacity","نسبة الظهور"),o,"opacity",98,12,100,"%");
             ColorChoices(p,L("Background","الخلفية"),o,"bg","#20242E");
         }
-        RangeControl(p,L("Corners","الزوايا"),o,"radius",14,0,90," px");
+        var radiusSlider = RangeControl(p,L("Corners","الزوايا"),o,"radius",14,0,90," px");
         if(widget)
         {
             var name=Field(p,L("Name","الاسم"),o.S("name"));
@@ -481,7 +518,14 @@ internal sealed partial class MainWindow
             presetX=Num(p, "X", o, "x", 32, -8192, 32768);
             presetY=Num(p, "Y", o, "y", 40, -8192, 32768);
             if(widget){presetX.ValueChanged+=(_,_)=>refreshPresets();presetY.ValueChanged+=(_,_)=>refreshPresets();}
-            ButtonFull(p, L("Reset position", "إعادة الموقع"), () => Mutate(arr => { arr[i]!["x"] = 32; arr[i]!["y"] = 40; arr[i]!["screen"] = ""; }));
+            ButtonFull(p, L("Reset position", "إعادة الموقع"), () => Mutate(arr => {
+                var match = arr.OfType<Obj>().FirstOrDefault(w => w.S("id") == v.S("id"));
+                if (match == null) return;
+                match["x"] = 32;
+                match["y"] = 40;
+                match["screen"] = "";
+                match["autoGrid"] = false;
+            }));
         }
         p=appearance;
         Line(p);
@@ -491,14 +535,17 @@ internal sealed partial class MainWindow
         {
             var style = styles[j];
             o["style"] = style;
-            o["radius"] = style switch
+            int nextRadius = style switch
             {
                 "classic" => 2,
                 "rounded" => 45,
                 "minimal" => 0,
+                "modern" or "glass" => 22,
                 "macOS" => 23,
                 _ => 14
             };
+            o["radius"] = nextRadius;
+            radiusSlider.Value = nextRadius;
             o["border"] = style is "glass" or "outline" or "macOS";
             o["shadow"] = style is "floating" or "macOS";
             if (style == "compact")
@@ -508,11 +555,11 @@ internal sealed partial class MainWindow
                 o["pad"] = 6;
                 o["size"] = 14;
             }
-            if (dock || style == "compact")
+            if (dock)
                 o["bg"] = Swatches[j];
             if(dock&&style is "keycaps" or "ember" or "prism")o["fg"]=style=="prism"?"#22243A":"#F4F5F7";
             if (!widget && !rendering)
-                Run(() => Mutate(arr => arr[i] = o.Copy()));
+                Run(() => Mutate(arr => { var match = arr.OfType<Obj>().FirstOrDefault(w => w.S("id") == v.S("id")); if (match != null) arr[arr.IndexOf(match)] = o.Copy(); }));
         });
         p=advanced;
         if(!widget) SetText(p, L("Text color", "لون النص"), o, "fg", "#F4F5F7");
@@ -531,7 +578,7 @@ internal sealed partial class MainWindow
         if (!dock && !LiveDesign(type))
             Num(p, L("Padding", "الهوامش الداخلية"), o, "pad", 12, 0, 50);
         if ((widget || dock) && !LiveDesign(type))
-            Num(p, L("Refresh · seconds", "التحديث بالثواني"), o, "refresh", dock ? 4 : 1, 1, widget?Math.Clamp(o.I("refresh",1),60,3600):3600);
+            Num(p, L("Refresh · seconds", "التحديث بالثواني"), o, "refresh", dock ? 4 : 1, 1, 3600);
         Bool(appearance, L("Border", "الحدود"), o, "border");
         Bool(appearance, L("Shadow", "الظل"), o, "shadow");
         ButtonFull(inspectorRoot, L("Save", "حفظ"), ApplyDraft, true);

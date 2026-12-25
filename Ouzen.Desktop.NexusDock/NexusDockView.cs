@@ -366,22 +366,28 @@ internal sealed partial class MainWindow
             iconVisual.RenderTransform = transform;
             col.Children.Add(iconVisual);
 
-            // Live vertically flipped reflection
+            // Live vertically flipped reflection clipped cleanly to box with fade mask
             if (reflections)
             {
+                double reflBoxH = Math.Max(8, iconSize * reflHeight);
                 var reflVisual = BuildNexusIconBadge(item, dock, iconSize);
-                reflVisual.Opacity = reflOpacity * 0.65;
+                reflVisual.Opacity = reflOpacity * 0.72;
                 reflVisual.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
                 reflVisual.RenderTransform = new ScaleTransform { ScaleY = -1 };
-                var reflClip = new Border
+                reflVisual.VerticalAlignment = VerticalAlignment.Top;
+                var fadeOverlay = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+                fadeOverlay.GradientStops.Add(new() { Offset = 0, Color = Colour(bgHex, 40) });
+                fadeOverlay.GradientStops.Add(new() { Offset = 1, Color = Colour(bgHex, 240) });
+                var reflHost = new Grid
                 {
                     Width = iconSize,
-                    Height = Math.Max(8, iconSize * reflHeight),
+                    Height = reflBoxH,
                     IsHitTestVisible = false,
-                    Child = reflVisual,
-                    Opacity = reflOpacity
+                    Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, iconSize, reflBoxH) }
                 };
-                col.Children.Add(reflClip);
+                reflHost.Children.Add(reflVisual);
+                reflHost.Children.Add(new Border { Background = fadeOverlay, IsHitTestVisible = false });
+                col.Children.Add(reflHost);
             }
 
             // Running indicator for a few sample entries
@@ -432,15 +438,27 @@ internal sealed partial class MainWindow
         {
             if (slots.Count == 0 || hoverEffect == "none") return;
             var pos = e.GetCurrentPoint(itemsRow).Position;
-            double step = iconSize + spacing;
-            double hoveredPos = pos.X / Math.Max(1, step) - 0.5;
             double peak = hoverEffect is "magnify" or "fluidWave" ? magScalePct / 100.0 : 1.15;
+            double step = Math.Max(1, iconSize + spacing);
             int nearestIdx = -1;
-            double bestDist = double.MaxValue;
+            double bestDistPx = double.MaxValue;
+            double hoveredIdx = 0;
+            var centers = new double[slots.Count];
             for (int i = 0; i < slots.Count; i++)
             {
-                double dist = Math.Abs(hoveredPos - i);
-                if (dist < bestDist) { bestDist = dist; nearestIdx = i; }
+                var pt = slots[i].Visual.TransformToVisual(itemsRow).TransformPoint(new Windows.Foundation.Point(slots[i].Visual.ActualWidth / 2.0, 0));
+                centers[i] = pt.X;
+                double dx = Math.Abs(pos.X - pt.X);
+                if (dx < bestDistPx) { bestDistPx = dx; nearestIdx = i; }
+            }
+            if (nearestIdx >= 0)
+            {
+                double delta = (pos.X - centers[nearestIdx]) / step;
+                hoveredIdx = Math.Clamp(nearestIdx + delta, 0, Math.Max(0, slots.Count - 1));
+            }
+            for (int i = 0; i < slots.Count; i++)
+            {
+                double dist = Math.Abs(hoveredIdx - i);
                 double scale = NexusDockLogic.MagnifyFactor(dist, magRange, peak);
                 slots[i].Transform.ScaleX = scale;
                 slots[i].Transform.ScaleY = scale;
@@ -461,9 +479,10 @@ internal sealed partial class MainWindow
 
     async Task EditNexusItemDialog(Obj item, Obj nx)
     {
-        string kind = item.S("kind");
+        var working = item.Copy();
+        string kind = working.S("kind");
         var form = Stack(10);
-        var labelBox = Field(form, L("Display label", "الاسم الظاهر"), item.S("label"));
+        var labelBox = Field(form, L("Display label", "الاسم الظاهر"), working.S("label"));
         TextBox? targetBox = null;
         if (kind is "app" or "url" or "gridstack")
         {
@@ -473,7 +492,7 @@ internal sealed partial class MainWindow
                 "gridstack" => L("Local folder path", "مسار المجلد المحلي"),
                 _ => L("Executable or local file path", "مسار التطبيق أو الملف المحلي")
             };
-            targetBox = Field(form, hdr, item.S("target"));
+            targetBox = Field(form, hdr, working.S("target"));
             if (kind == "app")
                 form.Children.Add(Btn(L("Browse file…", "استعراض ملف…"), async () => { var picked = await Pick(false); if (picked.Count > 0) targetBox.Text = picked[0].Path; }));
             if (kind == "gridstack")
@@ -482,17 +501,17 @@ internal sealed partial class MainWindow
         else if (kind == "command")
         {
             var labels = NexusDockLogic.Commands.Select(c => L(c.NameEn, c.NameAr)).ToArray();
-            int idx = Math.Max(0, Array.FindIndex(NexusDockLogic.Commands, c => c.Id == item.S("target")));
-            Select(form, L("Built-in Nexus command", "أمر نيكسوس الداخلي"), labels, idx, n => item["target"] = NexusDockLogic.Commands[n].Id);
+            int idx = Math.Max(0, Array.FindIndex(NexusDockLogic.Commands, c => c.Id == working.S("target")));
+            Select(form, L("Built-in Nexus command", "أمر نيكسوس الداخلي"), labels, idx, n => working["target"] = NexusDockLogic.Commands[n].Id);
         }
         else if (kind == "module")
         {
             var labels = NexusDockLogic.Modules.Select(m => L(m.NameEn, m.NameAr)).ToArray();
-            int idx = Math.Max(0, Array.FindIndex(NexusDockLogic.Modules, m => m.Id == item.S("target")));
-            Select(form, L("Iconic module", "الوحدة الحية"), labels, idx, n => item["target"] = NexusDockLogic.Modules[n].Id);
+            int idx = Math.Max(0, Array.FindIndex(NexusDockLogic.Modules, m => m.Id == working.S("target")));
+            Select(form, L("Iconic module", "الوحدة الحية"), labels, idx, n => working["target"] = NexusDockLogic.Modules[n].Id);
         }
 
-        var iconBox = Field(form, L("Custom icon path (.ico / .png, optional)", "مسار أيقونة مخصصة (.ico / .png، اختياري)"), item.S("iconPath"));
+        var iconBox = Field(form, L("Custom icon path (.ico / .png, optional)", "مسار أيقونة مخصصة (.ico / .png، اختياري)"), working.S("iconPath"));
         form.Children.Add(Btn(L("Choose custom icon…", "اختيار أيقونة مخصصة…"), async () =>
         {
             var picked = await Pick(false, ".ico", ".png");
@@ -507,7 +526,7 @@ internal sealed partial class MainWindow
             void PaintChildren()
             {
                 childList.Children.Clear();
-                var arr = item.A("children");
+                var arr = working.A("children");
                 for (int ci = 0; ci < arr.Count; ci++)
                 {
                     int localIdx = ci;
@@ -519,23 +538,23 @@ internal sealed partial class MainWindow
             }
             PaintChildren();
             form.Children.Add(childList);
-            if (item.A("children").Count < NexusDockLogic.MaxChildren)
+            if (working.A("children").Count < NexusDockLogic.MaxChildren)
             {
                 var addChildBtns = Row(8);
                 addChildBtns.Children.Add(Btn(L("+ Add app", "+ إضافة تطبيق"), async () =>
                 {
                     var picked = await Pick(false);
-                    if (picked.Count > 0 && item.A("children").Count < NexusDockLogic.MaxChildren)
+                    if (picked.Count > 0 && working.A("children").Count < NexusDockLogic.MaxChildren)
                     {
-                        item.A("children").Add(NexusDockLogic.NewItem("app", Path.GetFileNameWithoutExtension(picked[0].Path), picked[0].Path));
+                        working.A("children").Add(NexusDockLogic.NewItem("app", Path.GetFileNameWithoutExtension(picked[0].Path), picked[0].Path));
                         PaintChildren();
                     }
                 }));
                 addChildBtns.Children.Add(Act(L("+ Add command", "+ إضافة أمر"), () =>
                 {
-                    if (item.A("children").Count < NexusDockLogic.MaxChildren)
+                    if (working.A("children").Count < NexusDockLogic.MaxChildren)
                     {
-                        item.A("children").Add(NexusDockLogic.NewItem("command", L("Explorer", "مستكشف الملفات"), "explorer"));
+                        working.A("children").Add(NexusDockLogic.NewItem("command", L("Explorer", "مستكشف الملفات"), "explorer"));
                         PaintChildren();
                     }
                 }));
@@ -547,8 +566,10 @@ internal sealed partial class MainWindow
             return;
 
         item["label"] = labelBox.Text.Trim();
-        if (targetBox != null) item["target"] = targetBox.Text.Trim();
+        item["target"] = targetBox != null ? targetBox.Text.Trim() : working.S("target");
         item["iconPath"] = iconBox.Text.Trim();
+        if (kind is "subdock" or "launchpad")
+            item["children"] = working.A("children").DeepClone();
         try
         {
             NexusDockLogic.ValidateNexus(nx);
@@ -680,8 +701,9 @@ internal sealed partial class MainWindow
         globalToggle.Toggled += (_, _) =>
         {
             if (rendering) return;
-            nx["enabled"] = globalToggle.IsOn;
-            MarkNexusDirty(true);
+            bool next = globalToggle.IsOn;
+            nx["enabled"] = next;
+            Run(async () => await SaveNexusDraft());
         };
         topBar.Children.Add(Pair(statusRow, globalToggle, 12));
 

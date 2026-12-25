@@ -87,7 +87,7 @@ internal sealed partial class MainWindow
         mini.Children.Add(new Border{Background=Brush(RailBase),BorderBrush=Brush(border),BorderThickness=new(1),
             CornerRadius=new(Math.Min(16,WorkspaceTileRadius)),Padding=new Thickness(6,4,6,4),
             Child=Pair(miniRail,miniSearch,6)});
-        var miniRoot=new Border{Child=mini,Background=Brush(Palette.Background),BorderBrush=Brush(border),
+        var miniRoot=new Border{Child=mini,Background=PaletteId=="glass"&&!light?Brush("#0E1522",220):Brush(Palette.Background),BorderBrush=Brush(border),
             BorderThickness=new(1),CornerRadius=new(Math.Min(18,WorkspaceTileRadius)),Padding=new Thickness(8),IsHitTestVisible=false};
         var miniatureTitle=Txt(L("Mini workspace preview","معاينة مصغّرة للواجهة"),13,true,fg,true);
         AutomationProperties.SetAutomationId(miniatureTitle,"Ouzen.Appearance.MiniWorkspace");
@@ -134,6 +134,8 @@ internal sealed partial class MainWindow
         if(timedAppearanceStyle!=null)
             preview.Children.Add(Hint(L("A scheduled appearance is active. Apply updates your manual preferences; leaving this page returns to the scheduled look.",
                 "مظهر مجدول نشط. الاعتماد يحدّث تفضيلاتك اليدوية؛ وتعود الألوان المجدولة عند مغادرة الصفحة.")));
-        panel.Children.Add(Box(preview,14));
+        var outer=Box(preview,16);
+        outer.CornerRadius=new CornerRadius(Math.Max(20,WorkspaceTileRadius));
+        panel.Children.Add(outer);
     }
 }

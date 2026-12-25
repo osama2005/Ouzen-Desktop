@@ -126,7 +126,7 @@ internal sealed partial class MainWindow
             AppearanceActions(p);
             var colors=Row(13);
             var swatches=new List<Button>();
-            foreach(string hex in new[]{"#287EFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19",LimeTheme.Accent,"#E9FF53"})
+            foreach(string hex in new[]{"#287EFF","#5CC8FF","#8B7BFF","#8244D5","#C5417A","#00875B","#D57320","#C18A19",LimeTheme.Accent,"#E9FF53"})
             {
                 var swatch=Act("",()=>{});
                 string fill=hex==LimeTheme.FollowPalette?(PaletteId=="graphite"?"#E9FF53":PaletteId==LimeTheme.Palette?LimeTheme.Accent:Palette.Accent):hex;

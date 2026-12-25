@@ -361,14 +361,14 @@ void fonts() {
 }
 // Quick remains the independent, low-resource native fallback. Its fixed
 // brand palette does not read, write or replace the full editor's saved
-// appearance. This is the same charcoal and actual #E8FF39 logo accent.
+// appearance. Matches the Ouzen Glass midnight and #5CC8FF ice-blue logo.
 struct QuickColours {
     COLORREF bg, side, surface, pressedSurface, accent, pressedAccent, fg, muted, controlInk, disabledInk, onAccent, ok, warning;
 };
 constexpr QuickColours logoColours{
-    RGB(23, 26, 27), RGB(24, 27, 29), RGB(46, 49, 51), RGB(64, 68, 70),
-    RGB(232, 255, 57), RGB(205, 229, 46), RGB(245, 246, 241), RGB(188, 193, 190),
-    RGB(245, 246, 241), RGB(188, 193, 190), RGB(21, 24, 20), RGB(54, 179, 126), RGB(240, 180, 76)
+    RGB(14, 17, 23), RGB(20, 25, 35), RGB(28, 36, 51), RGB(38, 49, 70),
+    RGB(92, 200, 255), RGB(68, 178, 238), RGB(242, 246, 252), RGB(155, 169, 191),
+    RGB(242, 246, 252), RGB(122, 136, 158), RGB(11, 16, 24), RGB(52, 211, 153), RGB(246, 173, 54)
 };
 QuickColours quickColours() {
     // Owner-drawn controls retain their BUTTON roles, keyboard focus and

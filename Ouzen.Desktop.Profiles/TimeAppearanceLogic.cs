@@ -30,7 +30,7 @@ internal static class TimeAppearanceLogic
             ThemeSnapshot(slot["theme"] as JsonObject) is not JsonObject theme)return state;
         var next=(JsonObject)state.DeepClone();
         next["appearance"]=Text(theme,"appearance");next["accent"]=Text(theme,"accent");
-        next["workspacePalette"]=LimeTheme.IsPreset(theme)?LimeTheme.Palette:"theme";next["workspaceThemeBackground"]=Text(theme,"bg");next["workspaceThemeForeground"]=Text(theme,"fg");
+        next["workspacePalette"]=LimeTheme.IsGlassPreset(theme)?LimeTheme.GlassPalette:LimeTheme.IsPreset(theme)?LimeTheme.Palette:"theme";next["workspaceThemeBackground"]=Text(theme,"bg");next["workspaceThemeForeground"]=Text(theme,"fg");
         return next;
     }
     internal static bool LocalStill(string path)

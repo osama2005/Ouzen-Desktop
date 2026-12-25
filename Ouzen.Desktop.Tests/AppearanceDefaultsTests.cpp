@@ -9,7 +9,7 @@ int main() {
           {"docks",J::array({J{{"id","dock"},{"bg","#111111"}}})},{"walls",J{{"*",J{{"path","C:\\example.jpg"}}}}},{"startup",true}};
     auto implicit=old;
     assert(appearance_defaults::upgradeImplicit(implicit));
-    assert(implicit["appearance"]=="dark"&&implicit["accent"]=="#E8FF39"&&implicit["theme"]=="Ouzen Lime"&&implicit["workspacePalette"]=="lime");
+    assert(implicit["appearance"]=="dark"&&implicit["accent"]=="#5CC8FF"&&implicit["theme"]=="Ouzen Glass"&&implicit["workspacePalette"]=="glass");
     ++count;
     assert(implicit["widgets"]==old["widgets"]&&implicit["docks"]==old["docks"]&&implicit["walls"]==old["walls"]&&implicit["startup"]==true);
     assert(!appearance_defaults::upgradeImplicit(implicit));

@@ -6,15 +6,17 @@ namespace Ouzen;
 internal sealed partial class MainWindow
 {
     readonly record struct WorkspacePalette(string Background,string Rail,string Surface,string Elevated,string Border,string Text,string Muted,string Accent);
-    // Old explicit/partial records still fall back to graphite. Fresh and
-    // implicit-default profiles receive the new lime palette in the engine.
-    const string DefaultWorkspacePalette = "graphite";
+    // Old explicit/partial records still fall back to their saved palette.
+    // Fresh and implicit-default profiles receive the Ouzen Glass palette.
+    const string DefaultWorkspacePalette = "glass";
     string PaletteId => AppearanceStyle.S("workspacePalette",DefaultWorkspacePalette);
     WorkspacePalette Palette => S.B("accessContrast") ? (light
         ? new("#FFFFFF","#111111","#FFFFFF","#F0F0F0","#111111","#000000","#222222","#004B73")
         : new("#000000","#000000","#101010","#202020","#FFFFFF","#FFFFFF","#F0F0F0","#E8FF39")) : (PaletteId, light) switch
     {
         ("theme",_) => PaletteFromTheme(),
+        ("glass",true) => new("#EEF3FA","#F5F8FD","#FFFFFF","#E6EEF9","#C5D4E8","#10192B","#4B5C78","#0078D4"),
+        ("glass",false) => new("#0E1117","#121824","#161E2D","#1E283B","#2B3950","#F2F6FC","#9BA9BF","#5CC8FF"),
         (LimeTheme.Palette,true) => new("#E8E7DF","#25292A","#F7F6F0","#E9EAE0","#C4C8B9","#222722","#535C45","#556800"),
         (LimeTheme.Palette,false) => new(LimeTheme.Background,"#181B1D","#232628","#2D3033","#45494C",LimeTheme.Foreground,"#BCC1BE",LimeTheme.Accent),
         ("graphite",true) => new("#E7E4DD","#292A2D","#F5F3EF","#ECEAE5","#C8C4BB","#202322","#53564F","#526100"),
@@ -68,7 +70,7 @@ internal sealed partial class MainWindow
     string WorkspaceDensity => AppearanceStyle.S("workspaceDensity","comfortable") switch {"compact"=>"compact","wide"=>"wide",_=>"comfortable"};
     string WorkspaceIconColor => AppearanceStyle.S("workspaceIconColor","theme") switch {"accent"=>"accent","monochrome"=>"monochrome",_=>"theme"};
     string WorkspaceButtonShape => AppearanceStyle.S("workspaceButtonShape","rounded") switch {"pill"=>"pill","soft"=>"soft",_=>"rounded"};
-    int WorkspaceGlass => S.B("accessContrast") ? 100 : Math.Clamp(AppearanceStyle.I("workspaceGlass",96),80,100);
+    int WorkspaceGlass => S.B("accessContrast") ? 100 : Math.Clamp(AppearanceStyle.I("workspaceGlass",PaletteId=="glass"?88:96),80,100);
     int WorkspaceIconSize => Math.Clamp(AppearanceStyle.I("workspaceIconSize",100),85,130);
     bool WorkspaceGlow => !S.B("accessContrast") && AppearanceStyle.B("workspaceGlow",true);
     string WorkspaceNeonColor=>VisualDesignLogic.NeonColor(AppearanceStyle.S("workspaceGlowColor","palette"),WorkspacePrimaryFill);
@@ -78,7 +80,7 @@ internal sealed partial class MainWindow
     // Use a cached effective value while painting the numerous regular
     // controls; only the navigation compositor owns a blurred shadow.
     double neonPolicyStrength;
-    string neonPolicyColor="#E8FF39";
+    string neonPolicyColor="#5CC8FF";
     string NeonEdge(string normal,double amount=.55)=>neonPolicyStrength>0&&ValidColor(normal)
         ?Tint(normal,neonPolicyColor,Math.Clamp(neonPolicyStrength*amount,0,1)):normal;
     void RefreshNeonPolicy(bool position=true)
@@ -98,7 +100,7 @@ internal sealed partial class MainWindow
     bool WorkspaceGradients => !S.B("accessContrast") && AppearanceStyle.B("workspaceGradients",true);
     double ContentInset => WorkspaceDensity switch {"compact"=>12,"wide"=>root.ActualWidth>=1200?28:16,_=>root.ActualWidth>=1200?22:16};
     double WorkspaceButtonRadius => WorkspaceButtonShape switch {"pill"=>25,"soft"=>9,_=>14};
-    double WorkspaceTileRadius => VisualDesignLogic.CardRadius(AppearanceStyle.S("workspaceCardRadius","inherit"),WorkspaceButtonShape=="soft"?10:17);
+    double WorkspaceTileRadius => VisualDesignLogic.CardRadius(AppearanceStyle.S("workspaceCardRadius","inherit"),WorkspaceButtonShape=="soft"?10:(PaletteId=="glass"?20:17));
     int WorkspaceContentSpacing => VisualDesignLogic.Spacing(AppearanceStyle.S("workspaceSpacing","auto"),WorkspaceDensity=="compact"?8:14);
     double WorkspaceSectionSpacing => AppearanceStyle.S("workspaceSpacing","auto")=="auto"
         ? (WorkspaceDensity=="compact"?9:WorkspaceDensity=="wide"?15:12):WorkspaceContentSpacing;
@@ -107,7 +109,7 @@ internal sealed partial class MainWindow
         double density=WorkspaceDensity=="compact"?Math.Max(6,padding-4):WorkspaceDensity=="wide"?padding+3:padding;
         return AppearanceStyle.S("workspaceSpacing","auto") switch{"tight"=>Math.Max(6,density-3),"relaxed"=>density+4,_=>density};
     }
-    string RailIconInk => WorkspaceIconColor=="accent" && Contrast(RailHighlight,RailBase)>=4.5?RailHighlight:"#F5F6F1";
+    string RailIconInk => WorkspaceIconColor=="accent" && Contrast(RailHighlight,RailBase)>=4.5?RailHighlight:"#F2F6FC";
     string IconInk(string background, string fallback)
     {
         if(WorkspaceIconColor=="accent" && Contrast(WorkspaceAccent,background)>=4.5)return WorkspaceAccent;
@@ -121,13 +123,20 @@ internal sealed partial class MainWindow
         var alpha=(byte)Math.Round(255*WorkspaceGlass/100d);
         string start=adaptivePaint is {Tinted:true} adapted?adapted.Start:surface;
         if(!WorkspaceGradients)return Brush(start,alpha);
-        var tint=adaptivePaint is {Tinted:true} gradient?gradient.End:Tint(surface,elevated,.24);
+        var tint=adaptivePaint is {Tinted:true} gradient?gradient.End:Tint(surface,elevated,PaletteId=="glass"?.40:.24);
         var fill=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
+        if(PaletteId=="glass" && !light && adaptivePaint is not {Tinted:true})
+        {
+            fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(Tint(start,"#5CC8FF",.06),alpha)});
+            fill.GradientStops.Add(new GradientStop{Offset=0.55,Color=Colour(start,alpha)});
+            fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(Tint(tint,"#8B7BFF",.05),alpha)});
+            return fill;
+        }
         fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(start,alpha)});
         fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(tint,alpha)});
         return fill;
     }
-    static readonly string[] PaletteIds = [LimeTheme.Palette,"graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"];
+    static readonly string[] PaletteIds = ["glass",LimeTheme.Palette,"graphite","garnet","cocoa","indigo","lagoon","clay","ink","theme"];
     static readonly string[] ArabicFontIds = ["harmattan","segoe","naskh","ruqah","thuluth"];
     static readonly Lazy<HashSet<string>> FontRegistryNames=new(() =>
     {
@@ -194,7 +203,7 @@ internal sealed partial class MainWindow
     }
     void WorkspacePaletteOptions(StackPanel panel, Obj draft)
     {
-        var names=Ar?new[]{"أوزن ليموني","جرافيت وليموني","عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Ouzen Lime","Graphite & Lime","Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
+        var names=Ar?new[]{"زجاج أوزن","أوزن ليموني","جرافيت وليموني","عنّابي","كاكاو","نيلي","فيروزي","طيني","حبري","ثيم الواجهة المطبّق"}:new[]{"Ouzen Glass","Ouzen Lime","Graphite & Lime","Garnet","Cocoa","Indigo","Lagoon","Clay","Ink","Applied interface theme"};
         var part=Select(panel,L("Interface palette","ألوان الواجهة"),names,Array.IndexOf(PaletteIds,draft.S("workspacePalette",DefaultWorkspacePalette)),i=>
         {
             var prior=draft.S("workspacePalette",DefaultWorkspacePalette);
@@ -210,7 +219,7 @@ internal sealed partial class MainWindow
             QueueAppearancePreview();
         });
         var samples=Row(6);
-        foreach(var color in new[]{LimeTheme.Accent,"#E9FF53","#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
+        foreach(var color in new[]{"#5CC8FF",LimeTheme.Accent,"#E9FF53","#A33359","#914B24","#49419C","#06666A","#9A442A","#355989"})
             samples.Children.Add(new Border{ Width=18,Height=8,CornerRadius=new(4),Background=Brush(color) });
         panel.Children.Add(samples);
         AutomationProperties.SetName(part,L("Interface palette","ألوان الواجهة"));
@@ -257,7 +266,7 @@ internal sealed partial class MainWindow
         var glass=Select(panel,L("Interface glass","زجاجية الواجهة"),Ar?
             new[]{"زجاجية واضحة · 80%","زجاجية متوازنة · 88%","زجاجية خفيفة · 96%","عادية · 100%"}:
             new[]{"More glass · 80%","Balanced glass · 88%","Soft glass · 96%","Solid · 100%"},
-            Array.IndexOf(new[]{80,88,96,100},draft.I("workspaceGlass",96)),i=>{
+            Array.IndexOf(new[]{80,88,96,100},draft.I("workspaceGlass",draft.S("workspacePalette",DefaultWorkspacePalette)=="glass"?88:96)),i=>{
                 draft["workspaceGlass"]=new[]{80,88,96,100}[i];QueueAppearancePreview();
             });
         AutomationProperties.SetAutomationId(glass,"Ouzen.Appearance.Glass");

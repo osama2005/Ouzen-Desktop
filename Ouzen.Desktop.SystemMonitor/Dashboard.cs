@@ -64,7 +64,7 @@ internal sealed partial class MainWindow
                 // Keep the user's opt-in history sampler at its existing rate.
                 if(!S.B("history"))return;
             }
-            if ((vm.Page is "walls" or "widgets") && !S.B("history"))
+            if ((vm.Page is "walls" or "widgets" or "dock") && !S.B("history"))
             {
                 // Status-only polling exposes delayed native application
                 // results without collecting metrics or requiring F5.
@@ -72,9 +72,9 @@ internal sealed partial class MainWindow
                 var data = await Pipe.Ask(new Obj { { "cmd", "status" } });
                 if (closed || busy || modal || vm.Page != page)
                     return;
-                // Do not redraw an active widget editor over uncommitted
+                // Do not redraw an active widget editor or dirty Nexus draft over uncommitted
                 // control changes when another desktop surface saves settings.
-                if (data.I("revision") != vm.Revision && !(page=="widgets"&&widgetEditor))
+                if (data.I("revision") != vm.Revision && !(page=="widgets"&&widgetEditor) && !(page=="dock"&&nexusDirty))
                 {
                     var full = await Pipe.Ask(new() { { "cmd", "get" } });
                     if (closed || busy || modal || vm.Page != page)
@@ -158,7 +158,12 @@ internal sealed partial class MainWindow
         liveCards[key] = t;
         return t;
     }
-    string MetricColor(string key) => key switch { "cpu"=>accent, "gpu"=>"#23C8A2","disk"=>"#F6AD36", _=>"#9461FF"};
+    string MetricColor(string key) => key switch {
+        "cpu" => PaletteId == "glass" && !light ? "#5CC8FF" : accent,
+        "gpu" => "#34D399",
+        "disk" => "#F6AD36",
+        _ => "#8B7BFF"
+    };
     FrameworkElement Gauge(string key)
     {
         var field=new Grid {Width=98,Height=91,FlowDirection=FlowDirection.LeftToRight};
@@ -335,7 +340,7 @@ internal sealed partial class MainWindow
         var tile=Tile(title,grid,open,false,13);
         tile.MinHeight=62;
         tile.BorderThickness=new(1);
-        tile.Background=Brush(surface);
+        tile.Background=WorkspaceSurfaceBrush();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Home."+id);
         return tile;
     }
@@ -343,9 +348,11 @@ internal sealed partial class MainWindow
     {
         // Decorative placeholder only when no Ouzen wallpaper is available.
         // It is not silently installed as a desktop wallpaper.
-        var art=new Canvas{Width=600,Height=300,Background=WorkspaceVeil(Palette.Background,Tint(Palette.Background,"#000000",.34)),
+        bool glassDark=PaletteId=="glass"&&!light;
+        var art=new Canvas{Width=600,Height=300,
+            Background=glassDark?WorkspaceVeil("#0B1526","#131024"):WorkspaceVeil(Palette.Background,Tint(Palette.Background,"#000000",.34)),
             FlowDirection=FlowDirection.LeftToRight,IsHitTestVisible=false};
-        void Wave(Point start,Point a,Point b,Point end,Point c,Point d,Point tail,string top,string bottom)
+        void Wave(Point start,Point a,Point b,Point end,Point c,Point d,Point tail,string top,string bottom,byte alpha=255)
         {
             var figure=new PathFigure{StartPoint=start,IsClosed=true,Segments=new PathSegmentCollection()};
             figure.Segments.Add(new BezierSegment{Point1=a,Point2=b,Point3=end});
@@ -353,18 +360,36 @@ internal sealed partial class MainWindow
             figure.Segments.Add(new LineSegment{Point=new Point(600,300)});
             figure.Segments.Add(new LineSegment{Point=new Point(0,300)});
             var geometry=new PathGeometry{Figures=new PathFigureCollection()};geometry.Figures.Add(figure);
-            art.Children.Add(new Microsoft.UI.Xaml.Shapes.Path{Data=geometry,Fill=WorkspaceVeil(top,bottom),
-                Stroke=Brush(NeonEdge(border,.75),150),StrokeThickness=neonPolicyStrength>0?1.05:.7});
+            var fill=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
+            fill.GradientStops.Add(new GradientStop{Offset=0,Color=Colour(top,alpha)});
+            fill.GradientStops.Add(new GradientStop{Offset=1,Color=Colour(bottom,alpha)});
+            art.Children.Add(new Microsoft.UI.Xaml.Shapes.Path{Data=geometry,Fill=fill,
+                Stroke=Brush(NeonEdge(glassDark?"#5CC8FF":border,.75),glassDark?(byte)115:(byte)150),StrokeThickness=neonPolicyStrength>0?1.05:.7});
         }
-        Wave(new Point(0,59),new Point(138,4),new Point(192,245),new Point(360,213),
-            new Point(452,193),new Point(528,47),new Point(600,86),
-            Tint(Palette.Background,WorkspaceAccent,.19),Tint(Palette.Background,WorkspaceAccent,.66));
-        Wave(new Point(0,162),new Point(110,100),new Point(215,323),new Point(338,237),
-            new Point(417,174),new Point(482,119),new Point(600,153),
-            Tint(surface,WorkspaceAccent,.16),Tint(Palette.Background,"#000000",.56));
-        Wave(new Point(0,225),new Point(144,246),new Point(194,312),new Point(320,273),
-            new Point(436,213),new Point(493,200),new Point(600,231),
-            Tint(surface,"#FFFFFF",.03),Tint(Palette.Background,"#000000",.40));
+        if(glassDark)
+        {
+            Wave(new Point(0,59),new Point(138,4),new Point(192,245),new Point(360,213),
+                new Point(452,193),new Point(528,47),new Point(600,86),
+                "#1C4D7A","#3A2B6D",185);
+            Wave(new Point(0,152),new Point(110,92),new Point(215,310),new Point(338,225),
+                new Point(417,168),new Point(482,110),new Point(600,145),
+                "#5CC8FF","#1A2A48",115);
+            Wave(new Point(0,220),new Point(144,242),new Point(194,306),new Point(320,268),
+                new Point(436,208),new Point(493,196),new Point(600,228),
+                "#8B7BFF","#0E1117",135);
+        }
+        else
+        {
+            Wave(new Point(0,59),new Point(138,4),new Point(192,245),new Point(360,213),
+                new Point(452,193),new Point(528,47),new Point(600,86),
+                Tint(Palette.Background,WorkspaceAccent,.19),Tint(Palette.Background,WorkspaceAccent,.66));
+            Wave(new Point(0,162),new Point(110,100),new Point(215,323),new Point(338,237),
+                new Point(417,174),new Point(482,119),new Point(600,153),
+                Tint(surface,WorkspaceAccent,.16),Tint(Palette.Background,"#000000",.56));
+            Wave(new Point(0,225),new Point(144,246),new Point(194,312),new Point(320,273),
+                new Point(436,213),new Point(493,200),new Point(600,231),
+                Tint(surface,"#FFFFFF",.03),Tint(Palette.Background,"#000000",.40));
+        }
         return new Viewbox{Child=art,Stretch=Stretch.Fill,IsHitTestVisible=false};
     }
 
@@ -382,7 +407,8 @@ internal sealed partial class MainWindow
         var imagePath=DesktopImage(display);
         photo=imagePath.Length>0;
         hasWidgets=S.A("widgets").OfType<Obj>().Any(w=>HomePanelVisible(w,display,"widgets"));
-        var preview=new Grid{Height=height-58,Background=Brush(Palette.Background),CornerRadius=new(14,14,0,0),
+        double cardRadius=Math.Max(18,WorkspaceTileRadius);
+        var preview=new Grid{Height=height-58,Background=Brush(Palette.Background),CornerRadius=new(cardRadius,cardRadius,0,0),
             FlowDirection=FlowDirection.LeftToRight};
         if(photo)
             preview.Children.Add(Picture(imagePath,preview.Height));
@@ -397,11 +423,12 @@ internal sealed partial class MainWindow
             L("No wallpaper selected in Ouzen","لم تُحدّد خلفية في أوزن"),11,false,"#FFFFFF",true);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(previewTag,"Ouzen.Home.PreviewLabel");
         var tag=new Border{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,
-            CornerRadius=new(9),Padding=new Thickness(9,4,9,4),Margin=new(7),Background=Brush("#101416",206),Child=previewTag};
+            CornerRadius=new(10),Padding=new Thickness(9,4,9,4),Margin=new(9),Background=Brush("#101724",210),
+            BorderBrush=Brush("#2F415E",160),BorderThickness=new(1),Child=previewTag};
         preview.Children.Add(tag);
 
-        var foot=new Grid{Height=58,Padding=new Thickness(12,5,12,5),ColumnSpacing=10,
-            Background=Brush(surface),FlowDirection=Reading};
+        var foot=new Grid{Height=58,Padding=new Thickness(14,5,14,5),ColumnSpacing=10,
+            Background=Brush(surface,light?(byte)242:(byte)214),CornerRadius=new(0,0,cardRadius,cardRadius),FlowDirection=Reading};
         foot.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         foot.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         var caption=Stack(1);
@@ -413,16 +440,41 @@ internal sealed partial class MainWindow
         customize.VerticalAlignment=VerticalAlignment.Center;
         foot.Children.Add(caption);foot.Children.Add(customize);Grid.SetColumn(customize,1);
         var body=Stack(0);body.Children.Add(preview);body.Children.Add(foot);
-        var frame=new Border{Background=Brush(surface),BorderBrush=Brush(NeonEdge(border,.82)),BorderThickness=new(1),
-            CornerRadius=new(15),Child=body};
+        var frame=new Border{Background=WorkspaceSurfaceBrush(),BorderBrush=Brush(NeonEdge(border,.82)),BorderThickness=new(1),
+            CornerRadius=new(cardRadius),Child=body};
         neonHomeFrame=frame;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(frame,"Ouzen.Home.DesktopPreview");
         return frame;
     }
 
+    FrameworkElement HomeRingGauge(string color,out Action<double?> setValue,double size=42)
+    {
+        var host=new Grid{Width=size,Height=size,FlowDirection=FlowDirection.LeftToRight};
+        double cx=size/2, cy=size/2, r=size/2-4;
+        static Point ArcPoint(double cx,double cy,double r,double pct)
+        {
+            double angle=(-90+Math.Clamp(pct,0,100)*3.6)*Math.PI/180;
+            return new Point(cx+r*Math.Cos(angle),cy+r*Math.Sin(angle));
+        }
+        var track=new Polyline{Points=new PointCollection(),Stroke=Brush(light?"#DCE5F2":"#28364C"),StrokeThickness=4};
+        for(int i=0;i<=60;i++)track.Points.Add(ArcPoint(cx,cy,r,i*100d/60));
+        var arc=new Polyline{Points=new PointCollection(),Stroke=Brush(color),StrokeThickness=4,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
+        host.Children.Add(track);
+        host.Children.Add(arc);
+        setValue=pct=>{
+            arc.Points.Clear();
+            if(pct is not double v || v<=0)return;
+            int steps=Math.Max(2,(int)Math.Ceiling(Math.Clamp(v,0,100)*0.6));
+            for(int i=0;i<=steps;i++)arc.Points.Add(ArcPoint(cx,cy,r,Math.Clamp(v,0,100)*i/steps));
+        };
+        return host;
+    }
+
     FrameworkElement HomeSparkline()
     {
-        var plot=new Canvas{Height=37,MinWidth=72,FlowDirection=FlowDirection.LeftToRight};
+        var plot=new Canvas{Height=37,MinWidth=64,FlowDirection=FlowDirection.LeftToRight};
+        string sparkColor=MetricColor("cpu");
         void Render()
         {
             double w=plot.ActualWidth,h=plot.Height;if(w<15)return;
@@ -432,12 +484,12 @@ internal sealed partial class MainWindow
             void Flush()
             {
                 if(segment.Count<2){segment.Clear();return;}
-                var area=new Polygon{Points=new PointCollection(),Fill=WorkspaceVeil(Tint(surface,WorkspaceAccent,.28),surface)};
+                var area=new Polygon{Points=new PointCollection(),Fill=WorkspaceVeil(Tint(surface,sparkColor,.30),surface)};
                 area.Points.Add(new Point(segment[0].X,h));
                 foreach(var p in segment)area.Points.Add(p);
                 area.Points.Add(new Point(segment[^1].X,h));
                 plot.Children.Add(area);
-                var line=new Polyline{Points=new PointCollection(),Stroke=Brush(WorkspaceAccent),StrokeThickness=1.8,StrokeLineJoin=PenLineJoin.Round};
+                var line=new Polyline{Points=new PointCollection(),Stroke=Brush(sparkColor),StrokeThickness=1.9,StrokeLineJoin=PenLineJoin.Round};
                 foreach(var p in segment)line.Points.Add(p);
                 plot.Children.Add(line);segment.Clear();
             }
@@ -463,33 +515,50 @@ internal sealed partial class MainWindow
         var top=Pair(titleLabel??Txt(title,16,true,fg,true),HomeIcon(glyph,37),7);top.FlowDirection=Reading;
         p.Children.Add(top);p.Children.Add(body);
         var tile=Tile(title,p,action,false,13);
-        tile.MinHeight=114;tile.Background=WorkspaceGradients?WorkspaceVeil(elevated,surface):Brush(surface);
+        tile.MinHeight=118;tile.Background=WorkspaceSurfaceBrush();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile,"Ouzen.Home."+id);
         return tile;
     }
     FrameworkElement HomeCpu()
     {
-        var value=Txt("—",26,true);
+        var value=Txt("—",24,true);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(value,"Ouzen.Home.CpuReading");
+        var ring=HomeRingGauge(MetricColor("cpu"),out var setRing,42);
         var body=new Grid{ColumnSpacing=8,FlowDirection=FlowDirection.LeftToRight};
         body.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        body.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         body.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        var graph=HomeSparkline();body.Children.Add(value);body.Children.Add(graph);Grid.SetColumn(graph,1);
-        HomeBind(m=>value.Text=DashboardMetricLogic.Percent(m,"cpu") is double actual?$"{actual:0}%":"—");
+        var graph=HomeSparkline();
+        body.Children.Add(ring);
+        body.Children.Add(value);Grid.SetColumn(value,1);
+        body.Children.Add(graph);Grid.SetColumn(graph,2);
+        HomeBind(m=>{
+            var actual=DashboardMetricLogic.Percent(m,"cpu");
+            value.Text=actual is double n?$"{n:0}%":"—";
+            setRing(actual);
+        });
         return HomeMetricTile("CPU",L("CPU usage","المعالج (CPU)"),"\uE950",body,()=>Go("monitor"));
     }
     FrameworkElement HomeCapacity(bool memory)
     {
+        var row=new Grid{ColumnSpacing=10,FlowDirection=FlowDirection.LeftToRight};
+        row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        string color=MetricColor(memory?"ram":"disk");
+        var ring=HomeRingGauge(color,out var setRing,40);
+        row.Children.Add(ring);
         var body=Stack(6);
-        var value=Txt("—",16,true,fg,true);
+        body.VerticalAlignment=VerticalAlignment.Center;
+        var value=Txt("—",15,true,fg,true);
         string title=memory?L("Memory (RAM)","الذاكرة (RAM)"):L("Storage","التخزين");
         var titleLabel=Txt(title,16,true,fg,true);
-        var meter=new ProgressBar{Minimum=0,Maximum=100,Value=0,Height=7,Foreground=Brush(WorkspaceAccent),
+        var meter=new ProgressBar{Minimum=0,Maximum=100,Value=0,Height=7,Foreground=Brush(color),
             Background=Brush(Tint(border,elevated,.42)),IsIndeterminate=false,Opacity=.55,FlowDirection=FlowDirection.LeftToRight};
         string key=memory?"Ram":"Disk";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(value,"Ouzen.Home."+key+"Reading");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(meter,"Ouzen.Home."+key+"Meter");
         body.Children.Add(value);body.Children.Add(meter);
+        Grid.SetColumn(body,1);row.Children.Add(body);
 
         string preferred=Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.System))??"";
         HomeBind(m=>{
@@ -498,22 +567,24 @@ internal sealed partial class MainWindow
             {
                 value.Text=$"{c.Used:N1} / {c.Total:N1} GiB";
                 meter.Value=c.Percent;meter.Opacity=1;
+                setRing(c.Percent);
                 if(!memory)titleLabel.Text=title+" ("+c.Name.TrimEnd('\\','/')+")";
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(meter,$"{c.Percent:0}%");
             }
             else
             {
-                value.Text="—";meter.Value=0;meter.Opacity=.55;titleLabel.Text=title;
+                value.Text="—";meter.Value=0;meter.Opacity=.55;setRing(null);titleLabel.Text=title;
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(meter,L("Reading unavailable","القراءة غير متوفّرة"));
             }
         });
         return HomeMetricTile(memory?"RAM":"Storage",title,
-            memory?"\uE964":"\uEDA2",body,()=>Go("monitor"),titleLabel);
+            memory?"\uE964":"\uEDA2",row,()=>Go("monitor"),titleLabel);
     }
     FrameworkElement HomeTheme()
     {
         var content=Stack(3);
         var name=PaletteId switch {
+            "glass"=>L("Ouzen Glass","زجاج أوزن"),
             "lime"=>L("Ouzen Lime","أوزن ليموني"),
             "graphite"=>L("Graphite & lime","جرافيت وليموني"),
             "garnet"=>L("Garnet","عنّابي"),"cocoa"=>L("Cocoa","كاكاو"),
@@ -557,7 +628,7 @@ internal sealed partial class MainWindow
             IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
         items.Children.Add(Box(expander,12));
     }
-    FrameworkElement HomeToolStatus(string id,string caption,string status,string glyph,string action,bool enabled,Action open)
+    FrameworkElement HomeToolStatus(string id,string caption,string status,string glyph,string action,bool enabled,Action open,FrameworkElement? trailingExtra=null)
     {
         var labels=Stack(1);labels.VerticalAlignment=VerticalAlignment.Center;
         labels.Children.Add(Txt(caption,16,true,fg,true));
@@ -567,15 +638,18 @@ internal sealed partial class MainWindow
         state.Children.Add(Symbol(enabled?"\uE73E":"\uECCA",15,enabled?WorkspaceAccent:muted));
         var stateLabel=Txt(status,12,false,muted,true);
         state.Children.Add(stateLabel);Grid.SetColumn(stateLabel,1);labels.Children.Add(state);
+        var trailing=Row(8);trailing.VerticalAlignment=VerticalAlignment.Center;
+        if(trailingExtra!=null)trailing.Children.Add(trailingExtra);
         var actionButton=Act(action,open);actionButton.VerticalAlignment=VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(actionButton,"Ouzen.Home.Status."+id+".Open");
+        trailing.Children.Add(actionButton);
         var inner=new Grid{ColumnSpacing=9,FlowDirection=Reading};
         inner.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         inner.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         inner.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-        var icon=Symbol(glyph,27,fg);inner.Children.Add(icon);
+        var icon=Symbol(glyph,27,enabled?WorkspaceAccent:fg);inner.Children.Add(icon);
         inner.Children.Add(labels);Grid.SetColumn(labels,1);
-        inner.Children.Add(actionButton);Grid.SetColumn(actionButton,2);
+        inner.Children.Add(trailing);Grid.SetColumn(trailing,2);
         var box=Box(inner,12);box.MinHeight=74;
         AutomationProperties.SetAutomationId(box,"Ouzen.Home.Status."+id);
         return box;
@@ -588,14 +662,17 @@ internal sealed partial class MainWindow
         // the existing page scroll handles short displays and large text.
         double height=wide?Math.Clamp(root.ActualHeight*.60,290,465):Math.Clamp(root.ActualHeight*.34,205,300);
         var preview=HomePreview(height,out bool hasWallpaper,out bool hasWidgets);
-        var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"))??vm.Displays.OfType<Obj>().FirstOrDefault();
         var nx=S.O("nexus");
         int nexusCount=nx.A("docks").OfType<Obj>().Count(d=>d.B("enabled",true));
-        bool hasDock=nx.B("enabled")&&nexusCount>0;
+        bool nexusEnabled=nx.B("enabled");
+        bool hasDock=nexusEnabled&&nexusCount>0;
+        bool pecoActive=vm.Organizer.B("ready")||vm.Organizer.B("active");
         var actions=new[]{
             HomeAction("ChangeWallpaper",L("Change wallpaper","تغيير الخلفية"),L("Choose a static or video background.","اختر خلفية ثابتة أو فيديو لسطح المكتب."),"\uEB9F",()=>Go("walls")),
             HomeAction("AddWidget",L("Edit widgets","تعديل الويدجت"),L("Add, remove and customize widgets.","إضافة أو إزالة وتخصيص الويدجت."),"\uECA5",()=>Go("widgets")),
-            HomeAction("Organize",L("PecoFence","بيكو فنس"),L("Open desktop organizer settings.","فتح إعدادات بيكو فنس لسطح المكتب."),"\uE81E",()=>Go("groups"))
+            HomeAction("Organize",L("PecoFence","بيكو فنس"),
+                pecoActive?L("Organizer active · open settings.","المنظّم يعمل · افتح الإعدادات."):L("Open desktop organizer settings.","فتح إعدادات بيكو فنس لسطح المكتب."),
+                "\uE81E",()=>Go("groups"))
         };
         var quick=Stack(10);quick.FlowDirection=Reading;
         var hero=Stack(2);hero.Margin=new Thickness(0,0,0,5);
@@ -614,6 +691,20 @@ internal sealed partial class MainWindow
             items.Children.Add(preview);
             items.Children.Add(quick);
         }
+        var dockSwitch=new ToggleSwitch{IsOn=nexusEnabled,OnContent="",OffContent="",MinWidth=0,Width=44,VerticalAlignment=VerticalAlignment.Center};
+        AutomationProperties.SetName(dockSwitch,L("Toggle Nexus Dock","تشغيل أو إيقاف نيكسوس دوك"));
+        AutomationProperties.SetAutomationId(dockSwitch,"Ouzen.Home.DockToggle");
+        dockSwitch.Toggled+=(_,_)=>{
+            if(rendering)return;
+            bool nextOn=dockSwitch.IsOn;
+            Run(async()=>{
+                var draft=S.Copy();
+                var dnx=draft.O("nexus");
+                if(!draft.ContainsKey("nexus"))draft["nexus"]=dnx;
+                dnx["enabled"]=nextOn;
+                await Save(draft);
+            });
+        };
         var states=Across(new[]{
             HomeToolStatus("Wallpaper",L("Wallpaper","الخلفية"),
                 hasWallpaper?L("Selected in Ouzen","محددة في أوزن"):L("Not selected in Ouzen","لم تُحدّد في أوزن"),
@@ -623,7 +714,7 @@ internal sealed partial class MainWindow
                 "\uECA5",L("Manage","إدارة"),hasWidgets,()=>Go("widgets")),
             HomeToolStatus("Dock",L("Nexus Dock","نيكسوس دوك"),
                 hasDock?L($"{nexusCount} dock(s) active",$"{nexusCount} شريط نشط"):L("Not active","غير مفعّل"),
-                "\uE952",L("Customize","تخصيص"),hasDock,()=>Go("dock"))
+                "\uE952",L("Customize","تخصيص"),hasDock,()=>Go("dock"),dockSwitch)
         },available>=Math.Max(690,700*zoom)?3:1,12);
         states.FlowDirection=Reading;items.Children.Add(states);
 

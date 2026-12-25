@@ -44,7 +44,7 @@ internal static class NexusDockLogic
 
     public static readonly NexusThemePreset[] Themes =
     [
-        new("nexus_dark_glass", "Nexus Dark Glass", "زجاج نيكسوس الداكن", "#141820", "#4DA3FF", "#F5F7FA", "glass3d", 78, 22, true, true),
+        new("nexus_dark_glass", "Nexus Dark Glass", "زجاج نيكسوس الداكن", "#101722", "#5CC8FF", "#F2F6FC", "glass3d", 78, 22, true, true),
         new("ouzen_lime_neon", "Ouzen Lime Neon", "أوزن لايم نيون", "#151819", "#E8FF39", "#F5F6F1", "neonEdge", 88, 20, true, true),
         new("aero_crystal", "Aero Crystal", "كريستال آيرو", "#1B2A3D", "#66D9FF", "#FFFFFF", "glass3d", 68, 18, true, true),
         new("macos_frosted", "macOS Frosted", "فروست ماك", "#F0F2F7", "#007AFF", "#141820", "pill", 72, 26, true, true),
@@ -287,17 +287,17 @@ internal static class NexusDockLogic
         ["autoHideDelayMs"] = 650,
         ["edgeBumpReveal"] = true,
         ["respectTaskbar"] = true,
-        ["theme"] = "ouzen_lime_neon",
+        ["theme"] = "nexus_dark_glass",
         ["lockTheme"] = false,
         ["iconSize"] = 52,
         ["iconSpacing"] = 10,
-        ["backgroundStyle"] = "neonEdge",
-        ["backgroundColor"] = "#151819",
-        ["accentColor"] = "#E8FF39",
-        ["textColor"] = "#F5F6F1",
-        ["opacity"] = 88,
+        ["backgroundStyle"] = "glass3d",
+        ["backgroundColor"] = "#101722",
+        ["accentColor"] = "#5CC8FF",
+        ["textColor"] = "#F2F6FC",
+        ["opacity"] = 82,
         ["blurBehind"] = true,
-        ["cornerRadius"] = 20,
+        ["cornerRadius"] = 22,
         ["reflections"] = true,
         ["reflectionOpacity"] = 38,
         ["reflectionHeight"] = 42,
@@ -348,7 +348,7 @@ internal static class NexusDockLogic
     {
         ["enabled"] = false,
         ["activeDockId"] = "nexus-main",
-        ["themePreset"] = "ouzen_lime_neon",
+        ["themePreset"] = "nexus_dark_glass",
         ["hotkey"] = "Ctrl+Shift+Space",
         ["modules"] = DefaultModules(),
         ["sounds"] = new JsonObject

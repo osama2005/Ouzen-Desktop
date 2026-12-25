@@ -7,7 +7,7 @@ internal sealed partial class MainWindow
 {
     double RailWidth => 0; // Top navigation takes height, not content width.
     string RailBase => Contrast(Palette.Rail,"#FFFFFF")>=7 ? Palette.Rail : Tint(Palette.Rail,"#101311",.84);
-    string RailHighlight => LimeTheme.FollowsPalette(PaletteId,AccentPreference) && (PaletteId is "graphite" or LimeTheme.Palette)
+    string RailHighlight => LimeTheme.FollowsPalette(PaletteId,AccentPreference) && (PaletteId is "graphite" or LimeTheme.Palette or "glass")
         ? WorkspacePrimaryFill : Contrast(WorkspaceAccent,RailBase)>=4.5 ? WorkspaceAccent : Tint(WorkspaceAccent,"#FFFFFF",.63);
     double PanelWidth => Math.Clamp(Math.Round(root.ActualWidth * .224), 252, 344);
     double CanvasWidth => Math.Max(310, root.ActualWidth - RailWidth -
@@ -108,33 +108,20 @@ internal sealed partial class MainWindow
         // design. Language controls physical reading order; captions remain
         // Windows-owned and are entirely outside this client navigation row.
         double outside=WorkspaceDensity=="compact"?10:16;
-        bool wideBottom=width>=1220;
         var divider=Find<Border>("BottomDockDivider");
-        var toolbar=Find<Grid>("Toolbar");
         var searchBox=Find<Grid>("SearchBox");
-        toolbar.FlowDirection=Reading;toolbar.BorderBrush=Brush("#000000",0);toolbar.BorderThickness=new(0);
         rail.Height=double.NaN;
-        rail.Margin=new Thickness(outside,6,outside,WorkspaceDensity=="compact"?8:12);
-        rail.Padding=wideBottom?new Thickness(10,6,10,6):new Thickness(10,8,10,8);
-        rail.CornerRadius=new CornerRadius(22);
+        rail.HorizontalAlignment=HorizontalAlignment.Center;
+        rail.Margin=new Thickness(outside,4,outside,WorkspaceDensity=="compact"?8:12);
+        rail.Padding=new Thickness(12,6,12,4);
+        rail.CornerRadius=new CornerRadius(24);
         rail.BorderThickness=new Thickness(1);
-        string dockFill=light?Tint(surface,"#FFFFFF",.06):Tint(RailBase,"#0F1315",.35);
-        rail.BorderBrush=Brush(light?border:Tint(border,WorkspaceAccent,.14));
-        rail.Background=Brush(dockFill,light?(byte)242:(byte)238);
-        divider.Background=Brush(border);
-        divider.Visibility=wideBottom?Visibility.Visible:Visibility.Collapsed;
-        if(wideBottom)
-        {
-            Grid.SetRow(toolbar,0);Grid.SetColumn(toolbar,3);Grid.SetColumnSpan(toolbar,1);
-            toolbar.Margin=new Thickness(0);
-            searchBox.MinWidth=140;searchBox.MaxWidth=Math.Clamp(width*.13,150,195);
-        }
-        else
-        {
-            Grid.SetRow(toolbar,1);Grid.SetColumn(toolbar,1);Grid.SetColumnSpan(toolbar,3);
-            toolbar.Margin=new Thickness(0,6,0,0);
-            searchBox.MinWidth=110;searchBox.MaxWidth=420;
-        }
+        string dockFill=light?Tint(surface,"#FFFFFF",.08):(PaletteId=="glass"?"#141B27":Tint(RailBase,"#0F1315",.35));
+        rail.BorderBrush=Brush(light?border:Tint(border,WorkspaceAccent,.18),light?(byte)220:(byte)215);
+        rail.Background=Brush(dockFill,light?(byte)238:(byte)228);
+        divider.Visibility=Visibility.Collapsed;
+        searchBox.MinWidth=width>=900?220:140;
+        searchBox.MaxWidth=Math.Clamp(width*.30,220,420);
         workspace.Margin=new(0);
         workspace.CornerRadius=new(0);
         workspace.BorderThickness=new(0);
@@ -142,8 +129,7 @@ internal sealed partial class MainWindow
         var routes=AllRailRoutes().ToArray();
         var primary=routes.Where(x=>!x.Pinned).ToArray();
         var secondary=routes.Where(x=>x.Pinned).ToArray();
-        double reservedUtility=wideBottom?Math.Clamp(width*.13,150,195)+415:0;
-        double navAvailable=Math.Max(280,width-reservedUtility);
+        double navAvailable=Math.Clamp(width-outside*2-28,280,1060);
         var metrics=VisualDesignLogic.Navigation(navAvailable,outside,primary.Length+1,collapsed,
             WorkspaceDensity=="compact",zoom,WorkspaceIconSize);
         nav.Spacing=metrics.Gap;
@@ -158,7 +144,7 @@ internal sealed partial class MainWindow
                 inner.Children.Add(Glyph(iconText,18));
                 if(!collapsed)
                 {
-                    var text=Txt(label,13,false,light?fg:"#F5F6F1");
+                    var text=Txt(label,13,false,light?fg:"#F2F6FC");
                     text.FontSize=Math.Clamp(13.5*zoom,11.5,18);
                     text.MaxLines=1;text.TextTrimming=TextTrimming.CharacterEllipsis;
                     text.MaxWidth=metrics.LabelWidth;
@@ -169,7 +155,7 @@ internal sealed partial class MainWindow
             void Shape(Button b)
             {
                 b.Width=widthPer;b.Height=collapsed?38:42;b.MinHeight=0;b.MinWidth=0;b.Padding=collapsed?new(5):new(7,3,7,3);
-                b.CornerRadius=new(14);
+                b.CornerRadius=new(16);
                 b.HorizontalContentAlignment=HorizontalAlignment.Center;
                 b.VerticalContentAlignment=VerticalAlignment.Center;
                 b.BorderThickness=new(1);
@@ -264,36 +250,34 @@ internal sealed partial class MainWindow
         shortcuts.Children.Add(IconBtn(Ar ? "\uE72A" : "\uE72B",L("Back","رجوع"), GoBack));
         shortcuts.Children[0].Visibility = backStack.Count>0 || widgetEditor || wallDetail ? Visibility.Visible : Visibility.Collapsed;
         shortcuts.Children.Add(IconBtn("\uE72C",L("Refresh","تحديث"), () => {if(vm.Page=="files")_=ReloadFilePanes();else Run(Refresh);}));
-        shortcuts.Children.Add(QuickSearchButton());
-        if(!captionAttached)
-        {
-            var appearanceButton=width<740
-                ?IconBtn("\uE790",L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter())
-                :Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
-            Tip(appearanceButton,L("Interface appearance","مظهر الواجهة"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appearanceButton,"Ouzen.Toolbar.Appearance");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(appearanceButton,L("System title bar toolbar","أدوات شريط عنوان النظام"));
-            shortcuts.Children.Add(appearanceButton);
-        }
+        var appearanceButton=width<1050
+            ?IconBtn("\uE790",L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter())
+            :Act(L("Interface appearance","مظهر الواجهة"),()=>OpenAppearanceCenter(),false,"\uE790");
+        Tip(appearanceButton,L("Interface appearance","مظهر الواجهة"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(appearanceButton,"Ouzen.Toolbar.Appearance");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(appearanceButton,L("In-app title bar toolbar","أدوات شريط العنوان المدمج"));
+        shortcuts.Children.Add(appearanceButton);
         shortcuts.Children.Add(QuickToolsButton());
         if (width>1000)
             shortcuts.Children.Add(IconBtn(S.B("pause") ? "\uE768" : "\uE769",L("Pause / resume wallpapers","إيقاف الخلفيات أو استئنافها"),() => Run(async()=>{S["pause"]=!S.B("pause");await Save();})));
         foreach(var shortcut in shortcuts.Children.OfType<Button>())
         {
-            shortcut.Background=Brush(elevated);
-            shortcut.BorderBrush=Brush(border);
+            shortcut.Background=Brush(elevated,light?(byte)235:(byte)205);
+            shortcut.BorderBrush=Brush(border,200);
             shortcut.BorderThickness=new Thickness(1);
-            shortcut.CornerRadius=new CornerRadius(16);
-            shortcut.MinHeight=ControlHeight-2;
+            shortcut.CornerRadius=new CornerRadius(12);
+            shortcut.MinHeight=32;
+            shortcut.Height=32;
+            shortcut.Padding=new Thickness(8,0,8,0);
         }
         search.PlaceholderText = vm.Page=="files" ? L("Filter active folder...", "تصفية المجلد الحالي...") : vm.Page=="settings" ? L("Search all settings...", "البحث في جميع الإعدادات...") : library ? L("Search wallpapers...", "ابحث عن خلفية...") : L("Search library...", "بحث في المكتبة...");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(search,"Ouzen.Toolbar.Search");
-        search.Background = Brush(elevated);
+        search.Background = Brush(elevated,light?(byte)245:(byte)215);
         search.Padding = new Thickness(13,2,36,3);
-        search.BorderBrush = Brush(border);
+        search.BorderBrush = Brush(border,210);
         search.Foreground = Brush(fg);
-        search.CornerRadius = new CornerRadius(16);
+        search.CornerRadius = new CornerRadius(17);
         searchBox.FlowDirection = FlowDirection.LeftToRight;
         search.FlowDirection = Reading;
         Find<FontIcon>("SearchGlyph").Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
