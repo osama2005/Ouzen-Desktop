@@ -109,25 +109,39 @@ jobs:
         $ErrorActionPreference='Stop'
         if($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'osama2005/Ouzen-Desktop' -or $env:GITHUB_REF -cne 'refs/heads/ouzen-113-minimal-verify-r4-supp2' -or $env:GITHUB_RUN_ATTEMPT -cne '1'){throw 'Refuse nonexact hosted supplemental run'}
         $head=(@(git rev-list --parents -n 1 HEAD)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
-        if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA -or $head[1] -cne 'f64e24d45e64602b2e3d5029f6c6c8e97a02232e'){throw 'Unexpected supplement workflow ancestry'}
+        if($LASTEXITCODE -ne 0 -or $head.Count -ne 2 -or $head[0] -cne $env:GITHUB_SHA -or $head[1] -cne '1a8362e31055c9bfb95ffb3d87411b1d52b70aa9'){throw 'Unexpected supplement workflow ancestry'}
         $stage=(@(git rev-list --parents -n 1 $env:SUPPLEMENT_STAGE)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
         if($LASTEXITCODE -ne 0 -or $stage.Count -ne 2 -or $stage[0] -cne $env:SUPPLEMENT_STAGE -or $stage[1] -cne $env:PINNED_BASE){throw 'Unexpected supplement staging ancestry'}
         if((git rev-parse "$env:PINNED_BASE^{tree}") -cne $env:BASE_TREE_SHA -or $LASTEXITCODE -ne 0){throw 'Prior release tree differs'}
         if((git rev-parse refs/remotes/origin/main) -cne $env:PINNED_BASE -or $LASTEXITCODE -ne 0){throw 'Published main changed'}
         $hp=@(git diff-tree --no-commit-id --no-renames --name-status -r $head[0])
         if($LASTEXITCODE -ne 0 -or $hp.Count -ne 1 -or $hp[0] -cne "M`t.github/workflows/ouzen-113-r4-supp2.yml"){throw 'Unexpected workflow commit scope'}
+          $retry2Head='1a8362e31055c9bfb95ffb3d87411b1d52b70aa9'
+          $retry2Parent=(@(git rev-list --parents -n 1 $retry2Head)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
+          if($LASTEXITCODE-ne0-or$retry2Parent.Count-ne2-or$retry2Parent[0]-cne$retry2Head-or$retry2Parent[1]-cne'f64e24d45e64602b2e3d5029f6c6c8e97a02232e'){throw 'Prior workflow-only retry ancestry differs'}
+          $retry2Scope=@(git diff-tree --no-commit-id --no-renames --name-status -r $retry2Head)
+          if($LASTEXITCODE-ne0-or$retry2Scope.Count-ne1-or$retry2Scope[0]-cne "M`t.github/workflows/ouzen-113-r4-supp2.yml"){throw 'Prior workflow-only retry scope differs'}
+          $retry2Run=gh api 'repos/osama2005/Ouzen-Desktop/actions/runs/51678174207'|ConvertFrom-Json
+          if($LASTEXITCODE-ne0-or[string]$retry2Run.id-cne'51678174207'-or$retry2Run.head_sha-cne$retry2Head-or$retry2Run.head_branch-cne'ouzen-113-minimal-verify-r4-supp2'-or$retry2Run.path-cne'.github/workflows/ouzen-113-r4-supp2.yml'-or$retry2Run.run_attempt-ne1-or$retry2Run.status-cne'completed'-or$retry2Run.conclusion-cne'failure'){throw 'Prior workflow-only retry official run differs'}
+          $retry2Jobs=@{'personalize-ar'=159746791996;'personalize-en'=159746792528;'screens-en'=159746792488;'screens-ar'=159746792392}
+          $retry2List=gh api 'repos/osama2005/Ouzen-Desktop/actions/runs/51678174207/jobs?per_page=100'|ConvertFrom-Json
+          if($LASTEXITCODE-ne0-or$retry2List.total_count-ne4-or@($retry2List.jobs).Count-ne4){throw 'Prior workflow-only retry four-job census differs'}
+          $retry2Seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          foreach($j in $retry2List.jobs){
+            if([string]$j.run_id-cne'51678174207'-or$j.head_sha-cne$retry2Head-or$j.status-cne'completed'-or$j.conclusion-cne'failure'-or$j.name-notmatch '^production-runtime \(([a-z][a-z0-9-]+)\)$'){throw 'Prior workflow-only retry job identity differs'}
+            $lane=$Matches[1]
+            if(!$retry2Seen.Add($lane)-or!$retry2Jobs.ContainsKey($lane)-or[string]$j.id-cne[string]$retry2Jobs[$lane]){throw 'Prior workflow-only retry job ID differs'}
+            $guardStep=@($j.steps|Where-Object name -CEQ 'Verify supplemental stage ancestry and inert correction archive')
+            $exerciseStep=@($j.steps|Where-Object name -CEQ 'Exercise actual same-byte uninstrumented production lane')
+            if($guardStep.Count-ne1-or$guardStep[0].conclusion-cne'failure'-or$exerciseStep.Count-ne1-or$exerciseStep[0].conclusion-cne'skipped'){throw 'Prior workflow-only retry actually exercised candidate'}
+          }
+          if(!$retry2Jobs.ContainsKey($env:LANE)){throw 'Unexpected workflow-only retry lane'}
           $retryHead='f64e24d45e64602b2e3d5029f6c6c8e97a02232e'
           $retryPath='.github/workflows/ouzen-113-r4-supp2.yml'
           $retryParent=(@(git rev-list --parents -n 1 $retryHead)[0]).Split(' ',[StringSplitOptions]::RemoveEmptyEntries)
           if($LASTEXITCODE-ne0-or$retryParent.Count-ne2-or$retryParent[0]-cne$retryHead-or$retryParent[1]-cne$env:SUPPLEMENT_STAGE){throw 'Prior failed workflow ancestry differs'}
           $retryScope=@(git diff-tree --no-commit-id --no-renames --name-status -r $retryHead)
           if($LASTEXITCODE-ne0-or$retryScope.Count-ne1-or$retryScope[0]-cne ("A`t"+$retryPath)){throw 'Prior failed workflow commit scope differs'}
-          @'
-          import subprocess,hashlib
-          b=subprocess.check_output(['git','show','f64e24d45e64602b2e3d5029f6c6c8e97a02232e:.github/workflows/ouzen-113-r4-supp2.yml'])
-          assert len(b)==86042 and hashlib.sha256(b).hexdigest()=='6f7f6d24ba9dbb5f6028d8dba640a769a400b8b88355d286f02635db9c5d0343','prior failed workflow exact bytes differ'
-          '@ | python -
-          if($LASTEXITCODE-ne0){throw 'Prior failed workflow byte proof failed'}
           $retryRun=gh api 'repos/osama2005/Ouzen-Desktop/actions/runs/51677847012'|ConvertFrom-Json
           if($LASTEXITCODE-ne0-or[string]$retryRun.id-cne'51677847012'-or$retryRun.head_sha-cne$retryHead-or$retryRun.head_branch-cne'ouzen-113-minimal-verify-r4-supp2'-or$retryRun.path-cne$retryPath-or$retryRun.run_attempt-ne1-or$retryRun.status-cne'completed'-or$retryRun.conclusion-cne'failure'){throw 'Prior failed workflow official run differs'}
           $retryJobs=@{'personalize-ar'=159745699841;'personalize-en'=159745700113;'screens-en'=159745700287;'screens-ar'=159745700484}
@@ -189,6 +203,9 @@ jobs:
         def need(c,m):
          if not c:raise RuntimeError(m)
         def git(*a):return s.check_output(['git',*a])
+        for rev,want_size,want_sha in [('f64e24d45e64602b2e3d5029f6c6c8e97a02232e',86042,'6f7f6d24ba9dbb5f6028d8dba640a769a400b8b88355d286f02635db9c5d0343'),('1a8362e31055c9bfb95ffb3d87411b1d52b70aa9',89114,'3ea43564e6cd08dfc8af755b56ad0a7e8e557577500d39580d3cfad62999e3ad')]:
+         b=git('show',rev+':.github/workflows/ouzen-113-r4-supp2.yml')
+         need(len(b)==want_size and hashlib.sha256(b).hexdigest()==want_sha,'prior failed workflow exact bytes')
         head=e['PRIOR_HEAD'];stage=e['PRIOR_STAGE'];base=e['PINNED_BASE']
         need(git('rev-list','--parents','-n','1',head).decode().split()==[head,stage],'prior workflow ancestry')
         need(git('rev-list','--parents','-n','1',stage).decode().split()==[stage,base],'prior inert ancestry')
