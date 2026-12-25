@@ -22,10 +22,10 @@ internal sealed partial class MainWindow
     {
         var (glyph, name, label) = vm.Page switch
         {
-            "walls" => ("\uEB9F", L("Wallpapers", "الخلفيات"), L("Library and previews", "المكتبة والمعاينات")),
+            "walls" => ("\uEB9F", L("Wallpapers", "الخلفيات"), L("Static and video backgrounds", "الخلفيات الثابتة والفيديو")),
             "widgets" => ("\uECA5", L("Widgets", "الويدجت"), L("Browse and arrange", "تصفّح وترتيب")),
-            "dock" => ("\uE7F4", L("Dock", "شريط التطبيقات"), L("Shortcuts and placement", "الاختصارات والموضع")),
-            "groups" => ("\uE81E", L("PecoFence", "بيكو فنس"), L("Groups and files", "المجموعات والملفات")),
+            "dock" => ("\uE952", L("Nexus Dock", "نيكسوس دوك"), L("Floating dock, effects, themes & live modules", "شريط عائم بمؤثرات وثيمات ووحدات حيّة")),
+            "groups" => ("\uE81E", L("PecoFence", "بيكو فنس"), L("Original desktop organizer settings", "إعدادات بيكو فنس الأصلية لسطح المكتب")),
             "themes" => ("\uE790", L("Themes", "الثيمات"), L("Palettes and presets", "الألوان والإعدادات الجاهزة")),
             "personal" => ("\uE771", L("Personalization", "التخصيص"), L("Make it yours", "اضبط المظهر بطريقتك")),
             "profiles" => ("\uE945", L("Smart Profiles", "الأوضاع الذكية"), L("Profiles and switching", "الأوضاع والتبديل")),
@@ -35,14 +35,24 @@ internal sealed partial class MainWindow
             "about" => ("\uE946", L("About", "حول البرنامج"), L("Version and credits", "الإصدار والحقوق")),
             _ => ("\uE80F", L("Home", "الرئيسية"), L("Desktop overview", "نظرة على سطح المكتب"))
         };
-        // Reference uses a single typographic heading and quiet divider,
-        // not two titles in a large secondary hero card.
-        if(vm.Page=="home")return; // the real Home hero is part of the preview layout
+        if(vm.Page=="home")return;
         if(heading.Children.Count==0)
-            heading.Children.Add(Txt(name,23,true,fg,true));
-        heading.Children.Add(new Border{Height=1,Margin=new Thickness(0,0,0,2),
+        {
+            var badge=new Border{Width=38,Height=38,CornerRadius=new(12),
+                Background=Brush(Tint(elevated,WorkspaceAccent,.18)),
+                BorderBrush=Brush(WorkspaceAccent,110),BorderThickness=new(1),
+                VerticalAlignment=VerticalAlignment.Center,Child=Symbol(glyph,18,WorkspaceAccent)};
+            var textCol=Stack(1);
+            textCol.VerticalAlignment=VerticalAlignment.Center;
+            textCol.Children.Add(Txt(name,22,true,fg,true));
+            if(root.ActualHeight>=620)textCol.Children.Add(Hint(label));
+            var header=Row(12);header.FlowDirection=Reading;
+            header.Children.Add(badge);header.Children.Add(textCol);
+            heading.Children.Add(header);
+        }
+        heading.Children.Add(new Border{Height=1,Margin=new Thickness(0,4,0,2),
             Background=Brush(border),IsHitTestVisible=false});
-        heading.Spacing=4;
+        heading.Spacing=6;
     }
 
     static Grid SplitViewColumns(FrameworkElement left, FrameworkElement right, double fraction=.64, double gap=16)

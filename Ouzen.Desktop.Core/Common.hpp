@@ -32,7 +32,6 @@
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <objidl.h>
-#include <gdiplus.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>

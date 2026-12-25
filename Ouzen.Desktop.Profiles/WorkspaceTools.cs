@@ -5,8 +5,8 @@ internal sealed partial class MainWindow
     void WorkspaceTools()
     {
         var p=Section(L("Temporary workspace", "مساحة عمل مؤقتة"));
-        p.Children.Add(Hint(L("Hide Ouzen widgets, docks and old groups temporarily without changing your settings. Windows icons, files, wallpaper and the PecoFence organizer are not hidden by this control. This is not screen-sharing privacy.",
-            "أخفِ ويدجت أوزن والشريط والمجموعات القديمة مؤقتًا دون تغيير الإعدادات. لا يخفي هذا الخيار أيقونات ويندوز أو الملفات أو الخلفية أو لوحات PecoFence. ليس وضع خصوصية لمشاركة الشاشة.")));
+        p.Children.Add(Hint(L("Hide Ouzen widgets and Nexus Dock temporarily without changing your settings. Windows icons, files, wallpaper and the PecoFence organizer are not hidden by this control. This is not screen-sharing privacy.",
+            "أخفِ ويدجت أوزن ونيكسوس دوك مؤقتًا دون تغيير الإعدادات. لا يخفي هذا الخيار أيقونات ويندوز أو الملفات أو الخلفية أو لوحات PecoFence. ليس وضع خصوصية لمشاركة الشاشة.")));
         var active=Txt(L("Checking workspace…","جارٍ التحقق من مساحة العمل…"),14,true,null,true);
         p.Children.Add(active);
         async Task UpdateWorkspaceStatus(bool retry=false)
@@ -73,8 +73,9 @@ internal sealed partial class MainWindow
                 int Count(string key)=>data[key] switch{Arr a=>a.Count,Obj o=>o.Count,_=>0};
                 var detail=Stack(8);
                 detail.Children.Add(Txt(name,18,true,null,true));
+                int nexusCount=data["nexus"] is Obj nx?nx.A("docks").Count:0;
                 detail.Children.Add(Hint($"{L("Theme","الثيم")}: {data.S("theme","—")}\n{L("Profile","الوضع")}: {data.S("profile","—")}\n"+
-                    $"{Count("widgets")} {L("widgets","ويدجت")} · {Count("docks")} {L("docks","أشرطة")} · {Count("groups")} {L("groups","مجموعات")}\n"+
+                    $"{Count("widgets")} {L("widgets","ويدجت")} · {nexusCount} {L("Nexus docks","أشرطة نيكسوس")}\n"+
                     $"{Count("walls")} {L("wallpaper entries","خلفيات")} · {Count("rules")} {L("rules","قواعد")}"));
                 detail.Children.Add(Hint(L("Replace customization settings with this snapshot? A private copy of the current customization is saved first. This does not move or delete any files.",
                     "استبدال التخصيصات بهذه النسخة؟ تُحفظ نسخة خاصة من التخصيص الحالي قبل الاستعادة. لا يُنقل أي ملف ولا يُحذف.")));

@@ -52,8 +52,7 @@ internal sealed partial class MainWindow
         foreach (var (id, label) in new[] { ("accent", L("Accent", "لون التمييز")), ("bg", L("Surface", "الخلفية")), ("fg", L("Text", "النص")) })
             SetText(p, label + "  #RRGGBB", t, id);
         Choice(p, L("Appearance", "المظهر"), t, "appearance", ["dark", "light", "system"], Ar ? ["داكن", "فاتح", "النظام"] : ["Dark", "Light", "System"]);
-        var styles = Styles.Concat(DockStyles).Distinct().ToArray();
-        Choice(p, L("Panel style", "نمط اللوحات"), t, "style", styles);
+        Choice(p, L("Panel style", "نمط اللوحات"), t, "style", Styles);
         var walls = vm.Walls;
         if(File.Exists(t.S("file"))&&!walls.Any(w=>w.Path==t.S("file")))
             walls.Insert(0,new Wall(t.S("file"),template.S("name"),Wall.Kind(t.S("file")),"",t.S("file"),false,0,""));
@@ -85,7 +84,7 @@ internal sealed partial class MainWindow
             ? BuiltInThemePreset(DefaultThemeIndex)
             : saved.GetValueOrDefault(current)??BuiltInThemePreset(ThemeIndex(current));
         var t = chosenTheme;
-        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(BuiltInThemePreset(DefaultThemeIndex)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Default interface", "المظهر الافتراضي"), async () => { chosenTheme = BuiltInThemePreset(DefaultThemeIndex); await ApplyTheme(chosenTheme, true, false, false, false, false, false); })));
+        heading.Children.Add(Strip(Btn(L("New theme", "ثيم جديد"), () => EditTheme(BuiltInThemePreset(DefaultThemeIndex)), true, "\uE710"), Btn(L("Import", "استيراد"), ImportTheme), Btn(L("Default interface", "المظهر الافتراضي"), async () => { chosenTheme = BuiltInThemePreset(DefaultThemeIndex); await ApplyTheme(chosenTheme, true, false, false, false, false); })));
         heading.Children.Add(Btn(L("Create colors from wallpaper","إنشاء ألوان من الخلفية"),ThemeFromWallpaper,false,"\uE790"));
         string[] filters=Ar?["الكل","مدمجة","محفوظة","داكنة","فاتحة"]:["All","Built-in","Saved","Dark","Light"];
         heading.Children.Add(FilterBar(filters,themeFilter,i=>{themeFilter=i;Draw();}));
@@ -108,11 +107,10 @@ internal sealed partial class MainWindow
         p.Children.Add(Hint(L("Preview only the interface. Native widgets keep their customized appearance.","عاين الواجهة فقط؛ تبقى الويدجت بمظهرها المخصّص.")));
         var ui = Toggle(p, L("Interface", "الواجهة"), true);
         var widgets = Toggle(p, L("Also recolor existing widgets", "تلوين الويدجت الحالية أيضًا"), false);
-        var dock = Toggle(p, L("Dock", "الشريط"), true);
-        var groups = Toggle(p, L("Groups", "المجموعات"), true);
+        var dock = Toggle(p, L("Nexus Dock", "نيكسوس دوك"), true);
         var performance = Toggle(p, L("Frame limit", "سقف الإطارات"), false);
         var file = hasFile ? Toggle(p, L("Wallpaper", "الخلفية"), true) : null;
-        ButtonFull(p, L("Apply selected parts", "تطبيق العناصر المحددة"), () => ApplyTheme(t, ui.IsOn, widgets.IsOn, dock.IsOn, groups.IsOn, performance.IsOn, file?.IsOn == true), true);
+        ButtonFull(p, L("Apply selected parts", "تطبيق العناصر المحددة"), () => ApplyTheme(t, ui.IsOn, widgets.IsOn, dock.IsOn, performance.IsOn, file?.IsOn == true), true);
         ButtonFull(p, L("Edit / copy", "تعديل أو نسخ"), () => EditTheme(t));
         ButtonFull(p, L("Export .ouzentheme", "تصدير ‎.ouzentheme"), async () =>
         {
@@ -170,7 +168,7 @@ internal sealed partial class MainWindow
         if(cards.Count==0)items.Children.Add(Hint(L("No matching themes.","لا توجد ثيمات مطابقة.")));
         else items.Children.Add(Across(cards,WidthAvailable>=591?3:2,13));
     }
-    async Task ApplyTheme(Obj t, bool ui, bool widget, bool dock, bool groups, bool performance, bool wall)
+    async Task ApplyTheme(Obj t, bool ui, bool widget, bool dock, bool performance, bool wall)
     {
         var s = S.Copy();
         s["theme"] = t.S("name");
@@ -182,11 +180,18 @@ internal sealed partial class MainWindow
             s["workspaceThemeBackground"] = t.S("bg");
             s["workspaceThemeForeground"] = t.S("fg");
         }
-        foreach (var (kind, enabled) in new[] { ("docks", dock), ("groups", groups), ("widgets", widget) })
-            if (enabled)
-                foreach (var v in s.A(kind).OfType<Obj>())
-                    foreach (var key in new[] { "bg", "fg", "accent", "style" })
-                        v[key] = t.S(key);
+        if (widget)
+            foreach (var v in s.A("widgets").OfType<Obj>())
+                foreach (var key in new[] { "bg", "fg", "accent", "style" })
+                    v[key] = t.S(key);
+        if (dock && s["nexus"] is Obj nx)
+            foreach (var d in nx.A("docks").OfType<Obj>())
+                if (!d.B("lockTheme"))
+                {
+                    d["backgroundColor"] = t.S("bg");
+                    d["accentColor"] = t.S("accent");
+                    d["textColor"] = t.S("fg");
+                }
         if (performance)
             s["limit"] = t.I("limit", 60);
         if (wall)

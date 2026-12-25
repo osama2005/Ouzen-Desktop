@@ -90,6 +90,22 @@ try
         &&!groupBackup["onboardingPending"]!.GetValue<bool>(),"safe dock folders and shortcut map round-trip");
     Reject(()=>Backup.Parse("""{"schema":1,"docks":[{"items":["C:\\Apps\\editor.exe","C:\\Apps\\player.exe"],"appFolders":[{"id":"f1","name":"Tools","items":["C:\\Apps\\editor.exe","C:\\Apps\\unknown.exe"]}]}]}"""u8.ToArray()),"dock folder cannot inject a new target");
     Reject(()=>Backup.Parse("""{"schema":1,"appShortcuts":{"search":"Ctrl+F","quick":"Ctrl+F"}}"""u8.ToArray()),"duplicate hotkeys rejected on import");
+    Verify(Wall.Kind("demo.gif")=="" && Wall.Kind("demo.GIF")=="" && Wall.Kind("wall.png")=="image" && Wall.Kind("clip.mp4")=="video","GIF excluded from wallpaper kinds");
+    Reject(()=>Backup.Parse("""{"schema":1,"walls":{"*":{"path":"C:\\anim.gif"}}}"""u8.ToArray()),"GIF wallpaper refused on backup import");
+    Verify(NexusDockLogic.Themes.Length==10 && NexusDockLogic.Commands.Length==18 && NexusDockLogic.Modules.Length==9,"Nexus Dock catalog counts");
+    var nexusCfg=NexusDockLogic.DefaultConfig();
+    NexusDockLogic.ValidateNexus(nexusCfg);
+    Verify(true,"default Nexus Dock config valid");
+    var nexusDock=nexusCfg["docks"]![0]!.AsObject();
+    NexusDockLogic.ApplyThemePreset(nexusDock,"aero_crystal");
+    Verify(nexusDock["theme"]!.GetValue<string>()=="aero_crystal" && nexusDock["backgroundColor"]!.GetValue<string>()=="#1B2A3D","Nexus theme preset applied");
+    Verify(NexusDockLogic.MagnifyFactor(0,3,1.6)>1.59 && Math.Abs(NexusDockLogic.MagnifyFactor(3,3,1.6)-1.0)<1e-6,"Nexus magnify curve");
+    var nexusBackup=Backup.Parse(Encoding.UTF8.GetBytes(new JsonObject{["schema"]=1,["nexus"]=nexusCfg.DeepClone()}.ToJsonString()));
+    Verify(nexusBackup["nexus"]!["docks"]![0]!["theme"]!.GetValue<string>()=="aero_crystal","Nexus config survives Backup.Parse");
+    Verify(WorkspaceSnapshots.Capture(nexusBackup)["nexus"]!["docks"]![0]!["theme"]!.GetValue<string>()=="aero_crystal","Nexus config survives WorkspaceSnapshots");
+    Reject(()=>Backup.Parse("""{"schema":1,"nexus":{"docks":[{"id":"d1","theme":"evil_theme"}]}}"""u8.ToArray()),"unknown Nexus theme rejected");
+    Reject(()=>Backup.Parse("""{"schema":1,"nexus":{"docks":[{"id":"d1","items":[{"id":"i1","kind":"url","target":"javascript:alert(1)"}]}]}}"""u8.ToArray()),"unsafe Nexus URL rejected");
+    Reject(()=>Backup.Parse("""{"schema":1,"nexus":{"docks":[{"id":"d1","items":[{"id":"i1","kind":"command","target":"cmd.exe"}]}]}}"""u8.ToArray()),"unknown Nexus command rejected");
     using (var db = new Library(temp))
     {
         var wallpaper = new Wall("C:\\a.jpg", "صورة ' ; SELECT", "image", "1920 × 1080", "", false, 0, "");

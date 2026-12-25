@@ -1,7 +1,6 @@
 #pragma once
 #include "../Ouzen.Desktop.Core/Common.hpp"
 #include "Motion.hpp"
-#include "GifWakePolicy.hpp"
 namespace ouzen::walls {
 // Explorer integration is optional. Never use a full-screen top-level overlay as a fallback.
 inline HWND surface() {
@@ -54,13 +53,6 @@ struct MediaRuntime {
 };
 inline MediaRuntime mediaRuntime;
 inline bool started = false;
-inline ULONG_PTR gdip = 0;
-inline void initGdi() {
-    if (!gdip) {
-        Gdiplus::GdiplusStartupInput input;
-        Gdiplus::GdiplusStartup(&gdip, &input, nullptr);
-    }
-}
 struct Callback final : IMFMediaEngineNotify {
     std::atomic<ULONG> refs{1};
     std::atomic<bool> failed{false};
@@ -102,9 +94,6 @@ struct Movie {
     ComPtr<IMFDXGIDeviceManager> manager;
     ComPtr<Callback> callback;
     ComPtr<IMFMediaEngine> engine;
-    std::unique_ptr<Gdiplus::Image> gif;
-    vector<UINT> delays;
-    UINT index = 0;
     uint64_t next = 0;
     int width = 0, height = 0;
     bool failed = false, ended = false;
@@ -120,36 +109,15 @@ struct Movie {
         auto file = wide(props, "path");
         width = rect.right - rect.left;
         height = rect.bottom - rect.top;
-        bool isGif = extension(utf(file)) == ".gif";
         POINT p{rect.left, rect.top};
         ScreenToClient(parent, &p);
-        view = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | (isGif ? 0 : WS_EX_NOREDIRECTIONBITMAP),
+        view = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP,
                                L"STATIC", L"", WS_CHILD | WS_CLIPSIBLINGS, p.x, p.y, width, height, parent,
                                nullptr, instance, nullptr);
         if (!view)
-            throw std::runtime_error("Explorer did not accept the live background");
+            throw std::runtime_error("Explorer did not accept the video background");
         auto icons = FindWindowExW(parent, nullptr, L"SHELLDLL_DefView", nullptr);
         SetWindowPos(view, icons ? icons : HWND_TOP, p.x, p.y, width, height, SWP_NOACTIVATE);
-        if (isGif) {
-            initGdi();
-            gif.reset(Gdiplus::Image::FromFile(file.c_str()));
-            if (!gif || gif->GetLastStatus() != Gdiplus::Ok || !gif->GetWidth() || !gif->GetHeight())
-                throw std::runtime_error("Invalid GIF");
-            auto count = gif->GetFrameCount(&Gdiplus::FrameDimensionTime);
-            if (!count || count > 50000)
-                throw std::runtime_error("GIF frame count");
-            delays.assign(count, 100);
-            UINT size = gif->GetPropertyItemSize(PropertyTagFrameDelay);
-            if (size && size < 1024 * 1024) {
-                vector<BYTE> buf(size);
-                auto prop = (Gdiplus::PropertyItem *)buf.data();
-                if (gif->GetPropertyItem(PropertyTagFrameDelay, size, prop) == Gdiplus::Ok &&
-                    prop->length >= 4 * count)
-                    for (UINT i = 0; i < count; i++)
-                        delays[i] = std::clamp(((UINT *)prop->value)[i], 2u, 6000u) * 10;
-            }
-            return;
-        }
         motion.setup(props, rect);
         if (!started) {
             mediaRuntime.load();
@@ -231,29 +199,26 @@ struct Movie {
         }
         int w = width, h = height;
         LONGLONG stamp;
-        if (engine) {
-            if (callback->failed) {
-                logError(ar ? "تعذّر تشغيل الملف. تحقق من الترميز أو جرّب MP4 H.264."
-                            : "File cannot be played. Check the codec or try MP4 H.264.");
-                failed = true;
-                engine->Shutdown();
-                return;
-            }
-            if (engine->IsEnded() && !flag(options, "loop", true)) {
-                ended = true;
-                return;
-            }
-            if (engine->OnVideoStreamTick(&stamp) != S_OK)
-                return;
-            DWORD a = 0, b = 0;
-            if (FAILED(engine->GetNativeVideoSize(&a, &b)) || !a || !b)
-                return;
-            w = a;
-            h = b;
-        } else {
-            w = gif->GetWidth();
-            h = gif->GetHeight();
+        if (!engine)
+            return;
+        if (callback->failed) {
+            logError(ar ? "تعذّر تشغيل الملف. تحقق من الترميز أو جرّب MP4 H.264."
+                        : "File cannot be played. Check the codec or try MP4 H.264.");
+            failed = true;
+            engine->Shutdown();
+            return;
         }
+        if (engine->IsEnded() && !flag(options, "loop", true)) {
+            ended = true;
+            return;
+        }
+        if (engine->OnVideoStreamTick(&stamp) != S_OK)
+            return;
+        DWORD a = 0, b = 0;
+        if (FAILED(engine->GetNativeVideoSize(&a, &b)) || !a || !b)
+            return;
+        w = a;
+        h = b;
         auto mode = str(options, "mode", "fill");
         double scale = mode == "fit" ? std::min(width / double(w), height / double(h))
                                      : std::max(width / double(w), height / double(h));
@@ -264,30 +229,18 @@ struct Movie {
         int left = (width - dw) / 2, top = (height - dh) / 2;
         if (!IsWindowVisible(view))
             ShowWindow(view, SW_SHOWNOACTIVATE);
-        if (gif) {
-            gif->SelectActiveFrame(&Gdiplus::FrameDimensionTime, index);
-            Gdiplus::Graphics g(view);
-            g.Clear(Gdiplus::Color(255, 0, 0, 0));
-            g.DrawImage(gif.get(), left, top, dw, dh);
-            next = std::max(next, now + delays[index] * 100 / num(options, "speed", 100, 25, 200));
-            if (++index == delays.size()) {
-                ended = !flag(options, "loop", true);
-                index = 0;
-            }
-        } else {
-            float x = std::max(0, -left) / float(std::max(dw, 1)), y = std::max(0, -top) / float(std::max(dh, 1));
-            MFVideoNormalizedRect src{x, y, 1 - x, 1 - y};
-            motion.advance(src);
-            RECT dest{std::max(left, 0), std::max(top, 0), std::min(width, left + dw), std::min(height, top + dh)};
-            MFARGB black{0, 0, 0, 255};
-            ComPtr<ID3D11Texture2D> frame;
-            if (FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&frame))) ||
-                FAILED(engine->TransferVideoFrame(frame.Get(), &src, &dest, &black)) ||
-                FAILED(swap->Present(0, 0))) {
-                failed = true;
-                engine->Pause();
-                logError("Video device lost. Reload the background.");
-            }
+        float x = std::max(0, -left) / float(std::max(dw, 1)), y = std::max(0, -top) / float(std::max(dh, 1));
+        MFVideoNormalizedRect src{x, y, 1 - x, 1 - y};
+        motion.advance(src);
+        RECT dest{std::max(left, 0), std::max(top, 0), std::min(width, left + dw), std::min(height, top + dh)};
+        MFARGB black{0, 0, 0, 255};
+        ComPtr<ID3D11Texture2D> frame;
+        if (FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&frame))) ||
+            FAILED(engine->TransferVideoFrame(frame.Get(), &src, &dest, &black)) ||
+            FAILED(swap->Present(0, 0))) {
+            failed = true;
+            engine->Pause();
+            logError("Video device lost. Reload the background.");
         }
     }
 };
@@ -301,22 +254,14 @@ inline void clear() {
     KillTimer(host, 2);
 }
 inline void render() {
-    bool work = false, videoWork = false;
-    uint64_t earliestDue = std::numeric_limits<uint64_t>::max();
+    bool work = false;
     for (auto &m : movies) {
         m->draw();
         if (m->failed || m->ended)
             continue;
         work = true;
-        videoWork |= bool(m->engine);
-        earliestDue = std::min(earliestDue, m->next);
     }
     if (!work)
         KillTimer(host, 2);
-    else if (!videoWork)
-        // GIF-only workloads can wait until the next actual frame is due.
-        // Mixed/video workloads keep the existing Media Foundation timer.
-        // Settings/profile/display changes rebuild and rearm normally.
-        SetTimer(host, 2, gifWakeDelay(ticks(), earliestDue), nullptr);
 }
 } // namespace ouzen::walls

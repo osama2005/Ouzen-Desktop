@@ -185,16 +185,10 @@ internal sealed partial class MainWindow
         await Press(L("Undo","تراجع"));
         await Task.Delay(350);
         if(S.A("widgets").Count!=widgets)throw new InvalidOperationException("Widget cleanup");
-        await Press(L("Dock","شريط التطبيقات"));
+        await Press(L("Nexus Dock","نيكسوس دوك"));
         await Capture("Dock");
-        await Press(L("Desktop Organization","تنظيم سطح المكتب"));
+        await Press(L("PecoFence","بيكو فنس"));
         await Capture("Groups");
-        await Press(L("Games","الألعاب"));
-        await Task.Delay(440);
-        if(S.A("groups").Count!=1)throw new InvalidOperationException("Cannot create a group");
-        await Press(L("Undo","تراجع"));
-        await Task.Delay(460);
-        if(S.A("groups").Count!=0)throw new InvalidOperationException("Group undo failed");
         foreach(var (index,name) in new[]{(5,"Themes"),(6,"Personalization"),(7,"Profiles"),(8,"Monitor"),(9,"Settings"),(10,"About")})
         {
             Go(Program.Pages[index]);

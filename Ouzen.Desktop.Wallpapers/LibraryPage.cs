@@ -4,16 +4,16 @@ namespace Ouzen;
 
 internal sealed partial class MainWindow
 {
-    static readonly string[] Extensions = [".jpeg", ".jpg", ".bmp", ".webp", ".png", ".gif", ".mp4", ".webm", ".mkv"];
+    static readonly string[] Extensions = [".jpeg", ".jpg", ".bmp", ".webp", ".png", ".mp4", ".webm", ".mkv"];
     bool wallDetail;
     int offset;
     string wallKey = "*";
     Obj wallOptions = new();
     string optionsId = "";
-    string TypeName(string t) => t switch { "image" => L("Image", "صورة"), "video" => L("Video", "فيديو"), _ => "GIF" };
+    string TypeName(string t) => t == "video" ? L("Video", "فيديو") : L("Static", "ثابتة");
     static string QualityLabel(Wall w) => w.Resolution switch {
         "3840 × 2160" => "4K", "1920 × 1080" => "1080p", "1280 × 720" => "720p",
-        _ => w.Type == "gif" ? "" : w.Resolution
+        _ => w.Resolution
     };
     async Task<Wall> ReadWall(string path)
     {
@@ -127,9 +127,9 @@ internal sealed partial class MainWindow
     static string[] Scan(string dir) => Directory.EnumerateFiles(dir, "*", new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, AttributesToSkip = System.IO.FileAttributes.ReparsePoint | System.IO.FileAttributes.System | System.IO.FileAttributes.Hidden }).Where(x => Wall.Kind(x) != "").ToArray();
     async Task OnDrop(IReadOnlyList<IStorageItem> files)
     {
-        if (vm.Page is "dock" or "groups")
+        if (vm.Page == "dock")
         {
-            await AddLinks(files.Select(f => f.Path));
+            await AddNexusDroppedItems(files.Select(f => f.Path));
             return;
         }
         List<string> paths = [];
@@ -251,13 +251,14 @@ internal sealed partial class MainWindow
             return;
         }
         wallDetail=false;
+        if (vm.Filter is "live" or "gif") vm.Filter = "all";
         // Anticipate the inspector before its visibility is set by selection.
         // This also works with horizontal navigation (RailWidth is then zero).
         double width = Math.Max(200,root.ActualWidth-RailWidth-(list.Count>0?PanelWidth+13:0)-ContentInset*2-36) / zoom;
         bool full = width >= 790;
         bool compact = width < 617;
         var filters = Row(full ? 12 : 5);
-        foreach (var (id, name, icon) in new[] { ("all", L("All", "الكل"), "\uECA5"), ("live", L("Live", "متحركة"), "\uE768"), ("image", L("Static", "ثابتة"), "\uEB9F"), ("video", L("Video", "فيديو"), "\uE714"), ("gif", "GIF", "") })
+        foreach (var (id, name, icon) in new[] { ("all", L("All", "الكل"), "\uECA5"), ("image", L("Static", "ثابتة"), "\uEB9F"), ("video", L("Video", "فيديو"), "\uE714") })
         {
             bool chosen = id == vm.Filter;
             var b = Act(name, () => FilterWalls(id), chosen);
@@ -319,7 +320,7 @@ internal sealed partial class MainWindow
             title.TextAlignment=TextAlignment.Center;empty.Children.Add(title);
             var explanation=Hint(gallery?L("Mark a wallpaper with a star from the library.","أضف نجمة لإحدى خلفياتك من المكتبة."):
                 filtered?L("Try a different search or show all wallpapers.","جرّب بحثًا آخر أو اعرض كل الخلفيات."):
-                L("Drop a photo, video or GIF here. Originals remain in their folders.","اسحب صورة أو فيديو أو ملف GIF إلى هنا. تبقى الملفات الأصلية في مجلداتها."));
+                L("Drop a photo or video here. Originals remain in their folders.","اسحب صورة أو فيديو إلى هنا. تبقى الملفات الأصلية في مجلداتها."));
             explanation.TextAlignment=TextAlignment.Center;empty.Children.Add(explanation);
             var pick=Btn(L("Choose files","اختيار ملفات"),async()=>await AddFiles((await Pick(true,Extensions)).Select(x=>x.Path)),true,"\uE8E5");
             pick.HorizontalAlignment=HorizontalAlignment.Center;
@@ -406,7 +407,7 @@ internal sealed partial class MainWindow
         text.Children.Add(Txt(w.Name,15,true,fg));
         var meta=Row(6);
         if(w.Star)meta.Children.Add(Glyph("\uE735",12));
-        meta.Children.Add(Glyph(w.Type=="image"?"\uEB9F":w.Type=="video"?"\uE768":"\uE91B",13));
+        meta.Children.Add(Glyph(w.Type=="image"?"\uEB9F":"\uE714",13));
         foreach(var g in meta.Children.OfType<FontIcon>())g.Foreground=Brush(muted);
         string quality=QualityLabel(w);
         meta.Children.Add(Txt(TypeName(w.Type)+(quality.Length==0?"":" · \u2066"+quality+"\u2069"),12,false,muted));

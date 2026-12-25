@@ -42,7 +42,8 @@ inline J initial() {
         {"theme", appearance_defaults::theme}, {"appearance", appearance_defaults::mode},
         {"workspacePalette", appearance_defaults::palette}, {"walls", J::object()},
         {"widgets", J::array()}, {"groups", J::array()},
-        {"docks", J::array()},   {"rules", J::array()}};
+        {"docks", J::array()},   {"rules", J::array()},
+        {"nexus", nexus::defaultConfig()}};
 }
 inline void loadState() {
     wchar_t file[32768];

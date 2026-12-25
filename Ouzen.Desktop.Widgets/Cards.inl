@@ -3,7 +3,7 @@ int shift=0;
 bool alternate=false;
 float pointerAngle=0;
 bool dots() const{return str(item,"face")=="dots";}
-bool card() const{return !dock&&!group && (item.contains("face")||str(item,"style","modern")=="modern");}
+bool card() const{return item.contains("face")||str(item,"style","modern")=="modern";}
 void matrix(Canvas &c,float left,float up,float width,float height,int count,int cols,float portion,int ink){
     if(!c.rt||width<5||height<5)return;
     float dx=width/cols,dy=height/((count+cols-1)/cols);

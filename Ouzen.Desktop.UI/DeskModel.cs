@@ -48,7 +48,7 @@ internal sealed partial class DeskModel : ObservableObject
     public event Action? Redraw;
     public IEnumerable<Wall> Filtered(IEnumerable<Wall>? source = null)
     {
-        var seq = (source ?? Walls).Where(w => (Filter == "all" || Filter == w.Type || Filter == "favorites" && w.Star || Filter == "live" && w.Type != "image") && (w.Name + " " + w.Category + " " + w.Type).Contains(Query, StringComparison.CurrentCultureIgnoreCase));
+        var seq = (source ?? Walls).Where(w => (w.Type == "image" || w.Type == "video") && (Filter == "all" || Filter == w.Type || Filter == "favorites" && w.Star) && (w.Name + " " + w.Category + " " + w.Type).Contains(Query, StringComparison.CurrentCultureIgnoreCase));
         return Sort switch
         {
             "az" => seq.OrderBy(w => w.Name),

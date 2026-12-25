@@ -14,7 +14,6 @@ internal static class Packages
         [".jpeg"] = [255, 216, 255],
         [".png"] = [137, 80, 78, 71, 13, 10, 26, 10],
         [".bmp"] = [66, 77],
-        [".gif"] = "GIF8"u8.ToArray(),
         [".webp"] = "RIFF"u8.ToArray(),
         [".mp4"] = "ftyp"u8.ToArray(),
         [".webm"] = [26, 69, 223, 163],

@@ -589,11 +589,13 @@ internal sealed partial class MainWindow
         double height=wide?Math.Clamp(root.ActualHeight*.60,290,465):Math.Clamp(root.ActualHeight*.34,205,300);
         var preview=HomePreview(height,out bool hasWallpaper,out bool hasWidgets);
         var display=vm.Displays.OfType<Obj>().FirstOrDefault(d=>d.B("primary"))??vm.Displays.OfType<Obj>().FirstOrDefault();
-        bool hasDock=S.A("docks").OfType<Obj>().Any(p=>HomePanelVisible(p,display,"docks"));
+        var nx=S.O("nexus");
+        int nexusCount=nx.A("docks").OfType<Obj>().Count(d=>d.B("enabled",true));
+        bool hasDock=nx.B("enabled")&&nexusCount>0;
         var actions=new[]{
-            HomeAction("ChangeWallpaper",L("Change wallpaper","تغيير الخلفية"),L("Choose a new desktop background.","اختر خلفية جديدة لسطح المكتب."),"\uEB9F",()=>Go("walls")),
+            HomeAction("ChangeWallpaper",L("Change wallpaper","تغيير الخلفية"),L("Choose a static or video background.","اختر خلفية ثابتة أو فيديو لسطح المكتب."),"\uEB9F",()=>Go("walls")),
             HomeAction("AddWidget",L("Edit widgets","تعديل الويدجت"),L("Add, remove and customize widgets.","إضافة أو إزالة وتخصيص الويدجت."),"\uECA5",()=>Go("widgets")),
-            HomeAction("Organize",L("PecoFence","بيكو فنس"),L("Arrange icons and apply smart layouts.","ترتيب الأيقونات وتطبيق تخطيطات ذكية."),"\uE81E",()=>Go("groups"))
+            HomeAction("Organize",L("PecoFence","بيكو فنس"),L("Open desktop organizer settings.","فتح إعدادات بيكو فنس لسطح المكتب."),"\uE81E",()=>Go("groups"))
         };
         var quick=Stack(10);quick.FlowDirection=Reading;
         var hero=Stack(2);hero.Margin=new Thickness(0,0,0,5);
@@ -619,8 +621,8 @@ internal sealed partial class MainWindow
             HomeToolStatus("Widgets",L("Widgets","الويدجت"),
                 hasWidgets?L("Enabled on display","مفعّلة على الشاشة"):L("None active","لا توجد مفعّلة"),
                 "\uECA5",L("Manage","إدارة"),hasWidgets,()=>Go("widgets")),
-            HomeToolStatus("Dock",L("Dock","الشريط"),
-                hasDock?L("Enabled on display","مفعّل على الشاشة"):L("Not active","غير مفعّل"),
+            HomeToolStatus("Dock",L("Nexus Dock","نيكسوس دوك"),
+                hasDock?L($"{nexusCount} dock(s) active",$"{nexusCount} شريط نشط"):L("Not active","غير مفعّل"),
                 "\uE952",L("Customize","تخصيص"),hasDock,()=>Go("dock"))
         },available>=Math.Max(690,700*zoom)?3:1,12);
         states.FlowDirection=Reading;items.Children.Add(states);
@@ -641,7 +643,7 @@ internal sealed partial class MainWindow
             p.Children.Add(CenterLabel(label,13,true));
             tools.Add(Tile(label,p,clicked,selected,11));
         }
-        Add("\uE7F4",L("Edit dock","تعديل الشريط"),()=>Go("dock"));
+        Add("\uE952",L("Nexus Dock","نيكسوس دوك"),()=>Go("dock"));
         Add("\uE790",L("Apply theme","تطبيق ثيم"),()=>Go("themes"));
         Add("\uE890",S.B("hideIcons")?L("Show icons","إظهار الأيقونات"):L("Hide icons","إخفاء الأيقونات"),
             ()=>Run(async()=>{S["hideIcons"]=!S.B("hideIcons");await Save();}),S.B("hideIcons"));

@@ -14,7 +14,6 @@ New-Item -Path $App -ItemType Directory -Force | Out-Null
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/Tests.csproj','-c','Release','--','Assets/Ouzen.png')
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/FileManagerFixtures/FileManagerFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/StudioFixtures/StudioFixtures.csproj','-c','Release')
-Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/DesktopMapFixtures/DesktopMapFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/InstalledWidgetFixtures/InstalledWidgetFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('run','--project','Ouzen.Desktop.Tests/DashboardFixtures/DashboardFixtures.csproj','-c','Release')
 Invoke-Checked 'dotnet' @('publish','Ouzen.Desktop.UI/Ouzen.Desktop.UI.csproj','-c','Release','-r','win-x64','--self-contained','true','-o',$App)
@@ -29,7 +28,7 @@ if ($NativeDirectory) {
     Invoke-Checked $Cxx @('-std=c++20','-O1','-IThirdParty','-static','Ouzen.Desktop.Tests/RulesTests.cpp','-o',"$Build\RulesTests.exe")
     Invoke-Checked "$Build\RulesTests.exe" @()
     Invoke-Checked 'windres' @('-I.','-i','Ouzen.Desktop.Core/Core.rc','-O','coff','-o',"$Build\core.res")
-    $Libs='user32 gdi32 shell32 ole32 oleaut32 uuid advapi32 comctl32 shlwapi wtsapi32 iphlpapi pdh dwmapi d2d1 dwrite d3d11 dxgi dcomp windowscodecs gdiplus mfuuid psapi shcore propsys winmm winhttp'
+    $Libs='user32 gdi32 shell32 ole32 oleaut32 uuid advapi32 comctl32 shlwapi wtsapi32 iphlpapi pdh dwmapi d2d1 dwrite d3d11 dxgi dcomp windowscodecs mfuuid psapi shcore propsys winmm winhttp'
     $Options=@('-std=c++20','-O1','-s','-static','-municode','-mwindows','-DUNICODE','-D_UNICODE','-IThirdParty','-I.','Ouzen.Desktop.Core/main.cpp',"$Build\core.res",'-o',"$App\Ouzen.Desktop.Core.exe")
     $Options+=$Libs.Split(' ') | ForEach-Object { "-l$_" }
     Invoke-Checked $Cxx $Options

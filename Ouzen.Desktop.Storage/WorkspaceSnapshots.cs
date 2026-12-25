@@ -15,7 +15,7 @@ internal static class WorkspaceSnapshots
         "workspaceAdaptiveGlass","workspaceCardRadius","workspaceSpacing","workspaceGlowColor","workspaceGlowIntensity",
         "quality","limit","rate","hardware","pauseFull","pauseBattery","pauseLock","pause","pauseWidgets","smartPerformance",
         "hideDock","hideIcons","iconSize","cursor","walls","playlist","interval","mute",
-        "widgets","groups","docks","custom","rules","profile","automatic"
+        "widgets","groups","docks","nexus","custom","rules","profile","automatic"
     ];
     public static JsonObject Capture(JsonObject source)
     {

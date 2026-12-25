@@ -1,6 +1,6 @@
 // An original liquid-metal orb with actual endpoint controls. No fake
 // transport, song title, artwork, favorite icon or playback source.
-control_strip::Audio discLiquidAudio{};
+widget_audio::Audio discLiquidAudio{};
 uint64_t discLiquidReadAt=0;
 void drawLiquidAudio(Canvas& c,int ink,int bg,int accent,bool preview){
     const bool dark=widgetDark(true);
@@ -11,9 +11,9 @@ void drawLiquidAudio(Canvas& c,int ink,int bg,int accent,bool preview){
     const float phase=preview?0.f:discMotion.update(ticks(),available,raw,level,motion);
     const auto now=ticks();
     if(!preview&&(!discLiquidReadAt||now-discLiquidReadAt>=1000)){
-        discLiquidAudio=control_strip::readAudio();discLiquidReadAt=now;
+        discLiquidAudio=widget_audio::readAudio();discLiquidReadAt=now;
     }
-    const auto audio=preview?control_strip::Audio{}:discLiquidAudio;
+    const auto audio=preview?widget_audio::Audio{}:discLiquidAudio;
     const float W=float(w),H=float(h),S=std::min(W,H);
     if(S<=0.f)return;
     const int outer=dark?0x2c3034:0xd8dcdf,well=dark?0x101317:0x8e9ba4,

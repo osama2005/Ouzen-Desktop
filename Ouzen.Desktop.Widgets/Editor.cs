@@ -4,7 +4,7 @@ internal sealed partial class MainWindow
 {
     readonly Stack<Obj> undo = new(), redo = new();
     string selectedId = "";
-    string Kind => vm.Page == "dock" ? "docks" : vm.Page;
+    string Kind => "widgets";
     static readonly (string id, string en, string ar, string glyph)[] Widgets = [
     ("weeklyweather","Seven-day weather","طقس سبعة أيام","\uE753"),("appointments","Local calendar and appointments","تقويم ومواعيد محلية","\uE787"),
     ("worldcities","Multi-city clocks","ساعات مدن متعددة","\uE774"),("powerdetail","Battery power and runtime","طاقة البطارية ووقت التشغيل","\uE850"),
@@ -23,7 +23,6 @@ internal sealed partial class MainWindow
  ("uptime","Uptime","وقت تشغيل النظام","\uE7E8"),("volume","Volume","الصوت","\uE767"),("clipboard","Clipboard preview","معاينة الحافظة","\uE77F"),
  ("recycle","Recycle Bin","سلة المحذوفات","\uE74D"),("disk","Disk I/O","قراءة وكتابة القرص","\uE958"),("text","Custom text","نص مخصص","\uE8D2"),
  ("world","World clock","ساعة عالمية","\uE774"),("actions","System actions","قفل وإعدادات وملفات","\uE713")];
-    static readonly string[] DockStyles = ["modern", "macOS", "minimal", "floating", "transparent", "glass", "compact", "rounded", "classic", "borderless", "keycaps", "ember", "prism"];
     static readonly string[] Styles = ["minimal", "classic", "modern", "transparent", "glass", "compact", "outline", "solid"];
     static readonly string[] Swatches = ["#222630", "#080808", "#F8F8F8", "#132943", "#131822", "#526879", "#252932", "#25121D", "#EAF1FB", "#342042", "#25272D", "#D96B24", "#ECA2B8"];
     Obj? CurrentPanel() => S.A(Kind).OfType<Obj>().FirstOrDefault(x => x.S("id") == selectedId);
@@ -119,21 +118,7 @@ internal sealed partial class MainWindow
                 return;
             v["text"] = t.Text;
         }
-        if (type == "dock")
-        {
-            v.A("items").Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
-            v["style"] = "modern";
-            v["edge"] = 10 + Math.Min(3, n) * 70;
-        }
-        if (type == "group")
-        {
-            var title = await Prompt(L("Group name", "اسم المجموعة"));
-            if (title == null)
-                return;
-            v["name"] = title;
-        }
-        if(Kind=="widgets"){widgetEditor=true;scroll.ChangeView(null,0,null,true);}
-        if(Kind=="docks") tab="general";
+        widgetEditor=true;scroll.ChangeView(null,0,null,true);
         selectedId = v.S("id");
         await Mutate(a => a.Add(v));
     }
@@ -166,80 +151,59 @@ internal sealed partial class MainWindow
     }
     void Panels()
     {
-        bool widgets=Kind=="widgets", dock=Kind=="docks";
-        if(!widgets&&!dock){
-            OrganizerControls();
-            if(!vm.Organizer.B("ready")||organizerLayoutStudio)DesktopMapSection();
-            if(vm.Organizer.B("active"))return;
-        }
         var array=S.A(Kind);
         var active=CurrentPanel()??array.OfType<Obj>().FirstOrDefault();
-        if(widgets&&!widgetEditor)
+        if(!widgetEditor)
         {
             WidgetLibrary();
             return;
         }
-        if(widgets)
+        WidgetSections(true,array.OfType<Obj>().Count());
+        if(active==null)
         {
-            WidgetSections(true,array.OfType<Obj>().Count());
-            if(active==null)
-            {
-                selectedId="";
-                var empty=Section(L("My widgets","الويدجت المضافة"),
-                    L("No widgets have been added yet. Open the library to choose a design.",
-                      "لم تضف أي ويدجت بعد. افتح المكتبة لاختيار تصميم."));
-                ButtonFull(empty,L("Browse widget library","تصفّح مكتبة الويدجت"),()=>{
-                    widgetEditor=false;tab="0";JumpTop();return Task.CompletedTask;
-                },true,"\uE710");
-                return;
-            }
+            selectedId="";
+            var empty=Section(L("My widgets","الويدجت المضافة"),
+                L("No widgets have been added yet. Open the library to choose a design.",
+                  "لم تضف أي ويدجت بعد. افتح المكتبة لاختيار تصميم."));
+            ButtonFull(empty,L("Browse widget library","تصفّح مكتبة الويدجت"),()=>{
+                widgetEditor=false;tab="0";JumpTop();return Task.CompletedTask;
+            },true,"\uE710");
+            return;
         }
-        if(active!=null)selectedId=active.S("id");
+        selectedId=active.S("id");
         var bar=new List<UIElement>();
-        if(widgets)
-            bar.Add(Act(L("Add widget","إضافة ويدجت"),()=>{widgetEditor=false;tab="0";JumpTop();},true,"\uE710"));
-        else
-            bar.Add(Btn(dock?L("Add dock","إضافة شريط"):L("New group","مجموعة جديدة"),()=>CreatePanel(dock?"dock":"group",dock?L("Dock","شريط التطبيقات"):L("Group","مجموعة")),true,"\uE710"));
+        bar.Add(Act(L("Add widget","إضافة ويدجت"),()=>{widgetEditor=false;tab="0";JumpTop();},true,"\uE710"));
         var back=IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo)));
         back.IsEnabled=undo.Count>0;
         var next=IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo)));
         next.IsEnabled=redo.Count>0;
         bar.Add(back);bar.Add(next);
-        if(active!=null)
-        {
-            int i=array.IndexOf(active);
-            var names=array.OfType<Obj>().Select((a,k)=>$"{k+1}  ·  "+a.S("name")).ToArray();
-            var pick=new ComboBox{Width=157,ItemsSource=names,SelectedIndex=i};
-            if(widgets)Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pick,"Ouzen.Widgets.ActivePanel");
-            pick.SelectionChanged+=(_,_)=>{if(!rendering && pick.SelectedIndex>=0 && pick.SelectedIndex<array.Count)
-                {selectedId=array[pick.SelectedIndex]!.AsObject().S("id"); Draw();}};
-            if(dock||widgets)bar.Add(pick);
-            bar.Add(IconBtn(active.B("enabled",true)?"\uE7B3":"\uED1A",active.B("enabled",true)?L("Hide","إخفاء"):L("Show","إظهار"),()=>Run(()=>Mutate(a=>a[i]!["enabled"]=!active.B("enabled",true)))));
-            if(!dock)
-                bar.Add(IconBtn(active.B("locked")?"\uE785":"\uE72E",active.B("locked")?L("Unlock","إلغاء القفل"):L("Lock","قفل"),()=>Run(()=>Mutate(a=>a[i]!["locked"]=!active.B("locked")))));
-            bar.Add(IconBtn("\uE8C8",L("Duplicate","تكرار"),()=>Run(async()=>{
-                var copy=active.Copy();selectedId=Access.Id();copy["id"]=selectedId;copy["x"]=active.I("x")+32;copy["y"]=active.I("y")+32;
-                copy["edge"]=active.I("edge",10)+64;copy["name"]=active.S("name")+" 2";await Mutate(a=>a.Add(copy));
-            })));
-            bar.Add(IconBtn("\uE74D",L("Remove","إزالة"),()=>Run(async()=>{
-                if(await Confirm(L("Remove this desktop item? The original files are preserved.","إزالة العنصر من سطح المكتب؟ تبقى ملفاتك الأصلية محفوظة.")))
-                {
-                    await Mutate(a=>a.RemoveAt(i));
-                }
-            })));
-        }
+        int i=array.IndexOf(active);
+        var names=array.OfType<Obj>().Select((a,k)=>$"{k+1}  ·  "+a.S("name")).ToArray();
+        var pick=new ComboBox{Width=157,ItemsSource=names,SelectedIndex=i};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pick,"Ouzen.Widgets.ActivePanel");
+        pick.SelectionChanged+=(_,_)=>{if(!rendering && pick.SelectedIndex>=0 && pick.SelectedIndex<array.Count)
+            {selectedId=array[pick.SelectedIndex]!.AsObject().S("id"); Draw();}};
+        bar.Add(pick);
+        bar.Add(IconBtn(active.B("enabled",true)?"\uE7B3":"\uED1A",active.B("enabled",true)?L("Hide","إخفاء"):L("Show","إظهار"),()=>Run(()=>Mutate(a=>a[i]!["enabled"]=!active.B("enabled",true)))));
+        bar.Add(IconBtn(active.B("locked")?"\uE785":"\uE72E",active.B("locked")?L("Unlock","إلغاء القفل"):L("Lock","قفل"),()=>Run(()=>Mutate(a=>a[i]!["locked"]=!active.B("locked")))));
+        bar.Add(IconBtn("\uE8C8",L("Duplicate","تكرار"),()=>Run(async()=>{
+            var copy=active.Copy();selectedId=Access.Id();copy["id"]=selectedId;copy["x"]=active.I("x")+32;copy["y"]=active.I("y")+32;
+            copy["name"]=active.S("name")+" 2";await Mutate(a=>a.Add(copy));
+        })));
+        bar.Add(IconBtn("\uE74D",L("Remove","إزالة"),()=>Run(async()=>{
+            if(await Confirm(L("Remove this desktop widget? The original files are preserved.","إزالة الويدجت من سطح المكتب؟ تبقى ملفاتك الأصلية محفوظة.")))
+            {
+                await Mutate(a=>a.RemoveAt(i));
+            }
+        })));
         heading.Children.Add(Strip(bar.ToArray()));
-        if(widgets&&active!=null)
-        {
-            EditPanel(active,false,true);
-            InstalledWidgets(active);
-            items.Children.Add(Txt(L("Desktop layout","تخطيط سطح المكتب"),17,true));
-            items.Children.Add(WidgetStage(active));
-            items.Children.Add(Hint(active.B("locked")?L("Unlock to move this widget.","ألغِ القفل لتغيير موقع الويدجت."):
-                L("Position and size are saved when you release the pointer. Use Undo to revert.","يُحفظ الموقع والحجم عند إفلات المؤشر. استخدم زر التراجع للعودة.")));
-        }
-        else if(dock)DockView(active);
-        else GroupView(active);
+        EditPanel(active,false,true);
+        InstalledWidgets(active);
+        items.Children.Add(Txt(L("Desktop layout","تخطيط سطح المكتب"),17,true));
+        items.Children.Add(WidgetStage(active));
+        items.Children.Add(Hint(active.B("locked")?L("Unlock to move this widget.","ألغِ القفل لتغيير موقع الويدجت."):
+            L("Position and size are saved when you release the pointer. Use Undo to revert.","يُحفظ الموقع والحجم عند إفلات المؤشر. استخدم زر التراجع للعودة.")));
     }
     StackPanel WidgetEditSection(StackPanel owner,string title,bool expanded,string automationId="")
     {
@@ -514,8 +478,8 @@ internal sealed partial class MainWindow
         }
         p=appearance;
         Line(p);
-        var styles = dock ? DockStyles : Styles;
-        var styleLabels = dock && Ar ? new[] {"حديث","ماك","بسيط","عائم","شفاف","زجاجي","مضغوط","مستدير","كلاسيكي","بلا حدود","مفاتيح فحمية","جمر برتقالي","زجاج طيفي"} : widget && Ar ? new[] {"بسيط","تقليدي","عصري","شفاف","زجاجي","مدمج","إطار","مصمت"} : styles;
+        var styles = Styles;
+        var styleLabels = widget && Ar ? new[] {"بسيط","تقليدي","عصري","شفاف","زجاجي","مدمج","إطار","مصمت"} : styles;
         Select(p, L("Style", "النمط"), styleLabels, Array.IndexOf(styles, o.S("style", "modern")), j =>
         {
             var style = styles[j];

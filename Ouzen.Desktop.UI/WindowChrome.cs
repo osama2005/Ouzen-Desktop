@@ -15,7 +15,8 @@ internal sealed partial class MainWindow
     FontIcon? captionAppearanceGlyph;
     TextBlock? captionAppearanceText;
     ColumnDefinition? captionLeft,captionRight;
-    TextBlock? captionTitle;
+    TextBlock? captionTitle,captionRouteText;
+    Border? captionRoutePill;
     Image? captionLogo;
     ThemeSettings? titleAccessibility;
     bool captionContrastSubscribed,captionContrastMessageAvailable,captionContrastRefreshPending;
@@ -60,6 +61,12 @@ internal sealed partial class MainWindow
             FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Foreground=Brush(LimeTheme.Foreground),
             VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
         identity.Children.Add(captionTitle);
+        captionRouteText=new TextBlock{Text="",FontFamily=new("Segoe UI"),FontSize=11,
+            FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Foreground=Brush(LimeTheme.Accent),
+            VerticalAlignment=VerticalAlignment.Center};
+        captionRoutePill=new Border{CornerRadius=new(8),Padding=new(8,2,8,2),Margin=new(4,0,0,0),
+            BorderThickness=new(1),VerticalAlignment=VerticalAlignment.Center,Child=captionRouteText,Visibility=Visibility.Collapsed};
+        identity.Children.Add(captionRoutePill);
         captionDrag.Children.Add(identity);
         Grid.SetColumn(captionDrag,1);
         captionBand.Children.Add(captionDrag);
@@ -249,7 +256,7 @@ internal sealed partial class MainWindow
                 QueueCaptionMetrics();
             }
 
-            var key=$"{caption}|{inactive}|{hover}|{pressed}|{RailHighlight}|{Ar}|{captionActive}|{AppearanceStyle.S("arabicTypeface")}";
+            var key=$"{caption}|{inactive}|{hover}|{pressed}|{RailHighlight}|{Ar}|{captionActive}|{vm.Page}|{AppearanceStyle.S("arabicTypeface")}";
             if(appliedCaptionPalette==key)return;
             titleBar.BackgroundColor=Colour(caption);
             titleBar.ForegroundColor=Colour(ink);
@@ -266,6 +273,16 @@ internal sealed partial class MainWindow
             captionBand!.Background=Brush(captionActive?caption:inactive);
             captionBand.BorderBrush=Brush(Tint(caption,ink,.19));
             captionTitle!.Foreground=Brush(ink);
+            if(captionRoutePill!=null&&captionRouteText!=null)
+            {
+                string routeLabel=RouteCaption(vm.Page);
+                captionRouteText.Text=routeLabel;
+                captionRouteText.Foreground=Brush(RailHighlight);
+                captionRouteText.FontFamily=ReadingFont(true);
+                captionRoutePill.Background=Brush(Tint(caption,RailHighlight,.16));
+                captionRoutePill.BorderBrush=Brush(RailHighlight,120);
+                captionRoutePill.Visibility=string.IsNullOrWhiteSpace(routeLabel)?Visibility.Collapsed:Visibility.Visible;
+            }
             if(captionDrag!.Children[0] is StackPanel identity)identity.HorizontalAlignment=Ar?HorizontalAlignment.Right:HorizontalAlignment.Left;
             captionAppearance!.Background=Brush(Tint(caption,"#FFFFFF",.10));
             captionAppearance.BorderBrush=Brush(Tint(caption,"#FFFFFF",.24));

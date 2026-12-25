@@ -135,7 +135,7 @@ wstring pick(bool wallpaper) {
     o.hwndOwner = host;
     o.lpstrFile = name;
     o.nMaxFile = 32768;
-    o.lpstrFilter = wallpaper ? L"Images & Video\0*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif;*.mp4;*.webm;*.mkv\0\0"
+    o.lpstrFilter = wallpaper ? L"Images & Video\0*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.mp4;*.webm;*.mkv\0\0"
                               : L"Files\0*.*\0\0";
     o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS;
     if (!GetOpenFileNameW(&o))
@@ -291,10 +291,8 @@ void build() {
         toggle("pauseWidgets", tr(L"Hide all widgets", L"إخفاء كل الويدجت"),
                tr(L"Show enabled widgets", L"إظهار الويدجت المفعّلة"));
     } else if (page == 3) {
-        add(tr(L"Add a file to the quick dock", L"إضافة ملف إلى الشريط السريع"), [] { shortcut(true); });
-        add(tr(L"Add a file to the quick group", L"إضافة ملف إلى مجموعة الوصول السريع"), [] { shortcut(false); });
-        toggle("hideDock", tr(L"Hide docks", L"إخفاء أشرطة التطبيقات"),
-               tr(L"Show docks", L"إظهار أشرطة التطبيقات"));
+        add(tr(L"Open Nexus Dock settings", L"فتح إعدادات نيكسوس دوك"), [] { fullRoute = 3; showFull(); });
+        add(tr(L"Open PecoFence organizer", L"فتح منظم بيكو فنس"), [] { fullRoute = 4; showFull(); });
         toggle("hideIcons", tr(L"Hide desktop icons", L"إخفاء أيقونات سطح المكتب"),
                tr(L"Show desktop icons", L"إظهار أيقونات سطح المكتب"));
     } else if (page == 4) {

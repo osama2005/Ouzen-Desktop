@@ -10,13 +10,13 @@ Your desktop, your rules. A free local-first desktop customization and organizat
 
 ## What's new
 
-- Cleaner, adaptive top navigation, compact motion, and default dark lime appearance. Existing preferences remain supported.
-- Clearer Home dashboard, grouped settings, consistent wallpaper previews and persistent static wallpaper on full exit.
+- Cohesive modern interface with a **floating bottom navigation dock & toolbar**, responsive wide/narrow layout, icon-badged page headers, and an active route pill in the title bar.
+- Clearer Home dashboard, grouped settings, **static & video-only wallpaper library** (GIF and separate live filter removed), and persistent static wallpaper on full exit.
 - 99 registered widget designs, including Material-inspired styles, independently customizable Arabic fonts and supported 1×1, 2×2 and 3×3 square presets.
-- Local calculated prayer times and next-prayer countdown: enter city, coordinates, fixed UTC offset and calculation/Asr convention. Update the offset manually when daylight-saving time changes. Compare calculated estimates with a trusted local mosque schedule.
-- Three additional dock styles and three optional interactive desktop control strips. Dock removal removes the shortcut from Ouzen only, not the Windows app.
+- Local calculated prayer times and next-prayer countdown: enter city, coordinates, fixed UTC offset and calculation/Asr convention.
+- **Nexus Dock**: full replacement inspired by Winstep Nexus with an interactive hover-magnification preview, live icon reflections, 10 built-in theme presets, 18 internal commands, 9 iconic live modules (Clock, CPU, RAM, Network, Disk, Battery, Recycle Bin, Calendar, Weather), Grid Stacks, Sub-Docks, Launch Pads, and scheduled alarms.
 - Two audio-reactive faces use the actual system output endpoint peak and temporal history. If no endpoint is available, the unavailable state is displayed; no spectrum, microphone, automatic playback or track-data claim.
-- Integrated full-page original PecoFence settings, opt-in automatic desktop icon grouping and guarded undo. No physical file moves or deletion through this organizer.
+- **PecoFence**: original native organizer settings appear inside the section behind a frosted blur when inactive and unlock clearly when PecoFence is enabled (legacy Layout Studio and virtual groups removed).
 - More organized file manager, local preview and panes; review actual file operations before applying.
 - Automatic update discovery, appearance and accessibility settings; update installation requires consent.
 
@@ -24,11 +24,11 @@ Your desktop, your rules. A free local-first desktop customization and organizat
 
 | Section | What you can do |
 |---|---|
-| Home | Preview and reach your desktop tools. |
-| Wallpapers | Import local media, then choose Set as Wallpaper. |
+| Home | Preview your desktop, check Nexus Dock status, and reach tools quickly. |
+| Wallpapers | Import a static image or video, then choose Set as Wallpaper. |
 | Widgets | Choose and personalize supported faces. |
-| Dock | Add, arrange and remove your Ouzen shortcuts. |
-| PecoFence | Use integrated native organizer options and optional automatic grouping. |
+| Nexus Dock | Configure floating docks, themes, effects, reflections, modules, and alarms. |
+| PecoFence | Enable the organizer to unblur and use the original PecoFence settings. |
 | Files | Browse and preview local files and manage panes. |
 | Settings | Appearance, language, motion, performance, backups and updates. |
 

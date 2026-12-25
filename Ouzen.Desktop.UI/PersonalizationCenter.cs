@@ -64,18 +64,6 @@ internal sealed partial class MainWindow
         // duplicates navigation or writes real desktop/widget preferences.
         var mini=Stack(Math.Clamp(WorkspaceContentSpacing*.48,4,11));
         mini.FlowDirection=Reading;
-        var miniRail=Row(5);
-        foreach(var (glyph,selected) in new[]{("\uE80F",true),("\uEB9F",false),("\uECA5",false),("\uE713",false)})
-        {
-            string fill=selected?WorkspacePrimaryFill:RailBase;
-            miniRail.Children.Add(new Border{Width=32,Height=26,CornerRadius=new(Math.Min(13,WorkspaceButtonRadius)),
-                Background=Brush(fill),Child=Symbol(glyph,12,selected?OnFill(fill):RailIconInk)});
-        }
-        mini.Children.Add(new Border{Background=Brush(RailBase),CornerRadius=new(Math.Min(14,WorkspaceTileRadius)),
-            Padding=new Thickness(6),Child=miniRail});
-        mini.Children.Add(new Border{Background=Brush(elevated),BorderBrush=Brush(border),BorderThickness=new(1),
-            CornerRadius=new(Math.Min(15,WorkspaceButtonRadius)),Padding=new Thickness(8,4,8,4),
-            Child=Pair(Txt(L("Search","البحث"),11,false,muted),Symbol("\uE721",13,muted))});
         var miniatureCards=new[]{L("Widgets","الويدجت"),L("Files","الملفات")}.Select(label=>
         {
             var block=Stack(4);
@@ -86,6 +74,19 @@ internal sealed partial class MainWindow
                 CornerRadius=new(Math.Min(16,WorkspaceTileRadius*.7)),Padding=new Thickness(8)};
         });
         mini.Children.Add(Across(miniatureCards,2,Math.Clamp(WorkspaceContentSpacing*.5,4,10)));
+        var miniRail=Row(5);
+        foreach(var (glyph,selected) in new[]{("\uE80F",true),("\uEB9F",false),("\uECA5",false),("\uE713",false)})
+        {
+            string fill=selected?WorkspacePrimaryFill:RailBase;
+            miniRail.Children.Add(new Border{Width=26,Height=22,CornerRadius=new(Math.Min(11,WorkspaceButtonRadius)),
+                Background=Brush(fill),Child=Symbol(glyph,11,selected?OnFill(fill):RailIconInk)});
+        }
+        var miniSearch=new Border{Background=Brush(elevated),BorderBrush=Brush(border),BorderThickness=new(1),
+            CornerRadius=new(Math.Min(12,WorkspaceButtonRadius)),Padding=new Thickness(6,2,6,2),
+            Child=Pair(Txt(L("Search","البحث"),10,false,muted),Symbol("\uE721",11,muted),4)};
+        mini.Children.Add(new Border{Background=Brush(RailBase),BorderBrush=Brush(border),BorderThickness=new(1),
+            CornerRadius=new(Math.Min(16,WorkspaceTileRadius)),Padding=new Thickness(6,4,6,4),
+            Child=Pair(miniRail,miniSearch,6)});
         var miniRoot=new Border{Child=mini,Background=Brush(Palette.Background),BorderBrush=Brush(border),
             BorderThickness=new(1),CornerRadius=new(Math.Min(18,WorkspaceTileRadius)),Padding=new Thickness(8),IsHitTestVisible=false};
         var miniatureTitle=Txt(L("Mini workspace preview","معاينة مصغّرة للواجهة"),13,true,fg,true);

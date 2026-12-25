@@ -93,9 +93,17 @@ int main() {
     settings["custom"] = J::array({J{{"name", "Study"}, {"base", "minimal"}}});
     expect(compute(settings, ctx, false).hideIcons, "custom inherits base");
     expect(snap(25, 8) == 24 && snap(-25, 8) == -24, "negative display offsets");
-    expect(video("A.MP4") && video("a.GIF") && still("hello.WeBP"), "media types");
+    expect(video("A.MP4") && !video("a.GIF") && !media("a.GIF") && still("hello.WeBP"), "media types");
     expect(!media("wall.jpg.exe") && !localPath("\\\\host\\file.jpg") && !localPath("C:\\bad:file.jpg"),
            "remote, stream and executable refused");
+    settings["nexus"] = ouzen::nexus::defaultConfig();
+    expect(valid(settings), "default nexus config valid");
+    settings["nexus"]["docks"][0]["theme"] = "nonexistent-theme";
+    expect(!valid(settings), "invalid nexus theme rejected");
+    settings["nexus"] = ouzen::nexus::defaultConfig();
+    settings["nexus"]["docks"][0]["items"].push_back(J{{"id", "bad"}, {"kind", "command"}, {"target", "evil.cmd"}});
+    expect(!valid(settings), "invalid nexus command rejected");
+    settings.erase("nexus");
     settings["walls"] = J{{"*", J{{"path", "C:\\ملف 01.png"}}}};
     expect(valid(settings), "Arabic file names");
     settings["walls"]["*"]["path"] = "D:\\app.exe";

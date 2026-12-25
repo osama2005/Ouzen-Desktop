@@ -348,6 +348,9 @@ internal sealed partial class MainWindow : Window
         if(vm.Page=="files"){await ReloadFilePanes();return;}
         await vm.Read(true);
         optionsId = "";
+        nexusDraft = null;
+        nexusDraftRevision = -1;
+        nexusDirty = false;
         Draw();
     }
     void Draw()
@@ -383,14 +386,12 @@ internal sealed partial class MainWindow : Window
             scroll.FlowDirection = items.FlowDirection = vm.Page is "walls" or "themes" ? FlowDirection.LeftToRight : Reading;
             ((ScrollViewer)inspector.Child).FlowDirection = details.FlowDirection = banner.FlowDirection = Reading;
             heading.FlowDirection = Reading;
-            rail.BorderBrush=Brush("#000000",0);
             var workspace=Find<Grid>("WorkspacePanel");
-            workspace.Background=WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.10)):Brush(palette.Background);
+            workspace.Background=Brush("#000000",0);
             workspace.BorderBrush=Brush(border);
             root.Language = Ar ? "ar" : "en-US";
 
-            root.Background = WorkspaceGradients?WorkspaceVeil(RailBase,Tint(RailBase,"#000000",.22)):Brush(RailBase);
-            rail.Background = Brush("#000000",0);
+            root.Background = WorkspaceGradients?WorkspaceVeil(palette.Background,Tint(palette.Background,palette.Surface,.12)):Brush(palette.Background);
             search.FontFamily=InterfaceFont;
             if(shell.Resources["ToggleSwitchFillOn"] is SolidColorBrush onFill)onFill.Color=Colour(WorkspaceAccent);
             if(shell.Resources["ToggleSwitchStrokeOn"] is SolidColorBrush onStroke)onStroke.Color=Colour(WorkspaceAccent);
@@ -413,9 +414,13 @@ internal sealed partial class MainWindow : Window
                     Dashboard();
                     break;
                 case "widgets":
-                case "dock":
-                case "groups":
                     Panels();
+                    break;
+                case "dock":
+                    NexusDockPage();
+                    break;
+                case "groups":
+                    PecoFencePage();
                     break;
                 case "themes":
                     Themes();

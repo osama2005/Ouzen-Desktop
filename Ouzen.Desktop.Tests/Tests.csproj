@@ -6,7 +6,8 @@
   <Nullable>enable</Nullable>
  </PropertyGroup>
  <ItemGroup>
-  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs;WindowLayoutFixtures/**/*.cs;QuickToolsFixtures/**/*.cs;StudioFixtures/**/*.cs;DesktopMapFixtures/**/*.cs;InstalledWidgetFixtures/**/*.cs;DashboardFixtures/**/*.cs;AdvancedWidgetFixtures/**/*.cs"/>
+  <Compile Remove="UpdaterFixtures/**/*.cs;FileManagerFixtures/**/*.cs;WindowLayoutFixtures/**/*.cs;QuickToolsFixtures/**/*.cs;StudioFixtures/**/*.cs;InstalledWidgetFixtures/**/*.cs;DashboardFixtures/**/*.cs;AdvancedWidgetFixtures/**/*.cs"/>
+  <Compile Include="../Ouzen.Desktop.NexusDock/NexusDockLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/Packages.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/AppearancePresetLogic.cs"/>
   <Compile Include="../Ouzen.Desktop.Themes/LimeTheme.cs"/>

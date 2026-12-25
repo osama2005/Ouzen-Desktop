@@ -34,7 +34,6 @@ internal sealed partial class MainWindow
 
     readonly DispatcherTimer organizerInlineTimer=new(){Interval=TimeSpan.FromMilliseconds(110)};
     Grid? organizerInlineSlot, organizerInlinePage;
-    bool organizerLayoutStudio;
     TextBlock? organizerInlineStatus;
     nint organizerInlineHost;
     bool organizerInlineShown,organizerInlineRequested,organizerInlineRequesting,organizerInlineClosing;
@@ -143,7 +142,6 @@ internal sealed partial class MainWindow
             heading.Visibility=Visibility.Visible;
             scroll.Visibility=Visibility.Visible;
         }
-        if(vm.Page!="groups"||!vm.Organizer.B("ready"))organizerLayoutStudio=false;
         organizerInlineTimer.Stop();
     }
     void ResetOrganizerInlineRetry()
@@ -151,7 +149,7 @@ internal sealed partial class MainWindow
         organizerInlineRequested=false;organizerInlineRequestAt=default;
     }
     bool InlineEligible=>!closed&&!minimized&&!modal&&!organizerInlineClosing&&vm.Page=="groups"&&
-        vm.Organizer.B("ready")&&!organizerLayoutStudio&&organizerInlinePage!=null&&organizerInlineSlot!=null;
+        vm.Organizer.B("ready")&&organizerInlinePage!=null&&organizerInlineSlot!=null;
 
     bool InlineHostVisible()=>InlineEligible&&organizerInlineHost!=0&&organizerInlineShown&&InlineVisible(organizerInlineHost);
     uint InlineEnginePid()=>uint.TryParse(vm.Organizer.S("pid"),out uint pid)?pid:0;

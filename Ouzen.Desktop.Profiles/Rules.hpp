@@ -9,6 +9,7 @@
 #include "ArabicFaces.hpp"
 #include "CollectionFaces.hpp"
 #include "../Ouzen.Desktop.Widgets/StudioLayout.hpp"
+#include "../Ouzen.Desktop.NexusDock/NexusModel.hpp"
 
 namespace ouzen {
 using J = nlohmann::json;
@@ -47,7 +48,7 @@ inline string extension(const string &file) {
     return pos == string::npos ? "" : lower(file.substr(pos));
 }
 inline bool video(const string &file) {
-    return contains({".mp4", ".mkv", ".webm", ".gif"}, extension(file));
+    return contains({".mp4", ".mkv", ".webm"}, extension(file));
 }
 inline bool still(const string &file) {
     return contains({".jpg", ".jpeg", ".bmp", ".png", ".webp"}, extension(file));
@@ -93,6 +94,8 @@ inline bool valid(const J &s) {
                 return false;
         }
     }
+    if (s.contains("nexus") && !nexus::validConfig(s["nexus"]))
+        return false;
     return true;
 }
 struct Context {

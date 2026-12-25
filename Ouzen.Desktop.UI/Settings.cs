@@ -357,12 +357,12 @@ internal sealed partial class MainWindow
             p.Children.Add(Btn(L("Restore Windows settings", "استعادة إعدادات ويندوز"), Restore));
             p.Children.Add(Btn(L("Reset engine preferences", "إعادة ضبط إعدادات المحرك"), async () =>
             {
-                if (!await Confirm(L("Remove widgets, docks, profiles and group definitions? Your files and media library are kept.", "إزالة الويدجت والأشرطة والأوضاع وتعريفات المجموعات؟ ستبقى ملفاتك والمكتبة.")))
+                if (!await Confirm(L("Remove widgets, Nexus Dock and profile definitions? Your files and media library are kept.", "إزالة الويدجت ونيكسوس دوك وتعريفات الأوضاع؟ ستبقى ملفاتك والمكتبة.")))
                     return;
                 await ChangeLogin(false, () => vm.Change("reset"));
                 Draw();
             }));
-            p.Children.Add(Btn(L("Exit Ouzen Desktop", "خروج من Ouzen Desktop"), async () => { if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen? Still wallpapers will remain. Live wallpapers and temporary desktop changes will stop.", "الخروج من أوزن؟ ستبقى الخلفيات الثابتة، وتتوقف الخلفيات المتحركة وتُستعاد تغييرات سطح المكتب المؤقتة."))) await ExitAll(); }));
+            p.Children.Add(Btn(L("Exit Ouzen Desktop", "خروج من Ouzen Desktop"), async () => { if (!S.B("confirmExit", true) || await Confirm(L("Exit Ouzen? Still wallpapers will remain. Video wallpapers and temporary desktop changes will stop.", "الخروج من أوزن؟ ستبقى الخلفيات الثابتة، وتتوقف خلفيات الفيديو وتُستعاد تغييرات سطح المكتب المؤقتة."))) await ExitAll(); }));
         }
         if (tab is "general" or "performance" or "updates")
             p.Children.Add(Btn(L("Save settings", "حفظ الإعدادات"), async () =>
@@ -407,9 +407,11 @@ internal sealed partial class MainWindow
         SideMenu(ids,names,["\uECA5","\uE962","\uE790"]);
         if(tab=="desktop")
         {
-        var example=new Obj();
-        foreach(string path in LocalShortcuts())example.A("items").Add(path);
-        items.Children.Add(DockPreview(example,153));
+        var dockCard=Stack(8);
+        dockCard.Children.Add(Pair(Txt(L("Desktop & Nexus Dock","سطح المكتب ونيكسوس دوك"),16,true),
+            Act(L("Open Nexus Dock","فتح نيكسوس دوك"),()=>Go("dock"),false,"\uE952")));
+        dockCard.Children.Add(Hint(L("Manage Windows desktop icons below, or open Nexus Dock to customize shortcuts, live reflections, modules and effects.","أدِر أيقونات سطح مكتب ويندوز أدناه، أو افتح نيكسوس دوك لتخصيص الاختصارات والانعكاسات الحية والوحدات والمؤثرات.")));
+        items.Children.Add(Box(dockCard,14));
         var p = Section(L("Desktop icons", "أيقونات سطح المكتب"));
         Toggle(p, L("Hide desktop icons", "إخفاء أيقونات سطح المكتب"), S.B("hideIcons"), v => Run(async () => { S["hideIcons"] = v; await Save(); }));
         int[] sizes = [0, 32, 48, 72, 96, 128];

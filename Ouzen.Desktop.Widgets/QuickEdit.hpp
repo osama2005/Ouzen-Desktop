@@ -2,7 +2,6 @@
 #include "WidgetEditModel.hpp"
 #include "WidgetPreset.hpp"
 #include "NativeMotion.hpp"
-#include "../Ouzen.Desktop.Dock/DesktopDockWindows.hpp"
 #include <cwchar>
 #include <cstdlib>
 
@@ -84,13 +83,8 @@ struct Editor {
     string id, type;
     J initial;
     bool rtl;
-    HWND dialog = nullptr,priorDesktop=nullptr;
-    bool isDock()const{return type=="dock";}
-    void restoreDesktopFocus(){
-        if(!isDock()||closing||!priorDesktop||GetForegroundWindow()!=dialog||!IsWindow(priorDesktop))return;
-        auto root=GetAncestor(priorDesktop,GA_ROOT);if(!root)root=priorDesktop;
-        if(root==desktop_dock::desktopHost()||root==GetShellWindow())SetForegroundWindow(priorDesktop);
-    }
+    HWND dialog = nullptr;
+    void restoreDesktopFocus(){}
     vector<Field> fields;
     vector<std::pair<int,HWND>> extras;
     HWND tabs[3]{};
@@ -114,11 +108,9 @@ struct Editor {
             SendMessageW(automatic->control,BM_GETCHECK,0,0)==BST_CHECKED,SendMessageW(locked->control,BM_GETCHECK,0,0)==BST_CHECKED);
     }
     void refreshSizePresets(){
-        if(isDock())return;
         for(int i=0;i<3;++i)if(sizePresets[i])EnableWindow(sizePresets[i],bool(preset(i+1)));
     }
     void chooseSizePreset(int slots){
-        if(isDock())return;
         auto fit=preset(slots);
         if(!fit)return;
         auto set=[&](const char* key,int value){if(auto f=field(key))SetWindowTextW(f->control,to_wstring(value).c_str());};
@@ -194,54 +186,7 @@ struct Editor {
         for(auto& f:fields){ShowWindow(f.control,f.page==n?SW_SHOWNA:SW_HIDE);if(f.caption)ShowWindow(f.caption,f.page==n?SW_SHOWNA:SW_HIDE);}
         for(auto [p,h]:extras)ShowWindow(h,p==n?SW_SHOWNA:SW_HIDE);
     }
-    void initDock(){
-        const bool replacement=desktop_dock::replacementRequested(initial);
-        SetWindowTextW(dialog,(wstring(l(L"Customize dock: ",L"تخصيص شريط أوزن: "))+wide(initial,"name","Dock")).c_str());
-        control(L"STATIC",l(L"Only your Ouzen dock changes. Windows shortcuts and applications stay untouched.",L"يتغيّر شريط أوزن فقط؛ تبقى اختصارات ويندوز والتطبيقات كما هي."),WS_VISIBLE|SS_LEFT,14,10,326,14);
-        const wchar_t* names[]={l(L"Appearance",L"المظهر"),l(L"Size and position",L"الحجم والموقع"),l(L"Behavior and clock",L"السلوك والساعة")};
-        for(int i=0;i<3;++i)tabs[i]=control(L"BUTTON",names[i],WS_VISIBLE|WS_TABSTOP|BS_AUTORADIOBUTTON|BS_PUSHLIKE|(i==0?WS_GROUP:0),14+i*111,27,105,19,100+i);
-        if(!replacement){
-            choice(0,"style",l(L"Style",L"النمط"),0,0,{"modern","macOS","minimal","floating","transparent","glass","compact","rounded","classic","borderless","keycaps","ember","prism"},
-                {l(L"Modern",L"حديث"),l(L"Mac",L"ماك"),l(L"Minimal",L"بسيط"),l(L"Floating",L"عائم"),l(L"Transparent",L"شفاف"),l(L"Glass",L"زجاجي"),l(L"Compact",L"مدمج"),l(L"Rounded",L"مستدير"),l(L"Classic",L"تقليدي"),l(L"Borderless",L"بلا حدود"),l(L"Charcoal keys",L"مفاتيح فحمية"),l(L"Orange ember",L"جمر برتقالي"),l(L"Prism glass",L"زجاج طيفي")},"modern");
-            number(0,"opacity",l(L"Opacity %",L"نسبة الظهور"),0,1,98,12,100);
-            number(0,"radius",l(L"Corners",L"الزوايا"),0,2,14,0,90);
-            check(0,"capsule",l(L"Capsule shape",L"شكل الكبسولة"),0,3);
-            check(0,"border",l(L"Border",L"الحدود"),0,4);
-            check(0,"shadow",l(L"Shadow",L"الظل"),0,5);
-            textField(0,"bg",l(L"Background color",L"لون الخلفية"),1,0,"",Kind::color);
-            textField(0,"fg",l(L"Text color",L"لون النص"),1,1,"",Kind::color);
-            label(0,l(L"Colors: #RRGGBB or blank for the default.",L"الألوان: ‎#RRGGBB‎ أو فارغ للقيمة الافتراضية."),14,206,333,28);
-            choice(1,"side",l(L"Position",L"الموقع"),1,0,{"bottom","top","left","right"},
-                {l(L"Bottom",L"أسفل"),l(L"Top",L"أعلى"),l(L"Left",L"يسار"),l(L"Right",L"يمين")},"bottom");
-            number(1,"edge",l(L"Distance from edge",L"المسافة من الحافة"),1,1,10,0,300);
-        }else label(0,l(L"Replacement stays opaque and at the Windows taskbar edge. Switch to desktop-only to restore Windows and edit floating styling.",L"يبقى وضع الاستبدال مصمتاً وعلى حافة شريط ويندوز. اختر سطح المكتب فقط لاستعادته وتعديل شكل الشريط العائم."),14,65,333,65);
-        number(1,"icon",l(L"Icon size",L"حجم الأيقونات"),0,0,38,16,128);
-        number(1,"spacing",l(L"Icon spacing",L"تباعد الأيقونات"),0,1,14,4,48);
-        choice(1,"labelMode",l(L"App names",L"أسماء التطبيقات"),0,2,{"always","hover","hidden"},
-            {l(L"Always",L"دائماً"),l(L"On hover",L"عند المرور"),l(L"Hidden",L"مخفي")},flag(initial,"labels")?"always":"hidden");
-        check(1,"zoom",l(L"Magnify on hover",L"تكبير عند المرور"),0,3,true);
-        check(2,"desktopOnly",l(L"Desktop only",L"سطح المكتب فقط"),0,0,true);
-        if(!replacement)check(2,"autohide",l(L"Auto-hide",L"إخفاء تلقائي"),0,1);
-        check(2,"running",l(L"Running apps",L"التطبيقات المفتوحة"),0,2,replacement);
-        check(2,"groupRunning",l(L"Group app windows",L"تجميع نوافذ التطبيق"),0,3,true);
-        check(2,"indicator",l(L"Running indicator",L"مؤشر التطبيقات"),0,4,true);
-        if(!replacement)check(2,"showClock",l(L"Show dock clock",L"إظهار ساعة الشريط"),1,0);
-        check(2,"clock12",l(L"12-hour clock",L"الساعة بنظام ١٢ ساعة"),1,1);
-        check(1,"reorderDrag",l(L"Drag to reorder favorites",L"اسحب لترتيب المفضلة"),0,4,true);
-        check(1,"separateRunning",l(L"Separate running apps",L"فصل التطبيقات المفتوحة"),0,5,true);
-        check(2,"windowPreview",l(L"Open windows preview",L"معاينة النوافذ المفتوحة"),1,2,false);
-        check(2,"thumbnailPreview",l(L"Allow safe live thumbnail",L"السماح بمعاينة آمنة مباشرة"),1,3,false);
-        if(!replacement)check(2,"quickSearch",l(L"Show search button",L"إظهار زر البحث"),1,4,false);
-        check(2,"showProgress",l(L"Opt-in download progress",L"تقدّم تنزيل مُبلّغ عنه"),1,5,false);
-        if(!replacement)choice(0,"controlStrip",l(L"Control strip",L"شريط التحكم"),1,2,
-            {"off","system","media","colorful"},{l(L"None",L"بلا شريط"),l(L"System",L"النظام"),l(L"Media",L"الوسائط"),l(L"Colorful",L"ملوّن")},"off");
-        label(2,l(L"Desktop-only keeps the normal Windows taskbar and never overlays apps. Drag normal local app shortcuts here to pin.",L"سطح المكتب فقط يُبقي شريط ويندوز ويمنع الظهور فوق التطبيقات. اسحب الاختصارات المحلية للتثبيت."),14,192,333,42);
-        control(L"BUTTON",l(L"Apply",L"تطبيق"),WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,178,243,78,20,IDOK);
-        control(L"BUTTON",l(L"Cancel",L"إلغاء"),WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,265,243,78,20,IDCANCEL);
-        showPage(0);
-    }
     void init() {
-        if(isDock()){initDock();return;}
         // Localized, conventional native controls, two airy columns and three
         // short task-focused pages. Current edits stay when switching pages.
         auto title=wstring(l(L"Customize: ",L"تخصيص: "))+wide(initial,"name",type);
@@ -395,16 +340,6 @@ struct Editor {
             changes[f.key]=std::move(value);
         }
         if(changes.empty())return true;
-        if(isDock()){
-            auto match=desktop_dock::find(state,id);
-            if(!match||safe||closing||!flag(state["docks"][*match],"enabled",true)){
-                MessageBoxW(dialog,l(L"This dock is no longer editable.",L"هذا الشريط لم يعد قابلاً للتعديل."),L"Ouzen Desktop",MB_OK|MB_ICONWARNING);return false;
-            }
-            const J old=state["docks"][*match];
-            if(!desktop_dock::merge(state,id,changes))return false;
-            try{saveState();}catch(...){state["docks"][*match]=old;throw;}
-            requestRefresh();return true;
-        }
         const auto match=widget_edit::find(state,id,type);
         if(!match || safe || closing || !flag(state["widgets"][*match],"enabled",true)){
             MessageBoxW(dialog,l(L"This widget is no longer editable. Close this editor and select it again.",L"هذا الويدجت لم يعد قابلاً للتعديل. أغلق هذه النافذة واختره مجدداً."),l(L"Widget settings",L"إعدادات الويدجت"),MB_OK|MB_ICONWARNING);
@@ -434,7 +369,7 @@ inline INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_COMMAND && HIWORD(wp)==BN_CLICKED){
             const int id=LOWORD(wp);
             if(id>=100&&id<=102){e->showPage(id-100);return TRUE;}
-            if(id>=210&&id<=212&&!e->isDock()){e->chooseSizePreset(id-209);return TRUE;}
+            if(id>=210&&id<=212){e->chooseSizePreset(id-209);return TRUE;}
             e->refreshSizePresets();
             if(id==IDCANCEL){e->restoreDesktopFocus();DestroyWindow(hwnd);return TRUE;}
             if(id==IDOK){if(e->apply()){e->restoreDesktopFocus();DestroyWindow(hwnd);}return TRUE;}
@@ -457,8 +392,7 @@ inline bool dispatch(MSG& msg){
     return active && active->dialog && IsWindow(active->dialog) && IsDialogMessageW(active->dialog,&msg);
 }
 inline void open(const J& widget,HWND sourceWindow){
-    const bool dock=str(widget,"type")=="dock";
-    const auto match=dock?desktop_dock::find(state,str(widget,"id")):widget_edit::find(state,str(widget,"id"),str(widget,"type"));
+    const auto match=widget_edit::find(state,str(widget,"id"),str(widget,"type"));
     if(safe||closing||!match)return;
     if(active && active->dialog && IsWindow(active->dialog)){
         if(active->id!=str(widget,"id"))
@@ -466,8 +400,7 @@ inline void open(const J& widget,HWND sourceWindow){
         SetForegroundWindow(active->dialog);return;
     }
     close();
-    active=std::make_unique<Editor>(state[dock?"docks":"widgets"][*match]);
-    if(dock&&desktop_dock::visibleOnDesktop())active->priorDesktop=GetForegroundWindow();
+    active=std::make_unique<Editor>(state["widgets"][*match]);
     // A standard zero-control dialog template; controls are created in
     // WM_INITDIALOG and scale using MapDialogRect and Segoe UI.
     vector<WORD> tmpl;
@@ -477,7 +410,7 @@ inline void open(const J& widget,HWND sourceWindow){
     dword(WS_EX_TOOLWINDOW|(active->rtl?WS_EX_LAYOUTRTL|WS_EX_RTLREADING:0));
     word(0);word(0);word(0);word(358);word(274);
     word(0);word(0);
-    for(auto c:wstring(dock?L"Ouzen Dock":L"Ouzen Widget"))word(WORD(c));word(0);
+    for(auto c:wstring(L"Ouzen Widget"))word(WORD(c));word(0);
     word(9);for(auto c:wstring(L"Segoe UI"))word(WORD(c));word(0);
     HWND hwnd=CreateDialogIndirectParamW(instance,reinterpret_cast<LPCDLGTEMPLATEW>(tmpl.data()),host,proc,reinterpret_cast<LPARAM>(active.get()));
     if(!hwnd||!IsWindow(hwnd)){close();return;}

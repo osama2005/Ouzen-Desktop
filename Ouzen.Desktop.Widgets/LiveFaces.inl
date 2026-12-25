@@ -96,7 +96,7 @@ void liveClick(int xPos, int yPos) {
             int ml=num(item,"amount",0,0,20000);
             item["amount"]=std::clamp(ml+(action==0?-250:250),0,20000);persist();
         }else if(face==Collection::liquidAudio&&action>=0){
-            if(discLiquidAudio.available)control_strip::invoke(action==0?control_strip::Action::volumeDown:action==1?control_strip::Action::mute:control_strip::Action::volumeUp);
+            if(discLiquidAudio.available)widget_audio::invoke(action==0?widget_audio::Action::volumeDown:action==1?widget_audio::Action::mute:widget_audio::Action::volumeUp);
             discLiquidReadAt=0;paint();
         }else if(collection_faces::audio(type)&&action>=0){
             J media={{"type","media"}};press(media,action,0);

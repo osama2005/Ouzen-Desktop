@@ -56,9 +56,9 @@ internal sealed partial class MainWindow
     {
         await vm.Read();
         if(args.Length==2&&args[0]=="settings"&&args[1]=="open-ui"&&!InlineHostVisible())
-            throw new InvalidOperationException(L("Return to Desktop Organization to load the integrated settings.","ارجع إلى تنظيم سطح المكتب لتحميل الإعدادات المدمجة."));
+            throw new InvalidOperationException(L("Return to Desktop Organization to load the integrated settings.","ارجع إلى بيكو فنس لتحميل الإعدادات المدمجة."));
         if(!vm.Organizer.B("ready"))
-            throw new InvalidOperationException(L("Enable Desktop Organization first.","فعّل تنظيم سطح المكتب أولًا."));
+            throw new InvalidOperationException(L("Enable PecoFence first.","فعّل بيكو فنس أولًا."));
         var exe=Path.Combine(AppContext.BaseDirectory,"OrganizerEngine","pecofence-cli.exe");
         var info=new ProcessStartInfo(exe){
             UseShellExecute=false, CreateNoWindow=true,
@@ -93,8 +93,8 @@ internal sealed partial class MainWindow
     async Task OrganizerLifecycle(bool start)
     {
         if(start&&!await Confirm(L(
-            "Enable PecoFence and automatically arrange eligible unassigned icons once? Existing Ouzen groups stay saved but temporarily hidden; locked or manually placed items stay where they are. A previous layout is saved before sorting. Files themselves are not moved.",
-            "تفعيل بيكو فنس وترتيب الأيقونات المؤهلة غير المصنفة تلقائيًا مرة واحدة؟ تبقى مجموعات أوزن محفوظة وتختفي مؤقتًا؛ تبقى العناصر المقفلة أو المرتبة يدويًا في مكانها. يُحفظ التخطيط السابق قبل الفرز، ولا تُنقل الملفات نفسها.")))return;
+            "Enable PecoFence and automatically arrange eligible unassigned icons once? Locked or manually placed items stay where they are. A previous layout is saved before sorting. Files themselves are not moved.",
+            "تفعيل بيكو فنس وترتيب الأيقونات المؤهلة غير المصنفة تلقائيًا مرة واحدة؟ تبقى العناصر المقفلة أو المرتبة يدويًا في مكانها. يُحفظ التخطيط السابق قبل الفرز، ولا تُنقل الملفات نفسها.")))return;
         if(!start) HideOrganizerInline();
         else { organizerActivationSnapshot="";organizerActivationMessage="";organizerActivationSuccess=false; }
         await vm.Change(start?"organizerStart":"organizerStop");
@@ -103,12 +103,7 @@ internal sealed partial class MainWindow
             await Task.Delay(300);
             await vm.Read();
             if(start&&vm.Organizer.B("ready")){
-                // This is the explicit Enable command only: do not auto-sort on
-                // startup, refresh, redraw, automatic polling or navigation.
                 await ArrangeOnExplicitActivation();
-                // The durable, visible inline result already reports success
-                // or uncertainty; avoid a duplicate global banner taking
-                // vertical space from the native settings at small sizes.
                 Draw();
                 return;
             }
@@ -116,97 +111,362 @@ internal sealed partial class MainWindow
                 organizerFences=new Arr();organizerActivationMessage="";organizerActivationSnapshot="";Draw();return;
             }
             if(start&&!vm.Organizer.B("active"))
-                throw new IOException(L("Desktop organizer closed before it became ready. Close any other standalone organizer and try again.",
-                    "أُغلق محرك تنظيم سطح المكتب قبل أن يجهز. أغلق أي منظّم مستقل آخر وحاول ثانية."));
+                throw new IOException(L("PecoFence closed before it became ready. Close any other standalone organizer and try again.",
+                    "أُغلق محرك بيكو فنس قبل أن يجهز. أغلق أي منظّم مستقل آخر وحاول ثانية."));
         }
         Draw();
-        Warn(L("Organizer transition is still pending. Refresh status in a moment.","تغيير حالة المنظّم لم يكتمل بعد. حدّث الحالة بعد قليل."));
+        Warn(L("PecoFence transition is still pending. Refresh status in a moment.","تغيير حالة بيكو فنس لم يكتمل بعد. حدّث الحالة بعد قليل."));
     }
     async Task OrganizerAction(params string[] args)
     {
         await OrganizerCli(args);
         await LoadOrganizerPanels();
     }
-    void OrganizerControls()
+
+    FrameworkElement BuildPecoBlurredSettingsPreview(bool active, bool canEnable, string statusNote)
     {
-        var engine=vm.Organizer;
-        var active=engine.B("active");
-        var ready=engine.B("ready");
-        // The page already has its own title. Keep its engine controls in a
-        // single compact strip so the real integrated settings are visible sooner.
-        var card=Stack(6);
-        bool inline=ready&&!organizerLayoutStudio;
-        if(!inline)items.Children.Add(Box(card,12));
-        string stateLabel=!engine.B("available")?L("Engine unavailable","ملفات المحرك غير متوفرة"):
-            engine.B("stopping")?L("Restoring desktop…","جارٍ استعادة سطح المكتب…"):
-            ready?L("Organizer active","المنظّم يعمل"):
-            active?L("Organizer starting…","جارٍ تشغيل المنظّم…"):
-            engine.B("conflict")?L("Another standalone organizer is open. Exit it first.","منظّم مستقل آخر مفتوح. أغلقه أولًا."):
-            L("Organizer off","المنظّم متوقف");
-        var stateText=Txt(stateLabel,16,true,fg,true);
-        AutomationProperties.SetAutomationId(stateText,"Ouzen.Organizer.State");
-        if(!inline)card.Children.Add(Pair(stateText,Symbol(ready?"\uE73E":"\uE946",19,ready?WorkspaceAccent:muted),8));
-        var toggleLabel=active?L("Stop organizer","إيقاف المنظّم"):L("Enable organizer","تفعيل المنظّم");
-        var toggle=Btn(toggleLabel,()=>OrganizerLifecycle(!active),!active,active?"\uE711":"\uE768");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(toggle,"Ouzen.Organizer.Toggle");
-        AutomationProperties.SetName(toggle,toggleLabel);
-        toggle.IsEnabled=active||engine.B("available")&&!engine.B("conflict")&&!vm.Safe;
-        var refresh=Btn(L("Refresh status","تحديث الحالة"),async()=>{
+        // Underlay: faithful visual preview of the original embedded PecoFence settings page.
+        var underlay = new Grid
+        {
+            FlowDirection = Reading,
+            Background = Brush(Palette.Background),
+            IsHitTestVisible = false,
+            Opacity = light ? 0.50 : 0.46,
+            ColumnSpacing = 12,
+            Padding = new Thickness(14)
+        };
+        underlay.ColumnDefinitions.Add(new() { Width = new GridLength(220) });
+        underlay.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+
+        // Sidebar matching the real PecoFence navigation
+        var sidePanel = Stack(8);
+        var brandRow = Row(8);
+        brandRow.Children.Add(new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(8),
+            Background = Brush(Tint(elevated, WorkspaceAccent, 0.22)),
+            Child = Symbol("\uE81E", 15, WorkspaceAccent)
+        });
+        brandRow.Children.Add(Txt("Ouzen Desktop", 14, true, fg));
+        sidePanel.Children.Add(brandRow);
+
+        var fakeSearch = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Background = Brush(elevated),
+            BorderBrush = Brush(border),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 7, 10, 7),
+            Child = Pair(Txt(L("Search settings", "ابحث في الإعدادات"), 12, false, muted), Symbol("\uE721", 13, muted), 6)
+        };
+        sidePanel.Children.Add(fakeSearch);
+
+        var navItems = new[]
+        {
+            (L("General", "عام"), "\uE713", true),
+            (L("Preview & Search", "المعاينة والبحث"), "\uE721", false),
+            (L("Fences", "اللوحات"), "\uE81E", false),
+            (L("Appearance", "المظهر"), "\uE790", false),
+            (L("Sorting Rules", "قواعد الفرز"), "\uE8CB", false),
+            (L("Tools", "الأدوات"), "\uE90F", false)
+        };
+        foreach (var (label, glyph, selected) in navItems)
+        {
+            var row = Row(9);
+            row.Children.Add(Symbol(glyph, 15, selected ? WorkspaceAccent : muted));
+            row.Children.Add(Txt(label, 13, selected, selected ? fg : muted));
+            sidePanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 9, 12, 9),
+                Background = Brush(selected ? Tint(surface, WorkspaceAccent, 0.14) : surface, selected ? (byte)255 : (byte)110),
+                BorderBrush = Brush(selected ? WorkspaceAccent : border, selected ? (byte)220 : (byte)80),
+                BorderThickness = new Thickness(1),
+                Child = row
+            });
+        }
+        var sideBox = new Border
+        {
+            CornerRadius = new CornerRadius(14),
+            Background = Brush(surface),
+            BorderBrush = Brush(border),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12),
+            Child = sidePanel
+        };
+        underlay.Children.Add(sideBox);
+
+        // Main settings content mock matching real PecoFence settings rows
+        var content = Stack(10);
+        content.Children.Add(Txt(L("General", "عام"), 19, true, fg));
+
+        Border MockSettingRow(string title, string glyph, FrameworkElement trailing)
+        {
+            var left = Row(10);
+            left.Children.Add(Symbol(glyph, 16, muted));
+            left.Children.Add(Txt(title, 13, true, fg));
+            return new Border
+            {
+                CornerRadius = new CornerRadius(12),
+                Background = Brush(surface),
+                BorderBrush = Brush(border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(14, 11, 14, 11),
+                Child = Pair(left, trailing, 12)
+            };
+        }
+
+        var colorDots = Row(6);
+        foreach (var hex in new[] { "#7A7E85", "#9B6EF3", "#E95D6A", "#F47E20", "#22B573", "#38BDF8" })
+            colorDots.Children.Add(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Brush(hex) });
+        content.Children.Add(MockSettingRow(L("Icon tinting", "تلوين الأيقونات"), "\uE790", colorDots));
+
+        content.Children.Add(MockSettingRow(
+            L("Tint intensity", "شدة تلوين الأيقونات"), "\uE9E9",
+            new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Brush(elevated),
+                BorderBrush = Brush(border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12, 5, 12, 5),
+                Child = Txt(L("Medium", "متوسطة"), 12, false, muted)
+            }));
+
+        content.Children.Add(MockSettingRow(
+            L("Blend icons with wallpaper", "دمج الأيقونات مع الخلفية"), "\uE706",
+            new Border { Width = 38, Height = 20, CornerRadius = new CornerRadius(10), Background = Brush(elevated), BorderBrush = Brush(border), BorderThickness = new Thickness(1) }));
+
+        content.Children.Add(MockSettingRow(
+            L("Show shortcut arrows", "إظهار أسهم الاختصارات"), "\uE71B",
+            new Border { Width = 38, Height = 20, CornerRadius = new CornerRadius(10), Background = Brush(WorkspaceAccent) }));
+
+        content.Children.Add(Txt(L("Desktop & Startup", "سطح المكتب وبدء التشغيل"), 14, true, muted));
+        content.Children.Add(MockSettingRow(
+            L("Windows desktop icons", "أيقونات سطح مكتب Windows"), "\uECA5",
+            new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Brush(elevated),
+                BorderBrush = Brush(border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12, 5, 12, 5),
+                Child = Txt(L("Hidden (recommended)", "مخفي (مستحسن)"), 12, false, muted)
+            }));
+
+        content.Children.Add(MockSettingRow(
+            L("Auto-arrange desktop fences", "ترتيب تلقائي للوحات سطح المكتب"), "\uE81E",
+            new Border { Width = 38, Height = 20, CornerRadius = new CornerRadius(10), Background = Brush(WorkspaceAccent) }));
+
+        Grid.SetColumn(content, 1);
+        underlay.Children.Add(content);
+
+        // Real WinUI 3 frosted blur overlay obscuring the original settings until activated
+        var blurOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            BorderBrush = Brush(border),
+            BorderThickness = new Thickness(1),
+            Background = new AcrylicBrush
+            {
+                TintColor = Colour(Palette.Background),
+                TintOpacity = light ? 0.52 : 0.64,
+                TintLuminosityOpacity = 0.72,
+                FallbackColor = Colour(Palette.Background, 215)
+            }
+        };
+
+        // Crisp centered activation card sitting above the blur
+        var card = Stack(12);
+        card.MaxWidth = 440;
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.VerticalAlignment = VerticalAlignment.Center;
+
+        var iconBadge = new Border
+        {
+            Width = 56,
+            Height = 56,
+            CornerRadius = new CornerRadius(18),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Background = Brush(Tint(elevated, WorkspaceAccent, 0.16)),
+            BorderBrush = Brush(WorkspaceAccent, 150),
+            BorderThickness = new Thickness(1),
+            Child = Symbol("\uE81E", 26, WorkspaceAccent)
+        };
+        card.Children.Add(iconBadge);
+
+        var title = Txt(L("Original PecoFence Settings", "إعدادات بيكو فنس الأصلية"), 21, true, fg, true);
+        title.TextAlignment = TextAlignment.Center;
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        card.Children.Add(title);
+
+        var desc = Hint(L(
+            "Enable PecoFence to reveal the original settings clearly and organize your desktop icons into virtual fences without moving your files.",
+            "فعّل بيكو فنس لتظهر الإعدادات الأصلية بوضوح وتنظّم أيقونات سطح المكتب في لوحات افتراضية دون نقل ملفاتك."));
+        desc.TextAlignment = TextAlignment.Center;
+        card.Children.Add(desc);
+
+        if (active)
+        {
+            var loading = Row(10);
+            loading.HorizontalAlignment = HorizontalAlignment.Center;
+            loading.Children.Add(new ProgressRing { IsActive = true, Width = 22, Height = 22, Foreground = Brush(WorkspaceAccent) });
+            loading.Children.Add(Txt(L("Starting PecoFence settings…", "جارٍ تجهيز إعدادات بيكو فنس…"), 14, true, fg));
+            card.Children.Add(loading);
+        }
+        else
+        {
+            var enable = Btn(L("Enable PecoFence", "تفعيل بيكو فنس"), () => OrganizerLifecycle(true), true, "\uE768");
+            enable.HorizontalAlignment = HorizontalAlignment.Center;
+            enable.MinHeight = 44;
+            enable.Padding = new Thickness(24, 8, 24, 8);
+            enable.IsEnabled = canEnable;
+            AutomationProperties.SetAutomationId(enable, "Ouzen.Organizer.EnableOverlay");
+            card.Children.Add(enable);
+
+            if (!canEnable && statusNote.Length > 0)
+            {
+                var note = Hint(statusNote);
+                note.TextAlignment = TextAlignment.Center;
+                card.Children.Add(note);
+            }
+        }
+
+        var promptBox = new Border
+        {
+            CornerRadius = new CornerRadius(20),
+            Background = Brush(surface, 242),
+            BorderBrush = Brush(NeonEdge(border, 0.45)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(28, 24, 28, 24),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = card
+        };
+        AutomationProperties.SetAutomationId(promptBox, "Ouzen.Organizer.BlurredPrompt");
+
+        var container = new Grid { CornerRadius = new CornerRadius(16), FlowDirection = Reading };
+        container.Children.Add(new Border { CornerRadius = new CornerRadius(16), Background = Brush(Palette.Background), Child = underlay });
+        container.Children.Add(blurOverlay);
+        container.Children.Add(promptBox);
+        AutomationProperties.SetAutomationId(container, "Ouzen.Organizer.BlurredSettings");
+        return container;
+    }
+
+    void PecoFencePage()
+    {
+        var engine = vm.Organizer;
+        var active = engine.B("active");
+        var ready = engine.B("ready");
+        bool canEnable = engine.B("available") && !engine.B("conflict") && !vm.Safe;
+
+        string stateLabel = !engine.B("available") ? L("Engine files unavailable", "ملفات المحرك غير متوفرة") :
+            engine.B("stopping") ? L("Restoring desktop…", "جارٍ استعادة سطح المكتب…") :
+            ready ? L("PecoFence active", "بيكو فنس يعمل") :
+            active ? L("Starting PecoFence…", "جارٍ تشغيل بيكو فنس…") :
+            engine.B("conflict") ? L("Another standalone organizer is open. Exit it first.", "منظّم مستقل آخر مفتوح. أغلقه أولًا.") :
+            vm.Safe ? L("Leave Safe mode before enabling PecoFence.", "أوقف الوضع الآمن قبل تفعيل بيكو فنس.") :
+            L("PecoFence off", "بيكو فنس متوقف");
+
+        var controlBar = Stack(6);
+        var headerRow = new Grid { FlowDirection = Reading, ColumnSpacing = 10 };
+        headerRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        headerRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+
+        var stateBadge = Row(8);
+        stateBadge.Children.Add(new Border
+        {
+            Width = 10,
+            Height = 10,
+            CornerRadius = new CornerRadius(5),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brush(ready ? WorkspaceAccent : active ? "#F5A623" : muted)
+        });
+        var stateText = Txt(stateLabel, 15, true, fg, true);
+        AutomationProperties.SetAutomationId(stateText, "Ouzen.Organizer.State");
+        stateBadge.Children.Add(stateText);
+        headerRow.Children.Add(stateBadge);
+
+        var controls = Row(8);
+        var toggleLabel = active ? L("Stop PecoFence", "إيقاف بيكو فنس") : L("Enable PecoFence", "تفعيل بيكو فنس");
+        var toggle = Btn(toggleLabel, () => OrganizerLifecycle(!active), !active, active ? "\uE711" : "\uE768");
+        AutomationProperties.SetAutomationId(toggle, "Ouzen.Organizer.Toggle");
+        AutomationProperties.SetName(toggle, toggleLabel);
+        toggle.IsEnabled = active || canEnable;
+        controls.Children.Add(toggle);
+
+        var refresh = Btn(L("Refresh status", "تحديث الحالة"), async () =>
+        {
             await vm.Read();
             ResetOrganizerInlineRetry();
             Draw();
-        },false,"\uE72C");
-        AutomationProperties.SetAutomationId(refresh,"Ouzen.Organizer.Refresh");
-        AutomationProperties.SetName(refresh,L("Refresh status","تحديث الحالة"));
-        if(inline){
-            var layout=Btn(L("Layout studio","استوديو الترتيب"),()=>{
-                organizerLayoutStudio=true;JumpTop();return Task.CompletedTask;
-            },false,"\uE7F4");
-            AutomationProperties.SetAutomationId(layout,"Ouzen.Organizer.LayoutStudio");
-            AutomationProperties.SetName(layout,L("Layout studio","استوديو الترتيب"));
-            card.Children.Add(Strip(stateText,toggle,refresh,layout));
-        }else{
-            if(ready){
-                var settings=Btn(L("Organizer settings","إعدادات بيكو فنس"),()=>{
-                    organizerLayoutStudio=false;JumpTop();return Task.CompletedTask;
-                },true,"\uE713");
-                AutomationProperties.SetAutomationId(settings,"Ouzen.Organizer.SettingsPage");
-                AutomationProperties.SetName(settings,L("Organizer settings","إعدادات بيكو فنس"));
-                card.Children.Add(Strip(toggle,refresh,settings));
-            }else card.Children.Add(Strip(toggle,refresh));
+        }, false, "\uE72C");
+        AutomationProperties.SetAutomationId(refresh, "Ouzen.Organizer.Refresh");
+        AutomationProperties.SetName(refresh, L("Refresh status", "تحديث الحالة"));
+        controls.Children.Add(refresh);
+
+        var startSwitch = new ToggleSwitch
+        {
+            IsOn = S.B("organizerStartup"),
+            OnContent = L("Start with Ouzen", "تشغيل مع أوزن"),
+            OffContent = L("Start with Ouzen", "تشغيل مع أوزن"),
+            MinWidth = 0,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(startSwitch, L("Start organizer when Ouzen starts", "تشغيل المنظّم عند بدء أوزن"));
+        startSwitch.Toggled += (_, _) =>
+        {
+            if (rendering) return;
+            bool v = startSwitch.IsOn;
+            Run(async () => { var draft = S.Copy(); draft["organizerStartup"] = v; await Save(draft); });
+        };
+        controls.Children.Add(startSwitch);
+
+        var controlsScroll = Strip(controls);
+        Grid.SetColumn(controlsScroll, 1);
+        headerRow.Children.Add(controlsScroll);
+        controlBar.Children.Add(Box(headerRow, 10));
+
+        if (ready && organizerActivationMessage.Length > 0)
+        {
+            var message = Txt(organizerActivationMessage, 13, true, organizerActivationSuccess ? WorkspaceAccent : fg, true);
+            message.MaxLines = 2;
+            message.TextTrimming = TextTrimming.CharacterEllipsis;
+            AutomationProperties.SetAutomationId(message, "Ouzen.Organizer.ActivationResult");
+            AutomationProperties.SetName(message, organizerActivationMessage);
+            if (Guid.TryParse(organizerActivationSnapshot, out _))
+            {
+                var restore = Btn(L("Undo automatic arrangement", "تراجع عن الترتيب التلقائي"), RestoreActivationLayout, false, "\uE7A7");
+                AutomationProperties.SetAutomationId(restore, "Ouzen.Organizer.ActivationUndo");
+                AutomationProperties.SetName(restore, L("Undo automatic arrangement", "تراجع عن الترتيب التلقائي"));
+                controlBar.Children.Add(Pair(message, restore, 8));
+            }
+            else controlBar.Children.Add(message);
         }
-        // Keep the persistent startup option available in the normal Layout
-        // Studio and inactive page rather than consuming a full native row.
-        if(!inline)Toggle(card,L("Start organizer when Ouzen starts","تشغيل المنظّم عند بدء أوزن"),S.B("organizerStartup"),v=>Run(async()=>{
-            var draft=S.Copy();draft["organizerStartup"]=v;await Save(draft);
-        }));
-        if(!active){
-            card.Children.Add(Hint(L("Enable the organizer to edit all its settings here. Saved Ouzen groups remain available below while it is off.",
-                "فعّل المنظّم لتحرير إعداداته هنا. تبقى مجموعات أوزن المحفوظة متاحة أدناه أثناء إيقافه.")));
+
+        if (ready)
+        {
+            // Mount the real native PecoFence WebView2 settings cleanly in full page.
+            AddOrganizerInline(controlBar);
             return;
         }
-        if(!ready)return;
-        if(organizerActivationMessage.Length>0){
-            var message=Txt(organizerActivationMessage,13,true,organizerActivationSuccess?WorkspaceAccent:fg,true);
-            if(inline){message.MaxLines=2;message.TextTrimming=TextTrimming.CharacterEllipsis;}
-            AutomationProperties.SetAutomationId(message,"Ouzen.Organizer.ActivationResult");
-            AutomationProperties.SetName(message,organizerActivationMessage);
-            if(Guid.TryParse(organizerActivationSnapshot,out _)){
-                var restore=Btn(L("Undo automatic arrangement","تراجع عن الترتيب التلقائي"),RestoreActivationLayout,false,"\uE7A7");
-                AutomationProperties.SetAutomationId(restore,"Ouzen.Organizer.ActivationUndo");
-                AutomationProperties.SetName(restore,L("Undo automatic arrangement","تراجع عن الترتيب التلقائي"));
-                card.Children.Add(Pair(message,restore,8));
-            }else card.Children.Add(message);
-        }
-        if(!inline){
-            card.Children.Add(Hint(L("Manual file operations in a desktop fence affect actual files, just as in Explorer.",
-                "إجراءات الملفات اليدوية داخل اللوحات تؤثر في الملفات الفعلية مثل مستكشف ويندوز.")));
-            return;
-        }
-        // The toolbar's explicit Layout Studio route keeps all monitor
-        // editor, templates, startup, warning and layout undo controls
-        // reachable. Leave only lifecycle and activation result/undo above
-        // the real native full-page settings, even at 135% text scaling.
-        AddOrganizerInline(card);
+
+        // Inactive or starting: display original PecoFence settings behind a frosted blur.
+        var page = new Grid { FlowDirection = Reading, RowSpacing = 10 };
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        page.Children.Add(controlBar);
+
+        var preview = BuildPecoBlurredSettingsPreview(active, canEnable, stateLabel);
+        Grid.SetRow(preview, 1);
+        page.Children.Add(preview);
+
+        Grid.SetRow(page, 1);
+        heading.Visibility = Visibility.Collapsed;
+        scroll.Visibility = Visibility.Collapsed;
+        body.Children.Add(page);
+        organizerInlinePage = page;
     }
 }

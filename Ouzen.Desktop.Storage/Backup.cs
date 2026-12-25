@@ -138,6 +138,7 @@ internal static class Backup
                             Require(value is JsonValue);
                 }
             }
+            else if (key == "nexus") NexusDockLogic.ValidateNexus(v!.AsObject());
             else if(key==AppShortcutLogic.Key)ShortcutMap(v);
             else if(key=="workspaceGlowColor")
                 Require(v is JsonValue glowColor&&glowColor.TryGetValue<string>(out var choice)&&

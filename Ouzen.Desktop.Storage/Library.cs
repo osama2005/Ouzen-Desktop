@@ -7,7 +7,6 @@ internal record Wall(string Path, string Name, string Type, string Resolution, s
     public static string Kind(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".mp4" or ".mkv" or ".webm" => "video",
-        ".gif" => "gif",
         ".jpg" or ".jpeg" or ".bmp" or ".png" or ".webp" => "image",
         _ => ""
     };

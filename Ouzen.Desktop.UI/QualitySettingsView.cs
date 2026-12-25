@@ -97,7 +97,7 @@ internal sealed partial class MainWindow
         Line(p);
         var motion=Toggle(p,L("Reduce page and widget motion","تقليل حركة الصفحات والويدجت"),draft.B("reduceMotion"),v=>draft["reduceMotion"]=v);
         AutomationProperties.SetAutomationId(motion,"Ouzen.Accessibility.Motion");
-        var dock=Toggle(p,L("Reduce dock motion","تقليل حركة شريط التطبيقات"),draft.B("reduce"),v=>draft["reduce"]=v);
+        var dock=Toggle(p,L("Reduce Nexus Dock motion","تقليل حركة نيكسوس دوك"),draft.B("reduce"),v=>draft["reduce"]=v);
         AutomationProperties.SetAutomationId(dock,"Ouzen.Accessibility.Dock");
         var sound=Toggle(p,L("Interface sounds","أصوات الواجهة"),draft.B("uiSounds"),v=>draft["uiSounds"]=v);
         AutomationProperties.SetAutomationId(sound,"Ouzen.Accessibility.Sounds");

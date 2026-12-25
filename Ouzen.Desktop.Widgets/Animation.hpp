@@ -23,7 +23,7 @@ inline void pace() {
                 moving = true;
         }
     for(auto& p:all)if(p->nativeMotionPending()){
-        if(!motionAllowed(p->dock)||p->hidden||!p->window||!p->smartEligible()){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
+        if(!motionAllowed()||p->hidden||!p->window||!p->smartEligible()){try{p->frameNativeMotion(now);}catch(const std::exception& e){logError(e.what());}}
         else nativeMoving=true;
     }
     const bool onlyNative=nativeMoving&&!moving&&!audio;

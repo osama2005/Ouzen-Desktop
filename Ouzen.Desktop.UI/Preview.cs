@@ -70,32 +70,46 @@ internal sealed partial class MainWindow
             overlay.Children.Clear();
             double dx = overlay.ActualWidth / Math.Max(1, display.I("width", 1920)) * display.I("dpi", 96) / 96;
             double dy = preview.Height / Math.Max(1, display.I("height", 1080)) * display.I("dpi", 96) / 96;
-            foreach (string kind in new[] { "groups", "widgets", "docks" })
+            foreach (var v in (vm.Safe || vm.Active == "gaming" || S.B("pauseWidgets")) ? Enumerable.Empty<Obj>() : S.A("widgets").OfType<Obj>())
             {
-                if (vm.Safe || vm.Active == "gaming" || (kind == "widgets" && S.B("pauseWidgets")) || (kind == "docks" && S.B("hideDock")))
+                if (!v.B("enabled", true) || (v.S("screen") != "" && v.S("screen") != display.S("id")) || (v.S("profile") != "" && v.S("profile") != vm.Active))
                     continue;
-                foreach (var v in S.A(kind).OfType<Obj>())
+                double width = Math.Min(overlay.ActualWidth, Math.Max(48, v.I("width", 260) * dx)), height = Math.Clamp(v.I("height", 120) * dy, 20, 210);
+                double x = v.I("x", 25) * dx, y = v.I("y", 25) * dy;
+                string label = v.S("type") == "clock" ? DateTime.Now.ToString("HH:mm") : v.S("name");
+                var text = Txt(label, 11, true, v.S("fg", "#FFFFFF"));
+                text.HorizontalAlignment = HorizontalAlignment.Center;
+                text.TextAlignment = TextAlignment.Center;
+                var b = new Border { Background = Brush(v.S("bg", "#1E2430"), 208), Width = width, Height = height, CornerRadius = new(5), Child = text };
+                Canvas.SetLeft(b, Math.Clamp(x, 0, Math.Max(0, overlay.ActualWidth - width)));
+                Canvas.SetTop(b, Math.Clamp(y, 0, Math.Max(0, preview.Height - height)));
+                overlay.Children.Add(b);
+            }
+            if (!vm.Safe && vm.Active != "gaming" && S["nexus"] is Obj nx && nx.B("enabled"))
+            {
+                foreach (var v in nx.A("docks").OfType<Obj>())
                 {
-                    if (!v.B("enabled", true) || (v.S("screen") != "" && v.S("screen") != display.S("id")) || (v.S("profile") != "" && v.S("profile") != vm.Active))
+                    if (!v.B("enabled", true) || (v.S("screen") != "" && v.S("screen") != display.S("id")))
                         continue;
-                    double width = Math.Min(overlay.ActualWidth, Math.Max(48, v.I("width", 260) * dx)), height = Math.Clamp(v.I("height", 120) * dy, 20, 210);
-                    double x = v.I("x", 25) * dx, y = v.I("y", 25) * dy;
-                    string label = v.S("type") == "clock" ? DateTime.Now.ToString("HH:mm") : v.S("name");
-                    if (kind == "docks")
+                    var edge = v.S("edge", "bottom");
+                    bool vertical = edge is "left" or "right";
+                    var count = Math.Clamp(v.A("items").Count, 1, 12);
+                    double width = vertical ? 24 : count * 17 + 16;
+                    double height = vertical ? count * 17 + 16 : 24;
+                    double x = edge == "left" ? 8 : edge == "right" ? overlay.ActualWidth - width - 8 : (overlay.ActualWidth - width) / 2;
+                    double y = edge == "top" ? 8 : edge == "bottom" ? preview.Height - height - 8 : (preview.Height - height) / 2;
+                    var b = new Border
                     {
-                        var side = v.S("side", "bottom");
-                        bool vertical = side is "left" or "right";
-                        var count = Math.Clamp(v.A("items").Count, 1, 10);
-                        width = vertical ? 24 : count * 17 + 14;
-                        height = vertical ? count * 17 + 14 : 22;
-                        x = side == "left" ? 8 : side == "right" ? overlay.ActualWidth - width - 8 : (overlay.ActualWidth - width) / 2;
-                        y = side == "top" ? 8 : side == "bottom" ? preview.Height - height - 8 : (preview.Height - height) / 2;
-                        label = string.Join(vertical ? "\n" : " ", Enumerable.Repeat("▪", count));
-                    }
-                    var text = Txt(label, 11, true, v.S("fg", "#FFFFFF"));
-                    text.HorizontalAlignment = HorizontalAlignment.Center;
-                    text.TextAlignment = TextAlignment.Center;
-                    var b = new Border { Background = Brush(v.S("bg", "#1E2430"), 208), Width = width, Height = height, CornerRadius = new(5), Child = text };
+                        Background = Brush(v.S("backgroundColor", "#181C24"), 215),
+                        BorderBrush = Brush(v.S("accentColor", WorkspaceAccent), 180),
+                        BorderThickness = new Thickness(1),
+                        Width = width,
+                        Height = height,
+                        CornerRadius = new CornerRadius(10),
+                        Child = Txt(string.Join(vertical ? "\n" : " ", Enumerable.Repeat("▪", count)), 10, true, v.S("accentColor", "#E8FF39"))
+                    };
+                    ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
+                    ((TextBlock)b.Child).VerticalAlignment = VerticalAlignment.Center;
                     Canvas.SetLeft(b, Math.Clamp(x, 0, Math.Max(0, overlay.ActualWidth - width)));
                     Canvas.SetTop(b, Math.Clamp(y, 0, Math.Max(0, preview.Height - height)));
                     overlay.Children.Add(b);

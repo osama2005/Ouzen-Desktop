@@ -5,7 +5,7 @@
 #include "../Ouzen.Desktop.Organizer/Shortcut.hpp"
 #include "../Ouzen.Desktop.Profiles/WorkspaceRuntime.hpp"
 #include "../Ouzen.Desktop.Widgets/Surface.hpp"
-#include "../Ouzen.Desktop.Organizer/DesktopMap.hpp"
+#include "../Ouzen.Desktop.NexusDock/NexusEngine.hpp"
 #include "TrayStyle.hpp"
 #include "../Ouzen.Desktop.Updater/GitHub.hpp"
 
@@ -34,8 +34,10 @@ void installTray() {
         SetTimer(host, TrayRetryTimer, 5000, nullptr);
 }
 inline bool measuring() {
+    const J &nx = get(state, "nexus");
     return metricWant("cpu") || metricWant("ram") || metricWant("battery") || metricWant("gpu") || metricWant("network") || metricWant("disk") ||
-           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace") || metricWant("ref_island_cpu") || metricWant("ref_ram_grid") || metricWant("ref_net_grid") || metricWant("ref_battery_island") || metricWant("soft_battery_pill") || metricWant("soft_resource_dial");
+           metricWant("storage") || metricWant("rings") || metricWant("dial") || metricWant("trace") || metricWant("stream") || metricWant("instrument") || metricWant("terminaltrace") || metricWant("ref_island_cpu") || metricWant("ref_ram_grid") || metricWant("ref_net_grid") || metricWant("ref_battery_island") || metricWant("soft_battery_pill") || metricWant("soft_resource_dial") ||
+           nexus::wantsMetric(nx, "cpu") || nexus::wantsMetric(nx, "ram") || nexus::wantsMetric(nx, "net") || nexus::wantsMetric(nx, "disk") || nexus::wantsMetric(nx, "battery");
 }
 inline void updateTimers() {
     bool live = !walls::movies.empty();
@@ -47,7 +49,7 @@ inline void updateTimers() {
             live = true;
     bool periodic =
         std::any_of(panels::all.begin(), panels::all.end(), [](const auto &p) {
-            return periodicPanel(p->item)||(panels::smartEnabled()&&!p->dock&&!p->group&&liveFace(p->type));
+            return periodicPanel(p->item)||(panels::smartEnabled()&&liveFace(p->type));
         });
     bool needsVideo =
         live && !safe && !flag(state, "pause") && policy.base != "gaming" && policy.base != "battery";
@@ -78,6 +80,7 @@ inline void refresh(bool force) {
     walls::apply(force);
     lastTimeAppearancePhase=timeAppearancePhase(state,ctx.minute,safe);
     panels::rebuild(force);
+    nexus::rebuild(force);
     workspace::syncKeys();
     updateTimers();
     updates::schedule();
@@ -99,6 +102,7 @@ void heartbeatTick() {
     if (measuring()&&panels::smartMetricsAllowed())
         metrics.collect(false);
     panels::tick();
+    nexus::tick();
     updateTimers();
     int minutes = num(state, "interval", 0, 0, 10080);
     if (!policy.pause && minutes > 0 && !get(state, "playlist").empty() && walls::schedulePicture(ctx.minute).empty()) {
@@ -152,8 +156,6 @@ void commit(J changed,bool wallpaperIntent=false) {
 }
 J response(const J &msg) {
     string cmd = str(msg, "cmd");
-    if(cmd=="desktopMap")return desktop_map::snapshot();
-    if(cmd=="desktopMapApply"){commit(desktop_map::patch(msg));return desktop_map::snapshot();}
     if(cmd=="workspaceStatus") return workspace::status();
     if(cmd=="workspaceRetryKeys"){
         workspace::syncKeys(true);
@@ -304,7 +306,7 @@ void menu() {
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     add(4, L"Pause wallpapers", L"إيقاف الخلفيات المتحركة", flag(state, "pause"));
     add(5, L"Pause widgets", L"إيقاف الويدجت", flag(state, "pauseWidgets"));
-    add(6, L"Hide docks", L"إخفاء شريط التطبيقات", flag(state, "hideDock"));
+    add(6, L"Hide Nexus Dock", L"إخفاء نيكسوس دوك", flag(state, "hideDock"));
     add(7, L"Hide desktop icons", L"إخفاء أيقونات سطح المكتب", flag(state, "hideIcons"));
     vector<string> names = {"desktop", "gaming", "work", "night", "anime", "minimal", "battery"};
     vector<wstring> labels =
@@ -381,6 +383,7 @@ inline void shutdownApp() {
     organizer::stopForExit();
     walls::cancelRetry();
     panels::clear();
+    nexus::clear();
     // Still pictures are installed through Windows IDesktopWallpaper. Keep
     // that system-owned wallpaper (and our original-wallpaper backup) across
     // both explicit exit and WM_ENDSESSION. Only destroy live media surfaces.
@@ -393,8 +396,6 @@ inline void shutdownApp() {
     shell::appearance(true);
     metrics.close();
     walls::desktop.Reset();
-    if (walls::gdip)
-        Gdiplus::GdiplusShutdown(walls::gdip);
     KillTimer(host, TrayRetryTimer);
     Shell_NotifyIconW(NIM_DELETE, &tray);
     trayInstalled = false;
@@ -455,6 +456,8 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ipc::dispatch(response);
             return 0;
         case WM_HOTKEY:
+            if (nexus::handleHotkey(wp))
+                return 0;
             if(workspace::registered && !ctx.locked && !safe &&
                 (wp==workspace::PrevHotkey || wp==workspace::NextHotkey)){
                 auto next=state;
@@ -473,6 +476,8 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if(wp==organizer::PollTimer && organizer::poll())refresh(true);
             if(wp==86)panels::animate();
+            if(wp==nexus::AnimTimerId)nexus::animate();
+            if(wp==nexus::PollTimerId)nexus::tick();
             if(wp==71)updates::timer();
             if(wp==72)updates::finish(tray,trayInstalled);
             if (wp == 1)
@@ -608,7 +613,6 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int) {
     using namespace ouzen;
     instance = h;
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
-    if(!wcsncmp(args,L"--watch-bar ",12))return taskbar::watch(args);
     if(!wcscmp(args,L"--release-check")) {
         try{return static_cast<int>(updates::query());}catch(...){return 1;}
     }
