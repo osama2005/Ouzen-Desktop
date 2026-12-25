@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
         if (closed) return;
         if(Environment.GetEnvironmentVariable("OUZEN_CHECK_NOTICE")=="1")
         {
-            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.13.0";
+            var expected=Environment.GetEnvironmentVariable("OUZEN_CHECK_EXPECTED_VERSION")??"1.14.0";
             if(!Notice.IsOpen || Notice.ActionButton==null || !Notice.Message.Contains(expected))
                 throw new InvalidOperationException("Missing release notice");
             Program.Log("Release notification passed "+(Ar?"AR":"EN"));
@@ -187,6 +187,13 @@ internal sealed partial class MainWindow
         if(S.A("widgets").Count!=widgets)throw new InvalidOperationException("Widget cleanup");
         await Press(L("Nexus Dock","نيكسوس دوك"));
         await Capture("Dock");
+        nexusTab = "appearance"; Draw();
+        await Capture("Dock-Themes");
+        nexusTab = "modules"; Draw();
+        await Capture("Dock-Modules");
+        nexusTab = "effects"; Draw();
+        await Capture("Dock-Effects");
+        nexusTab = "content"; Draw();
         await Press(L("PecoFence","بيكو فنس"));
         await Capture("Groups");
         foreach(var (index,name) in new[]{(5,"Themes"),(6,"Personalization"),(7,"Profiles"),(8,"Monitor"),(9,"Settings"),(10,"About")})

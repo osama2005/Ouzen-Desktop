@@ -136,7 +136,7 @@ internal static class Program
             var token = args.FirstOrDefault(a => a.StartsWith("--ready=", StringComparison.Ordinal))?[8..];
             if (token is { Length: > 0 and < 48 } && token.All(c => char.IsAsciiDigit(c) || c == '.'))
                 eventName = @"Local\Ouzen.Desktop.Ready." + token;
-            Log("1.13.0 x64 managed entry");
+            Log("1.14.0 x64 managed entry");
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("Fatal " + e.ExceptionObject);
             ReleaseMessage = RegisterWindowMessage("Ouzen.Desktop.ReleaseChanged.1");
             NavMessage = RegisterWindowMessage("Ouzen.Desktop.Navigate.1");
