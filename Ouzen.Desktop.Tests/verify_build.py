@@ -1,5 +1,5 @@
 from pathlib import Path
-import hashlib, pefile, sys, xml.etree.ElementTree as ET, json, re, subprocess, os, zipfile
+import hashlib, pefile, sys, xml.etree.ElementTree as ET, json, re, subprocess, os, zipfile, shutil
 p=Path("artifacts/app")
 files={f.relative_to(p).as_posix():f for f in p.rglob('*') if f.is_file()}
 names={s.lower() for s in files}
@@ -49,21 +49,25 @@ for path,digest in expected.items():
   assert pe.FILE_HEADER.Machine==0x8664,path
   pe.close()
 print("Verified pinned PecoFence source/patch identity, exact x64 component files and complete engine licenses.")
-setup=Path("Ouzen.Desktop.Installer/Setup.nsi").read_text()
-assert setup.count("CreateShortCut ")==4
-assert all('OuzenDesktop.exe' in line for line in setup.splitlines() if 'CreateShortCut ' in line or 'MUI_FINISHPAGE_RUN "' in line)
-assert '--quick' in setup and '--full' in setup
+setup=Path("Ouzen.Desktop.Installer/Setup.nsi").read_text("utf-8")
+shortcuts=[line for line in setup.splitlines() if 'CreateShortCut ' in line]
+assert len(shortcuts)==5,len(shortcuts)
+assert sum('OuzenDesktop.exe' in line for line in shortcuts)==4
+assert sum('Ouzen.Desktop.Core.exe' in line and '--safe' in line for line in shortcuts)==1
+assert all('OuzenDesktop.exe' in line for line in setup.splitlines() if 'MUI_FINISHPAGE_RUN "' in line)
+assert '--quick' in setup and '--full' in setup and '--safe' in setup
 dll=files['Ouzen.Desktop.UI.dll'].read_bytes()
 assert b'WindowsAppRuntime_EnsureIsLoaded' in dll and b'UndockedRegFreeWinRTCS' not in dll
 assert any(n.endswith('.pri') and n.startswith(('ouzen', 'resources')) for n in names) and b'InitializeComponent' in dll
 shell=ET.parse("Ouzen.Desktop.UI/Shell.xaml")
-refs=re.findall(r'Find<\w+>\("(\w+)"\)',Path("Ouzen.Desktop.UI/MainWindow.cs").read_text())
+refs=re.findall(r'Find<\w+>\("(\w+)"\)',Path("Ouzen.Desktop.UI/MainWindow.cs").read_text("utf-8"))
 namesX={e.attrib.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name') for e in shell.iter()}
 assert not set(refs)-namesX,set(refs)-namesX
 print('XAML structure and',len(refs),'view lookups verified in source, compiled XAML resource index present.')
 assert not any(name.startswith(('assets/covers/', 'assets/themes/', 'assets/wallpapers/', 'ouzen.desktop.tests/screens/')) for name in names)
 print('Verified local fonts, no sample media')
-icons=subprocess.check_output(['identify','-format','%w ',files['Assets/Ouzen.ico']]).decode().split()
+identify_cmd=['magick','identify'] if shutil.which('magick') else ['identify']
+icons=subprocess.check_output([*identify_cmd,'-format','%w ',str(files['Assets/Ouzen.ico'])]).decode().split()
 assert '16' in icons and '256' in icons
 print('ICO sizes',icons)
 print('Run directory',len(files),'files',sum(f.stat().st_size for f in files.values()),'bytes')
