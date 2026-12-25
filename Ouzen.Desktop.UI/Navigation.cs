@@ -108,7 +108,7 @@ internal sealed partial class MainWindow
         // design. Language controls physical reading order; captions remain
         // Windows-owned and are entirely outside this client navigation row.
         double outside=WorkspaceDensity=="compact"?10:16;
-        bool wideBottom=width>=1080;
+        bool wideBottom=width>=1220;
         var divider=Find<Border>("BottomDockDivider");
         var toolbar=Find<Grid>("Toolbar");
         var searchBox=Find<Grid>("SearchBox");
@@ -127,7 +127,7 @@ internal sealed partial class MainWindow
         {
             Grid.SetRow(toolbar,0);Grid.SetColumn(toolbar,3);Grid.SetColumnSpan(toolbar,1);
             toolbar.Margin=new Thickness(0);
-            searchBox.MinWidth=145;searchBox.MaxWidth=Math.Clamp(width*.16,165,225);
+            searchBox.MinWidth=140;searchBox.MaxWidth=Math.Clamp(width*.13,150,195);
         }
         else
         {
@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
         var routes=AllRailRoutes().ToArray();
         var primary=routes.Where(x=>!x.Pinned).ToArray();
         var secondary=routes.Where(x=>x.Pinned).ToArray();
-        double reservedUtility=wideBottom?Math.Clamp(width*.16,165,225)+195:0;
+        double reservedUtility=wideBottom?Math.Clamp(width*.13,150,195)+415:0;
         double navAvailable=Math.Max(280,width-reservedUtility);
         var metrics=VisualDesignLogic.Navigation(navAvailable,outside,primary.Length+1,collapsed,
             WorkspaceDensity=="compact",zoom,WorkspaceIconSize);
@@ -290,7 +290,7 @@ internal sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search,search.PlaceholderText);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(search,"Ouzen.Toolbar.Search");
         search.Background = Brush(elevated);
-        search.Padding = Ar ? new Thickness(36,2,13,3) : new Thickness(13,2,36,3);
+        search.Padding = new Thickness(13,2,36,3);
         search.BorderBrush = Brush(border);
         search.Foreground = Brush(fg);
         search.CornerRadius = new CornerRadius(16);

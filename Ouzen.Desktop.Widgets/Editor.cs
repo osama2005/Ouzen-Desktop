@@ -162,6 +162,13 @@ internal sealed partial class MainWindow
         if(active==null)
         {
             selectedId="";
+            if(undo.Count>0||redo.Count>0)
+            {
+                var emptyBar=new List<UIElement>();
+                if(undo.Count>0)emptyBar.Add(IconBtn("\uE7A7",L("Undo","تراجع"),()=>Run(()=>Step(undo,redo))));
+                if(redo.Count>0)emptyBar.Add(IconBtn("\uE7A6",L("Redo","إعادة"),()=>Run(()=>Step(redo,undo))));
+                heading.Children.Add(Strip(emptyBar.ToArray()));
+            }
             var empty=Section(L("My widgets","الويدجت المضافة"),
                 L("No widgets have been added yet. Open the library to choose a design.",
                   "لم تضف أي ويدجت بعد. افتح المكتبة لاختيار تصميم."));
