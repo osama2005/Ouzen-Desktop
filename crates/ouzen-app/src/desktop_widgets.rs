@@ -52,6 +52,7 @@ mod imp {
             lang: Language,
             telemetry: TelemetrySnapshot,
             work_area: Rect,
+            snap_grid: i32,
         },
         Tick(TelemetrySnapshot),
         Shutdown,
@@ -94,6 +95,7 @@ mod imp {
         lang: Language,
         telemetry: TelemetrySnapshot,
         work_area: Rect,
+        snap_grid: i32,
         evt_tx: Sender<WidgetEvent>,
         drag_id: Option<String>,
         drag_start_cursor: (i32, i32),
@@ -145,6 +147,7 @@ mod imp {
                 lang: Language::Ar,
                 telemetry: TelemetrySnapshot::default(),
                 work_area: Rect::default(),
+                snap_grid: 16,
                 evt_tx,
                 drag_id: None,
                 drag_start_cursor: (0, 0),
@@ -175,12 +178,14 @@ mod imp {
                             lang,
                             telemetry,
                             work_area,
+                            snap_grid,
                         } => {
                             state.visible = visible;
                             state.theme = theme;
                             state.lang = lang;
                             state.telemetry = telemetry;
                             state.work_area = work_area;
+                            state.snap_grid = snap_grid;
                             sync_widgets(&mut state, widgets);
                         }
                         WidgetCommand::Tick(telemetry) => {
@@ -456,7 +461,7 @@ mod imp {
                 }
                 for i in 0..5 {
                     let px = pad_x + 20 + ((inner_w - 40) * i) / 4;
-                    let col = if i == 2 { (acc_r, acc_g, acc_b) } else { border_rgb };
+                    let col = if i as usize == state.telemetry.next_prayer_index { (acc_r, acc_g, acc_b) } else { border_rgb };
                     fill_circle(&mut buf, tw, th, px as f32, line_y as f32, 4.5, col, 0.95);
                 }
             }
@@ -835,8 +840,13 @@ mod imp {
                         if state.drag_moved {
                             let mut rc = RECT::default();
                             let _ = GetWindowRect(hwnd, &mut rc);
-                            let snapped_x = snap_coord(rc.left + GLOW_PAD, 16);
-                            let snapped_y = snap_coord(rc.top + GLOW_PAD, 16);
+                            let raw_x = rc.left + GLOW_PAD;
+                            let raw_y = rc.top + GLOW_PAD;
+                            let (snapped_x, snapped_y) = if state.snap_grid > 0 {
+                                (snap_coord(raw_x, state.snap_grid), snap_coord(raw_y, state.snap_grid))
+                            } else {
+                                (raw_x, raw_y)
+                            };
                             if let Some(ww) = state.widgets.get_mut(&did) {
                                 ww.widget.x = snapped_x;
                                 ww.widget.y = snapped_y;

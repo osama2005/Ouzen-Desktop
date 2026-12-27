@@ -37,8 +37,9 @@ one-time arrangement again. A profile with no matching available routes
 reports no eligible icons rather than generating replacement groups.
 
 The changes isolate settings and logs, use an Ouzen-only IPC pipe, retain the
-original mutual exclusion with standalone PecoFence, require the owning Ouzen
-core process, and stop gracefully when Ouzen stops. PecoFence's independent
+original mutual exclusion with standalone PecoFence, require the owning
+`OuzenDesktop.exe` process, discover the visible inline host child through
+`top_level_windows()`, and stop gracefully when Ouzen stops. PecoFence's independent
 startup, usage statistics, updater, and automatic plugin checks are disabled.
 Plugin browsing/install remains an explicit user action. File operations
 initiated by the user in a native fence retain the original PecoFence semantics.

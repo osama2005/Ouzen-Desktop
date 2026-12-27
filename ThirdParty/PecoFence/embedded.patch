@@ -846,7 +846,7 @@ index b409cee..91e274f 100644
 -                "PecoFence",
 +                "Ouzen Desktop",
 diff --git a/crates/app/src/main.rs b/crates/app/src/main.rs
-index d0a8c35..9ca1e86 100644
+index d0a8c35..3269876 100644
 --- a/crates/app/src/main.rs
 +++ b/crates/app/src/main.rs
 @@ -29,0 +30,79 @@ mod settings_host;
@@ -941,7 +941,7 @@ index d0a8c35..9ca1e86 100644
 @@ -352,0 +440,8 @@ fn main() -> Result<()> {
 +    let Some(owner) = ouzen_owner_pid() else { return Ok(()) };
 +    let Ok(exe) = std::env::current_exe() else { return Ok(()) };
-+    let Some(expected) = exe.parent().and_then(|p| p.parent()).map(|p| p.join("Ouzen.Desktop.Core.exe")) else { return Ok(()) };
++    let Some(expected) = exe.parent().and_then(|p| p.parent()).map(|p| p.join("OuzenDesktop.exe")) else { return Ok(()) };
 +    let Some(actual) = pecofence_platform::process::image_path(owner) else { return Ok(()) };
 +    if !actual.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy()) {
 +        return Ok(());
@@ -968,7 +968,7 @@ index 041e63c..c2fddf4 100644
 -            .title("PecoFence search")
 +            .title("Ouzen Desktop — Search")
 diff --git a/crates/app/src/settings_host.rs b/crates/app/src/settings_host.rs
-index bc07f48..5b92a6e 100644
+index bc07f48..df2432d 100644
 --- a/crates/app/src/settings_host.rs
 +++ b/crates/app/src/settings_host.rs
 @@ -21,2 +21,32 @@ use windows_webview::{Controller, Environment, EnvironmentOptions, WebView};
@@ -983,9 +983,9 @@ index bc07f48..5b92a6e 100644
 +/// settings window. The engine itself is already owner-verified at startup.
 +pub(crate) fn ouzen_settings_parent() -> Option<HWND> {
 +    let exe = std::env::current_exe().ok()?;
-+    let expected = exe.parent()?.parent()?.join("Ouzen.Desktop.UI.exe");
++    let expected = exe.parent()?.parent()?.join("OuzenDesktop.exe");
 +    let mut found = None;
-+    for root in desktop::windows_of_class("WinUIDesktopWin32WindowClass") {
++    for root in desktop::top_level_windows() {
 +        let pid = desktop::window_pid(root);
 +        let Some(actual) = pecofence_platform::process::image_path(pid) else { continue; };
 +        if !actual.to_string_lossy().eq_ignore_ascii_case(&expected.to_string_lossy()) { continue; }

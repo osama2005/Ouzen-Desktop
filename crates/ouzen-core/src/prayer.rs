@@ -92,6 +92,16 @@ pub enum PrayerName {
 }
 
 impl PrayerName {
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Fajr => 0,
+            Self::Dhuhr => 1,
+            Self::Asr => 2,
+            Self::Maghrib => 3,
+            Self::Isha => 4,
+        }
+    }
+
     pub fn label(self, ar: bool) -> &'static str {
         match (self, ar) {
             (Self::Fajr, true) => "الفجر",

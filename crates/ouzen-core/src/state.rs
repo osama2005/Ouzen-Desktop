@@ -1,16 +1,24 @@
 use crate::json::{self, Json};
-use crate::theme::{Language, ThemeMode};
+use crate::theme::{self, Language, MotionMode, ThemeMode};
 use crate::widgets::{default_widgets, WidgetInstance};
 use std::fs;
 use std::path::Path;
+
+pub const ALLOWED_TABS: &[&str] = &["widgets", "smooth", "pecofence", "settings"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppState {
     pub version: u32,
     pub language: Language,
     pub theme: ThemeMode,
+    pub accent_color: String,
+    pub neon_intensity: u32,
+    pub motion_mode: MotionMode,
     pub start_with_windows: bool,
+    pub close_to_tray: bool,
+    pub snap_grid: i32,
     pub pecofence_startup: bool,
+    pub smooth_startup: bool,
     pub widgets_visible: bool,
     pub active_tab: String,
     pub widgets: Vec<WidgetInstance>,
@@ -19,15 +27,28 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             language: Language::Ar,
             theme: ThemeMode::Dark,
+            accent_color: "#FF5900".to_string(),
+            neon_intensity: 55,
+            motion_mode: MotionMode::Smooth,
             start_with_windows: false,
+            close_to_tray: true,
+            snap_grid: 16,
             pecofence_startup: false,
+            smooth_startup: false,
             widgets_visible: true,
             active_tab: "widgets".to_string(),
             widgets: default_widgets(true),
         }
+    }
+}
+
+pub fn sanitize_snap_grid(v: i32) -> i32 {
+    match v {
+        0 | 8 | 16 | 24 => v,
+        _ => 16,
     }
 }
 
@@ -37,8 +58,14 @@ impl AppState {
         obj.set("version", Json::Number(self.version as f64));
         obj.set("language", Json::String(self.language.as_str().to_string()));
         obj.set("theme", Json::String(self.theme.as_str().to_string()));
+        obj.set("accentColor", Json::String(self.accent_color.clone()));
+        obj.set("neonIntensity", Json::Number(self.neon_intensity.min(100) as f64));
+        obj.set("motionMode", Json::String(self.motion_mode.as_str().to_string()));
         obj.set("startWithWindows", Json::Bool(self.start_with_windows));
+        obj.set("closeToTray", Json::Bool(self.close_to_tray));
+        obj.set("snapGrid", Json::Number(sanitize_snap_grid(self.snap_grid) as f64));
         obj.set("pecofenceStartup", Json::Bool(self.pecofence_startup));
+        obj.set("smoothStartup", Json::Bool(self.smooth_startup));
         obj.set("widgetsVisible", Json::Bool(self.widgets_visible));
         obj.set("activeTab", Json::String(self.active_tab.clone()));
         obj.set(
@@ -51,7 +78,7 @@ impl AppState {
     pub fn from_json(val: &Json) -> Self {
         let mut state = Self::default();
         if let Some(v) = val.get_u32("version") {
-            state.version = v.max(2);
+            state.version = v.max(3);
         }
         if let Some(l) = val.get_str("language") {
             state.language = Language::from_str(l);
@@ -59,17 +86,37 @@ impl AppState {
         if let Some(t) = val.get_str("theme") {
             state.theme = ThemeMode::from_str(t);
         }
+        if let Some(acc) = val.get_str("accentColor") {
+            if theme::valid_hex_color(acc) {
+                state.accent_color = acc.to_ascii_uppercase();
+            }
+        }
+        if let Some(n) = val.get_u32("neonIntensity") {
+            state.neon_intensity = n.min(100);
+        }
+        if let Some(m) = val.get_str("motionMode") {
+            state.motion_mode = MotionMode::from_str(m);
+        }
         if let Some(b) = val.get_bool("startWithWindows") {
             state.start_with_windows = b;
         }
+        if let Some(b) = val.get_bool("closeToTray") {
+            state.close_to_tray = b;
+        }
+        if let Some(g) = val.get_i32("snapGrid") {
+            state.snap_grid = sanitize_snap_grid(g);
+        }
         if let Some(b) = val.get_bool("pecofenceStartup") {
             state.pecofence_startup = b;
+        }
+        if let Some(b) = val.get_bool("smoothStartup") {
+            state.smooth_startup = b;
         }
         if let Some(b) = val.get_bool("widgetsVisible") {
             state.widgets_visible = b;
         }
         if let Some(tab) = val.get_str("activeTab") {
-            if tab == "widgets" || tab == "pecofence" {
+            if ALLOWED_TABS.contains(&tab) {
                 state.active_tab = tab.to_string();
             }
         }
@@ -108,35 +155,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn state_roundtrips_json_and_restricts_tabs() {
+    fn state_v3_roundtrips_and_migrates_v2() {
         let mut s = AppState::default();
         s.theme = ThemeMode::Light;
         s.language = Language::En;
-        s.active_tab = "pecofence".into();
+        s.accent_color = "#3B82F6".into();
+        s.neon_intensity = 75;
+        s.motion_mode = MotionMode::Snappy;
+        s.close_to_tray = false;
+        s.snap_grid = 24;
+        s.smooth_startup = true;
+        s.active_tab = "smooth".into();
         s.pecofence_startup = true;
         s.widgets[0].opacity = 72;
 
         let encoded = s.to_json().to_json_pretty();
         let parsed = json::parse(&encoded).expect("valid state json");
-        let decoded = AppState::from_json(&parsed);
-        assert_eq!(decoded, s);
+        assert_eq!(AppState::from_json(&parsed), s);
+
+        let v2_raw = r#"{"version":2,"language":"ar","theme":"dark","activeTab":"pecofence","pecofenceStartup":true,"widgets":[]}"#;
+        let migrated = AppState::from_json(&json::parse(v2_raw).unwrap());
+        assert_eq!(migrated.version, 3);
+        assert_eq!(migrated.active_tab, "pecofence");
+        assert_eq!(migrated.accent_color, "#FF5900");
+        assert_eq!(migrated.snap_grid, 16);
+        assert!(migrated.close_to_tray);
+        assert_eq!(migrated.motion_mode, MotionMode::Smooth);
 
         let mut bad = parsed;
         bad.set("activeTab", Json::String("wallpapers".into()));
-        assert_eq!(AppState::from_json(&bad).active_tab, "widgets");
+        bad.set("snapGrid", Json::Number(99.0));
+        bad.set("accentColor", Json::String("invalid".into()));
+        let fixed = AppState::from_json(&bad);
+        assert_eq!(fixed.active_tab, "widgets");
+        assert_eq!(fixed.snap_grid, 16);
+        assert_eq!(fixed.accent_color, "#FF5900");
     }
 
     #[test]
     fn atomic_save_and_corrupt_fallback() {
-        let dir = std::env::temp_dir().join("ouzen-core-state-test");
+        let dir = std::env::temp_dir().join("ouzen-core-state-v3-test");
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("state.json");
 
         let mut s = AppState::default();
         s.widgets_visible = false;
+        s.active_tab = "settings".into();
         s.save_atomic(&path).expect("save should succeed");
         let loaded = AppState::load_or_default(&path);
         assert!(!loaded.widgets_visible);
+        assert_eq!(loaded.active_tab, "settings");
 
         fs::write(&path, b"{not valid json").unwrap();
         let recovered = AppState::load_or_default(&path);
