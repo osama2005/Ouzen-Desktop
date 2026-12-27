@@ -422,6 +422,7 @@ mod win_app {
                 if last_telemetry.elapsed() >= Duration::from_secs(1) {
                     last_telemetry = Instant::now();
                     let payload = bg_core.lock().ok().map(|mut c| {
+                        let c = &mut *c;
                         let drive = c
                             .state
                             .widgets
