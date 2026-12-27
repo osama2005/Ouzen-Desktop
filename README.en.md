@@ -1,67 +1,70 @@
-# Ouzen Desktop · Rust + Python Edition
+# Ouzen Desktop · Pure Rust + Java 21 Edition
 
-**Version 3.0.0 | Windows 10/11 (64-bit) · Rust + Python 3.12 Hybrid**
+**Version 4.0.0 | Windows 10/11 (64-bit) · Pure Rust + Java 21**
 
-Smoother, richer, and modular. Powered by **Rust** for the native Windows shell and widgets plus a bundled **Python 3.12.10** worker for backups, diagnostics, and `Smooth` configuration — unified under a glowing **Tubelight Navbar** with 4 sections: **Widgets**, **Smooth**, **PecoFence**, and **Settings**.
+Clean, native, and self-contained. Rebuilt with **Rust** for the core engine, Windows integration, SFX installer (`ouzen-setup`), and build orchestrator (`ouzen-builder`), plus **Java 21 (Swing + Java2D via JNI + `jlink`)** for the desktop UI — with **all HTML, CSS, JS, Python, PowerShell, and NSIS files removed** from the repository and shipped bundle. Unified under a glowing **Tubelight Navbar** with 4 sections: **Widgets**, **Smooth**, **PecoFence**, and **Settings**.
 
-[Windows release v3.0.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v3.0.0) · [العربية](README.ar.md)
+[Windows release v4.0.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.0.0) · [العربية](README.ar.md)
 
-![Ouzen Desktop v3.0.0](docs/screens/v3.0.0/Widgets-Dark-EN.png)
+![Ouzen Desktop v4.0.0](docs/screens/v4.0.0/Widgets-Dark-EN.png)
 
-## What's new in 3.0.0
+## What's new in 4.0.0
 
-- **Root-Cause PecoFence Activation Fix**: `ThirdParty/PecoFence/embedded.patch` still checked legacy process/window names (`Ouzen.Desktop.Core.exe` / `Ouzen.Desktop.UI.exe` / `WinUIDesktopWin32WindowClass`), causing `pecofence.exe` to exit silently when launched by `OuzenDesktop.exe`. Updated the patch to `OuzenDesktop.exe` and `top_level_windows()`, added startup error diagnostics, a **Logs** button, and 3x inline `open-ui` retry. Verified live on `Windows Server 2025`: `pecofence.exe` reached `READY` in `852ms`, attached its inline Settings child in `385ms`, organized 4 icons with a saved snapshot, and exited cleanly restoring desktop icons.
-- **Rust + Python 3.12 Hybrid Architecture**: Keeps `ouzen-core` and `ouzen-app` in Rust while bundling the official embeddable **Python 3.12.10** runtime (`PythonEngine/`) and pure-stdlib `python/ouzen_py/` JSON-RPC stdio worker for diagnostics, timestamped state backups, and TOML config editing.
-- **New `fursonek/smooth` (`v0.6.0` · `GPL-3.0`) Section**: Ships Smooth as a separate, unmodified executable (`SmoothEngine\smooth.exe`, Windows 11 Build 22000+) with an interactive live bar preview, **Safe Try (`--try`)**, **Start Full**, **Stop**, **Restore Taskbar**, **Sync Ouzen Accent**, and a 2×2 Python-powered editor for `%LOCALAPPDATA%\Smooth\config.toml` that preserves unknown keys.
-- **Tubelight Navbar**: Floating 4-tab capsule (`Widgets` | `Smooth` | `PecoFence` | `Settings`) with a spring-sliding frosted indicator, glowing top tube-lamp bar, and 3-layer overhead light cone synced across RTL and LTR.
-- **Zero-Thrash Smoothness & Directional Transitions**: Replaced 1-second full gallery DOM rebuilds with surgical in-place `data-live` updates, directional RTL/LTR view transitions, staggered card entrances, and configurable `Smooth` / `Snappy` / `Reduced` motion profiles.
-- **Design Polish & Comprehensive Settings**: Customizable global accent color and neon intensity synced to PecoFence, RTL bidi fix for `C:`, dynamic astronomical active prayer dot, and 4 Settings cards: Appearance & Neon, System & Behavior (snap grid `Off`/`8`/`16`/`24`, close-to-tray, startup, language), Integrated Engines Diagnostics, and Python Backups & About.
+- **Pure Rust + Java 21 Stack Only**: Removed WebView (`tao`/`wry`/HTML/CSS/JS), Python, PowerShell, and NSIS entirely. Powered by zero-dependency `ouzen-core`, native `ouzen-app` (Win32 + JNI), pure-Rust `ouzen-setup` (`OUZSET40` SFX installer/uninstaller), pure-Rust `ouzen-builder`, and a `jlink`-bundled **Java 21** UI (`JavaRuntime/` + `OuzenUI.jar`).
+- **GitHub Auto-Update Detection & Verified Upgrades**: Checks `osama2005/Ouzen-Desktop` latest releases via `java.net.http.HttpClient`, displays a header badge, dismissible banner, and highlighted Settings card with release notes, downloads the installer, verifies its **SHA-256** checksum (rejecting tampered payloads), and launches the silent upgrader.
+- **Restyled PecoFence Embedded Settings**: Updated `ThirdParty/PecoFence/embedded.patch` (SHA-256: `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`) to replace legacy `#E8FF39` lime monitor SVGs and flat styling with a cohesive **Brex Obsidian + Neon + Liquid Glass** theme and hexagonal prism emblem. Verified live on `Windows Server 2025`: engine `READY` in `818ms`, inline attach in `259ms`, bundled Harmattan fonts (`400`/`600`) loaded, and restyled HTML drawn (`#000710` / `#FF5900` / RTL).
+- **Integrated Smooth Settings Inside Ouzen (No External Window)**: Removes external Smooth window launchers in favor of a master ON/OFF switch, Safe (`--try`) toggle, startup toggle, live miniature bar preview, and a full 4-category native editor for `%LOCALAPPDATA%\Smooth\config.toml` that forces `general.welcomed = true` and reloads Smooth silently on save.
+- **Bilingual RTL/LTR & Light/Dark Polish**: Clamps window bounds to the desktop work area (`1008×704` on `1024×768`), replaces `BoxLayout` with width-tracking `ScrollablePanel` + `GridBagLayout` for full-width RTL/LTR cards and inspector rows, fixes `JComboBox` rendering with vector chevron arrows, removes `bidi` tofu boxes in Windows `Consolas`, prevents `DestroyJavaVM` exit hangs, and matches title-bar icons to Light mode.
 
 ## Sections
 
 | Section | What you can do |
 |---|---|
-| Widgets | Browse 12 live widgets or drag and customize them on the live canvas with configurable snap grid (`Off`/`8`/`16`/`24`) and Undo/Redo. |
-| Smooth | Manage `fursonek/smooth v0.6.0` (`GPL-3.0`) safely via `--try` or full mode, restore the Windows taskbar, and edit `config.toml` via Python. |
-| PecoFence | Enable embedded PecoFence to organize desktop icons with snapshot restore, inline native settings, and quick log access. |
-| Settings | Global theme/accent/neon/motion controls, startup/tray/language/snap-grid behavior, live diagnostics for all 3 engines, and Python-backed backups. |
+| Widgets | Browse 12 live widgets or arrange them on the snap-grid canvas (`0`/`8`/`16`/`24`) with a full inspector and Undo/Redo. |
+| Smooth | Manage `fursonek/smooth v0.6.0` (`GPL-3.0`) silently via master/safe toggles and edit `config.toml` inside Ouzen without opening its external window. |
+| PecoFence | Enable embedded PecoFence to organize desktop icons and view its restyled Brex Obsidian settings inline. |
+| Settings | Theme/accent/neon/motion controls, language/tray/startup/grid behavior, GitHub Auto-Updates (SHA-256), engine diagnostics, and backups. |
 
 ## Actual screenshots
 
-[Full Arabic and English gallery — 13 actual captures from 3.0.0](docs/screens/v3.0.0/README.md).
+[Full Arabic and English gallery — 15 actual captures from 4.0.0](docs/screens/v4.0.0/README.md).
 
-| Widgets Gallery (Dark) | Smooth v0.6.0 Integration |
+| Widgets Gallery (Dark) | Live Restyled PecoFence Inline Settings (AR) |
 |---|---|
-| ![Widgets Dark](docs/screens/v3.0.0/Widgets-Dark-EN.png) | ![Smooth Dark](docs/screens/v3.0.0/Smooth-Dark-EN.png) |
-| **Settings, Diagnostics & Backups** | **PecoFence (Before enabling)** |
-| ![Settings Dark](docs/screens/v3.0.0/Settings-Dark-EN.png) | ![PecoFence](docs/screens/v3.0.0/PecoFence-Dark-EN.png) |
+| ![Widgets Dark](docs/screens/v4.0.0/Widgets-Dark-EN.png) | ![PecoFence Active](docs/screens/v4.0.0/PecoFence-Active-AR.png) |
+| **Integrated Smooth Settings** | **GitHub Auto-Updates & Diagnostics** |
+| ![Smooth Dark](docs/screens/v4.0.0/Smooth-Dark-EN.png) | ![Settings Updates](docs/screens/v4.0.0/Settings-Updates-Dark-EN.png) |
 
 ## Installation
 
-- [EXE installer](https://github.com/osama2005/Ouzen-Desktop/releases/download/v3.0.0/OuzenDesktop-3.0.0-x64-Setup.exe) (`17,294,668` bytes)
-- [Portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v3.0.0/OuzenDesktop-3.0.0-x64-Portable.zip)
-- [Source ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v3.0.0/OuzenDesktop-3.0.0-Source.zip)
-- [SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v3.0.0/SHA256SUMS.txt)
+- [EXE installer](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-x64-Setup.exe)
+- [Portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-x64-Portable.zip)
+- [Source ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-Source.zip)
+- [SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/SHA256SUMS.txt)
 
-If upgrading from `v2.0.0`, exit the previous version from the system tray first; `state.json` migrates cleanly from v2 to v3.
+If upgrading from `v3.0.0`, exit the previous version from the system tray first; `state.json` migrates cleanly to `v4`.
 
-## Building from source
+## Building from source (Rust + Java 21 only)
 
-```powershell
-# Requirements: Windows x64, Rust (MSVC), Python 3, NSIS
-pwsh -File Build.ps1
+```text
+# Requirements: Windows x64, Rust (MSVC), JDK 21 (with jlink)
+cargo run --release -p ouzen-builder
 ```
 
 ## Verification
 
-Version `3.0.0` was built on hosted `Windows Server 2025` via GitHub Actions (run `52103795595`, Build 26100), passing:
-- **19 unit tests** in `ouzen-core` (JSON, astronomical Prayer Times + active prayer index, Brex theme/`MotionMode`/5-arg `WM_COPYDATA` skin payload, Smooth FNV-1a mutex & status, widget placement/snapping/undo-redo, v2-to-v3 state migration).
-- **4 unit tests** in `python/ouzen_py` executed directly under the bundled **Python 3.12.10** runtime (`smooth_config`, backups & traversal rejection, diagnostics, JSON-RPC stdio roundtrip).
-- Pinned **PecoFence** build & workspace tests with the fixed `OuzenDesktop.exe` patch (`1,182` passed, `0` failed, `2` ignored, `1,181` locale messages across 13 languages, `13` manifest-verified files).
-- Unmodified pinned **`fursonek/smooth v0.6.0`** (`GPL-3.0`) build staged as `SmoothEngine\smooth.exe` with verified x64 PE & SHA-256 manifest.
-- `build/verify_build.py`: x64 GUI PE subsystem, `PerMonitorV2` / `asInvoker` manifest, 10-frame `Ouzen.ico`, `PythonEngine` + `ouzen_py`, `SmoothEngine` + `LICENSE`, pure-LF `embedded.patch`.
-- Live `OUZEN_CHECK_UI=1` bilingual checks: `Python ping/diagnostics/backup_create/backup_list` (`v3.12.10` bundled), `Smooth` Build `26100` detection, live `pecofence.exe` smoke (`READY` in `852ms`, `inline attach` in `385ms`, 4 icons organized, clean shutdown restoring desktop icons), and **13 actual screenshots**.
+Version `4.0.0` was built on hosted `Windows Server 2025` via GitHub Actions (run `52119977771`, Build 26100), passing:
+- **25 unit tests** in `ouzen-core` (state `v2/v3 -> v4` migration, Smooth `config.toml` + `welcomed = true`, backups, diagnostics, GitHub update semver & SHA-256 parsing, astronomical Prayer Times, Brex theme payloads) + **1 test** in `ouzen-setup`.
+- **3 Java 21 test groups** in `OuzenUiTests` (Arabic `MiniJson`, `UpdateService` against a local `HttpServer` verifying valid SHA-256 and rejecting tampered bytes, and headless Java2D rendering of all views in AR/EN).
+- Pinned **PecoFence** build & workspace tests with the restyled Brex patch (`1,182` passed, `0` failed, `2` ignored, `embedded.patch` SHA-256 `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`).
+- Unmodified pinned **`fursonek/smooth v0.6.0`** (`GPL-3.0`) staged as `SmoothEngine\smooth.exe` with verified x64 PE.
+- Strict zero-forbidden-extension audit (`.html`/`.css`/`.js`/`.py`/`.ps1`/`.nsi`/`.bat`/`.sh`) on both repository and staged bundle.
+- Silent installer & uninstaller smoke test (`INSTALL_UNINSTALL_SMOKE_OK`).
+- Live `OUZEN_CHECK_UI=1` bilingual checks: Rust diagnostics (`javaBundled=true`, `jarPresent=true`), backups, Smooth config save (`welcomed=true`), mock `v4.1.0` update detection, live `pecofence.exe` smoke (`READY` in `818ms`, `inlineAttached=true` in `259ms`, restyled browser skin drawn `#000710` / `#FF5900` / `Harmattan` / RTL in `6517ms`), and **15 actual screenshots** (`1008×704`).
 
-Not tested on the hosted VM: interactive upgrade from `v2.0.0`, Smooth replacing a physical user's Explorer taskbar, visual multi-monitor layout or interactive icon dragging inside PecoFence, and hardware FPS/power benchmarks.
+Not tested on the hosted VM: interactive upgrade from `v3.0.0`, Smooth replacing a physical user's Explorer taskbar, multi-monitor hardware, and hardware FPS/power benchmarks.
+
+- `OuzenDesktop-4.0.0-x64-Setup.exe` SHA-256: `FEB5A6C12C6B41D988A59D1DD68C5122AE2E9FF3D7A246B682C625DD3936CA89`
+- `OuzenDesktop-4.0.0-x64-Portable.zip` SHA-256: `66B625812CEC1A9490AA730C5F4702895B60A0FD22113CD31338ED16F5C73B4E`
 
 Project by Osama Mohammad Al-Haj.
