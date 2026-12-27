@@ -53,7 +53,7 @@ mod imp {
                 if GetClientRect(hwnd, &mut rc).is_ok() {
                     let brush = CreateSolidBrush(COLORREF(INLINE_HOST_BG_BGR.load(Ordering::Relaxed)));
                     let _ = FillRect(hdc, &rc, brush);
-                    let _ = DeleteObject(brush.into());
+                    let _ = DeleteObject(brush);
                 }
                 return LRESULT(1);
             }
@@ -63,7 +63,7 @@ mod imp {
                 if !hdc.0.is_null() {
                     let brush = CreateSolidBrush(COLORREF(INLINE_HOST_BG_BGR.load(Ordering::Relaxed)));
                     let _ = FillRect(hdc, &ps.rcPaint, brush);
-                    let _ = DeleteObject(brush.into());
+                    let _ = DeleteObject(brush);
                 }
                 let _ = EndPaint(hwnd, &ps);
                 return LRESULT(0);
