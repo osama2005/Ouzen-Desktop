@@ -180,9 +180,27 @@ public final class OuzenApp {
                                 sleep(250);
                             }
                             if (attached) {
-                                // Allow WebView2 enough time to paint the restyled Brex PecoFence settings HTML!
-                                sleep(4500);
-                                capture("PecoFence-Active-AR.png", shots, fails);
+                                // Keep window on top and wait for WebView2 cold boot + restyled Brex HTML paint
+                                edt(() -> {
+                                    frame.setAlwaysOnTop(true);
+                                    frame.toFront();
+                                    frame.requestFocus();
+                                });
+                                long w0 = System.currentTimeMillis();
+                                boolean sawSkin = false;
+                                while (System.currentTimeMillis() - w0 < 9_500) {
+                                    sleep(500);
+                                    Map<String, Object> t = NativeBridge.call("pecoLogTail");
+                                    String ts = MiniJson.str(MiniJson.getObj(t, "data"), "tail", "");
+                                    if (!sawSkin && (ts.contains("ouzenSkin") || ts.contains("first") || ts.contains("ready"))) {
+                                        sawSkin = true;
+                                        sleep(2000);
+                                        break;
+                                    }
+                                }
+                                if (!sawSkin) sleep(1500);
+                                capture("PecoFence-Active-AR.png", shots, fails, true);
+                                edt(() -> frame.setAlwaysOnTop(false));
                             } else {
                                 notes.add("PecoFence inline attachment timed out");
                             }
@@ -213,7 +231,12 @@ public final class OuzenApp {
             } else {
                 notes.add("UpdateCheck: still pending or null");
             }
-            capture("Settings-Dark-" + tag + ".png", shots, fails);
+            edt(() -> frame.settingsView().scrollToTop());
+            sleep(450);
+            capture("Settings-Dark-" + tag + ".png", shots, fails, false);
+            edt(() -> frame.settingsView().scrollToBottom());
+            sleep(450);
+            capture("Settings-Updates-Dark-" + tag + ".png", shots, fails, false);
 
             // 8. Light theme Widgets Gallery (clean without update banner)
             edt(() -> {
@@ -225,7 +248,7 @@ public final class OuzenApp {
                 if (MiniJson.bool(h, "ok", false)) frame.applyHydrate(MiniJson.getObj(h, "data"));
             });
             sleep(1000);
-            capture("Widgets-Light-" + tag + ".png", shots, fails);
+            capture("Widgets-Light-" + tag + ".png", shots, fails, false);
         } catch (Exception e) {
             fails.add("Harness exception: " + e);
         } finally {
@@ -241,7 +264,12 @@ public final class OuzenApp {
     }
 
     private static void capture(String name, List<String> shots, List<String> fails) {
-        Map<String, Object> r = NativeBridge.call(MiniJson.obj("type", "captureWindow", "name", name));
+        capture(name, shots, fails, false);
+    }
+
+    private static void capture(String name, List<String> shots, List<String> fails, boolean screenBitBlt) {
+        Map<String, Object> r = NativeBridge.call(MiniJson.obj(
+                "type", "captureWindow", "name", name, "screenBitBlt", screenBitBlt));
         if (MiniJson.bool(r, "ok", false)) {
             Map<String, Object> d = MiniJson.getObj(r, "data");
             shots.add(String.format("%s: %dx%d stddev=%.2f",

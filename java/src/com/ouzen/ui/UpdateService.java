@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.concurrent.Executors;
 import java.util.function.DoubleConsumer;
 
 /**
@@ -24,6 +25,11 @@ public final class UpdateService {
             "https://api.github.com/repos/osama2005/Ouzen-Desktop/releases/latest";
 
     private final HttpClient http = HttpClient.newBuilder()
+            .executor(Executors.newCachedThreadPool(r -> {
+                Thread t = new Thread(r, "ouzen-http");
+                t.setDaemon(true);
+                return t;
+            }))
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();

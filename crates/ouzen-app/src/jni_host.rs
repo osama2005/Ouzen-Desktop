@@ -182,7 +182,7 @@ unsafe extern "system" fn native_poll_events(env: JniEnv, _cls: JClass) -> JStri
 }
 
 /// Launches the embedded JVM, registers `com.ouzen.ui.NativeBridge` native callbacks,
-/// invokes `com.ouzen.ui.OuzenApp.launch(launchJson)`, and destroys the JVM on return.
+/// invokes `com.ouzen.ui.OuzenApp.launch(launchJson)`, and optionally destroys the JVM.
 pub fn run_java_ui(
     jvm_path: &Path,
     jar_path: &Path,
@@ -190,6 +190,18 @@ pub fn run_java_ui(
     launch_json: &str,
     on_invoke: InvokeHandler,
     on_poll: PollHandler,
+) -> Result<(), String> {
+    run_java_ui_ex(jvm_path, jar_path, main_class, launch_json, on_invoke, on_poll, true)
+}
+
+pub fn run_java_ui_ex(
+    jvm_path: &Path,
+    jar_path: &Path,
+    main_class: &str,
+    launch_json: &str,
+    on_invoke: InvokeHandler,
+    on_poll: PollHandler,
+    destroy_vm: bool,
 ) -> Result<(), String> {
     if !jvm_path.is_file() {
         return Err(format!("JVM library not found: {}", jvm_path.display()));
@@ -248,9 +260,11 @@ pub fn run_java_ui(
 
     let result = unsafe { register_and_launch(env, main_class, launch_json) };
 
-    unsafe {
-        let destroy: FnDestroyJavaVm = vm_fn(vm, VTABLE_INV_DESTROY_JAVA_VM);
-        let _ = destroy(vm);
+    if destroy_vm {
+        unsafe {
+            let destroy: FnDestroyJavaVm = vm_fn(vm, VTABLE_INV_DESTROY_JAVA_VM);
+            let _ = destroy(vm);
+        }
     }
     result
 }

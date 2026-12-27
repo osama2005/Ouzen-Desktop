@@ -32,8 +32,8 @@ public final class TubelightNavbar extends JComponent {
         this.onSelect = onSelect;
         setOpaque(false);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        setPreferredSize(new Dimension(470, 46));
-        setMinimumSize(new Dimension(380, 44));
+        setPreferredSize(new Dimension(410, 44));
+        setMinimumSize(new Dimension(340, 42));
 
         MouseAdapter ma = new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e) {

@@ -572,13 +572,14 @@ mod win_app {
         let inv_events = Arc::clone(&events);
         let poll_events_ref = Arc::clone(&events);
 
-        let jni_res = jni_host::run_java_ui(
+        let jni_res = jni_host::run_java_ui_ex(
             &jvm_path,
             &jar_path,
             "com/ouzen/ui/OuzenApp",
             &launch_obj.to_json_string(),
             Box::new(move |req| handle_invoke(req, &inv_core, &inv_peco, &inv_smooth, &inv_events)),
             Box::new(move || drain_events(&poll_events_ref)),
+            false,
         );
 
         // Clean shutdown (bg_handle owns inline_host and stops PecoFence before exiting)
@@ -595,6 +596,8 @@ mod win_app {
             write_log(&log_path, &format!("Ouzen JVM launch failed: {err}\n"));
             std::process::exit(1);
         }
+        // Exit immediately without waiting on JDK AWT/HttpClient non-daemon shutdown hooks.
+        std::process::exit(0);
     }
 
     fn handle_invoke(
@@ -1236,10 +1239,11 @@ mod win_app {
                     return err_json("Invalid screenshot filename");
                 }
                 let out_dir = check_out.unwrap_or_else(|| data_dir.join("screens"));
+                let screen_bitblt = msg.get_bool("screenBitBlt").unwrap_or(false);
                 let Some(hwnd) = pecofence_host::find_own_main_hwnd() else {
                     return err_json("Main JFrame HWND not found");
                 };
-                match capture::capture_window_png(hwnd, &out_dir.join(name)) {
+                match capture::capture_window_png_mode(hwnd, &out_dir.join(name), screen_bitblt) {
                     Ok((w, h, sd)) => {
                         let mut out = Json::object();
                         out.set("name", Json::String(name.to_string()));

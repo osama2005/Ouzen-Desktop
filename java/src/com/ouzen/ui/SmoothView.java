@@ -59,21 +59,21 @@ public final class SmoothView extends JPanel {
         setLayout(new BorderLayout(0, 12));
         setBorder(new EmptyBorder(6, 20, 16, 20));
 
-        // Top master control card
+        // Top master control card (2 clean rows to fit 1008px cleanly)
         GlassComponents.GlassCard headerCard = new GlassComponents.GlassCard(theme, 16);
-        headerCard.setLayout(new BorderLayout(16, 10));
-        headerCard.setBorder(new EmptyBorder(14, 18, 14, 18));
+        headerCard.setLayout(new BorderLayout(0, 8));
+        headerCard.setBorder(new EmptyBorder(12, 16, 12, 16));
+        headerCard.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JPanel leftInfo = new JPanel();
-        leftInfo.setOpaque(false);
-        leftInfo.setLayout(new BoxLayout(leftInfo, BoxLayout.Y_AXIS));
-        titleLbl = GlassComponents.label(theme, "", 20f, true, theme.textPrimary());
-        subLbl = GlassComponents.label(theme, "", 12.5f, false, theme.textSecondary());
-        leftInfo.add(titleLbl);
-        leftInfo.add(Box.createVerticalStrut(3));
-        leftInfo.add(subLbl);
+        titleLbl = GlassComponents.label(theme, "", 19f, true, theme.textPrimary());
+        subLbl = GlassComponents.label(theme, "", 12f, false, theme.textSecondary());
 
-        JPanel toggles = new JPanel(new FlowLayout(FlowLayout.TRAILING, 14, 4));
+        JPanel topRow = new JPanel(new BorderLayout(12, 0));
+        topRow.setOpaque(false);
+        topRow.add(titleLbl, BorderLayout.LINE_START);
+        topRow.add(statusBadgeHost, BorderLayout.LINE_END);
+
+        JPanel toggles = new JPanel(new FlowLayout(FlowLayout.TRAILING, 12, 0));
         toggles.setOpaque(false);
 
         masterToggle = new GlassComponents.NeonToggleSwitch(theme, false, on -> {
@@ -101,18 +101,24 @@ public final class SmoothView extends JPanel {
         safeLbl = GlassComponents.label(theme, "", 12f, false, theme.textSecondary());
         startLbl = GlassComponents.label(theme, "", 12f, false, theme.textSecondary());
 
-        toggles.add(statusBadgeHost);
         toggles.add(pair(safeLbl, safeToggle));
         toggles.add(pair(startLbl, startupToggle));
         toggles.add(pair(masterLbl, masterToggle));
 
-        headerCard.add(leftInfo, BorderLayout.CENTER);
-        headerCard.add(toggles, BorderLayout.LINE_END);
+        JPanel bottomHdrRow = new JPanel(new BorderLayout(10, 0));
+        bottomHdrRow.setOpaque(false);
+        bottomHdrRow.add(subLbl, BorderLayout.CENTER);
+        bottomHdrRow.add(toggles, BorderLayout.LINE_END);
+
+        headerCard.add(topRow, BorderLayout.NORTH);
+        headerCard.add(bottomHdrRow, BorderLayout.SOUTH);
 
         // Live miniature Smooth bar preview + category tabs
         JPanel topStack = new JPanel();
         topStack.setOpaque(false);
         topStack.setLayout(new BoxLayout(topStack, BoxLayout.Y_AXIS));
+        headerCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        previewBar.setAlignmentX(Component.LEFT_ALIGNMENT);
         topStack.add(headerCard);
         topStack.add(Box.createVerticalStrut(10));
         topStack.add(previewBar);
@@ -129,6 +135,7 @@ public final class SmoothView extends JPanel {
         );
         JPanel segWrap = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
         segWrap.setOpaque(false);
+        segWrap.setAlignmentX(Component.LEFT_ALIGNMENT);
         segWrap.add(catSeg);
         topStack.add(segWrap);
         add(topStack, BorderLayout.NORTH);
@@ -278,15 +285,14 @@ public final class SmoothView extends JPanel {
     }
 
     private void rebuildAll() {
-        setComponentOrientation(theme.arabic ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         boolean ar = theme.arabic;
         titleLbl.setText(I18n.t(ar, "إعدادات Smooth المدمجة", "Integrated Smooth Settings"));
-        titleLbl.setFont(theme.bold(20f));
+        titleLbl.setFont(theme.bold(19f));
         titleLbl.setForeground(theme.textPrimary());
         subLbl.setText(I18n.t(ar,
-                "تحكّم كامل بشريط Smooth وإعدادات config.toml من داخل أوزن مع إعادة تحميل صامتة (دون فتح نوافذ خارجية).",
-                "Full Smooth bar & config.toml control inside Ouzen with silent reload (no external settings window)."));
-        subLbl.setFont(theme.font(12.5f));
+                "تحكّم كامل بشريط Smooth وإعدادات config.toml بصمت من داخل أوزن.",
+                "Full Smooth bar & config.toml control inside Ouzen with silent reload."));
+        subLbl.setFont(theme.font(12f));
         subLbl.setForeground(theme.textSecondary());
         masterLbl.setText(I18n.t(ar, "تفعيل Smooth", "Enable Smooth"));
         safeLbl.setText(I18n.t(ar, "وضع آمن (--try)", "Safe (--try)"));
@@ -302,15 +308,16 @@ public final class SmoothView extends JPanel {
                 },
                 activeCat
         );
-        reloadBtn.setText(I18n.t(ar, "إعادة قراءة الإعدادات", "Reload"));
+        reloadBtn.setText(I18n.t(ar, "إعادة قراءة", "Reload"));
         reloadBtn.setIcon(GlassComponents.icon("refresh", 14, theme.textPrimary()));
-        syncAccentBtn.setText(I18n.t(ar, "مزامنة لون أوزن", "Sync Ouzen Accent"));
+        syncAccentBtn.setText(I18n.t(ar, "مزامنة لون أوزن", "Sync Accent"));
         restoreBtn.setText(I18n.t(ar, "استعادة شريط ويندوز", "Restore Taskbar"));
         saveBtn.setText(I18n.t(ar, "حفظ وتطبيق بصمت", "Save & Apply Silently"));
 
         updateHeaderState();
         previewBar.repaint();
         rebuildCategoryForm();
+        applyComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
     }
 
     private void updateHeaderState() {
@@ -484,6 +491,7 @@ public final class SmoothView extends JPanel {
                         MiniJson.bool(gen, "updates", false), v -> gen.put("updates", v));
             }
         }
+        formContainer.applyComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         formContainer.revalidate();
         formContainer.repaint();
     }

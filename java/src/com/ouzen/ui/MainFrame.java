@@ -32,6 +32,9 @@ public final class MainFrame extends JFrame {
     private final GlassComponents.LiquidGlassButton themeBtn;
     private final GlassComponents.LiquidGlassButton langBtn;
     private final GlassComponents.LiquidGlassButton eyeBtn;
+    private final GlassComponents.LiquidGlassButton minBtn;
+    private final GlassComponents.LiquidGlassButton maxBtn;
+    private final GlassComponents.LiquidGlassButton closeBtn;
     private final TransitionDeck deck;
 
     private final WidgetsView widgetsView;
@@ -64,9 +67,15 @@ public final class MainFrame extends JFrame {
 
         setUndecorated(true);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        setSize(1280, 780);
-        setMinimumSize(new Dimension(980, 640));
-        setLocationRelativeTo(null);
+        Rectangle maxBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int winW = Math.min(1260, Math.max(960, maxBounds.width - 16));
+        int winH = Math.min(760, Math.max(620, maxBounds.height - 16));
+        setSize(winW, winH);
+        setMinimumSize(new Dimension(900, 600));
+        setLocation(
+                maxBounds.x + Math.max(0, (maxBounds.width - winW) / 2),
+                maxBounds.y + Math.max(0, (maxBounds.height - winH) / 2)
+        );
         if (Theme.logo() != null) setIconImage(Theme.logo());
 
         rootPanel = new GlassComponents.AmbientBackgroundPanel(theme);
@@ -75,18 +84,18 @@ public final class MainFrame extends JFrame {
 
         // Top bar
         topBar.setOpaque(false);
-        topBar.setPreferredSize(new Dimension(0, 64));
-        topBar.setBorder(new EmptyBorder(10, 16, 8, 16));
+        topBar.setPreferredSize(new Dimension(0, 60));
+        topBar.setBorder(new EmptyBorder(8, 12, 6, 12));
         installWindowDrag(topBar);
 
-        JPanel brandBox = new JPanel(new FlowLayout(FlowLayout.LEADING, 10, 2));
+        JPanel brandBox = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 2));
         brandBox.setOpaque(false);
-        JLabel logoLbl = new JLabel(GlassComponents.icon("logo", 30, theme.accent));
+        JLabel logoLbl = new JLabel(GlassComponents.icon("logo", 28, theme.accent));
         JPanel brandText = new JPanel();
         brandText.setOpaque(false);
         brandText.setLayout(new BoxLayout(brandText, BoxLayout.Y_AXIS));
-        brandTitle = GlassComponents.label(theme, "أوزن ديسكتوب", 15.5f, true, theme.textPrimary());
-        brandSub = GlassComponents.label(theme, "v4.0.0 • Rust + Java 21", 10.5f, false, theme.textMuted());
+        brandTitle = GlassComponents.label(theme, "أوزن ديسكتوب", 15f, true, theme.textPrimary());
+        brandSub = GlassComponents.label(theme, "v4.0.0 • Rust + Java 21", 10f, false, theme.textMuted());
         brandText.add(brandTitle);
         brandText.add(brandSub);
         brandBox.add(logoLbl);
@@ -97,7 +106,7 @@ public final class MainFrame extends JFrame {
         navCenter.setOpaque(false);
         navCenter.add(navbar);
 
-        JPanel utils = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 4));
+        JPanel utils = new JPanel(new FlowLayout(FlowLayout.TRAILING, 4, 4));
         utils.setOpaque(false);
 
         updateBadgeBtn = new GlassComponents.LiquidGlassButton(theme, "", GlassComponents.LiquidGlassButton.Style.PRIMARY);
@@ -109,18 +118,18 @@ public final class MainFrame extends JFrame {
         langBtn = iconBtn("globe", e -> handleStateResponse(NativeBridge.call("toggleLanguage")));
         eyeBtn = iconBtn("eye", e -> handleStateResponse(NativeBridge.call("toggleWidgetsVisible")));
 
-        GlassComponents.LiquidGlassButton minBtn = iconBtn("min", e -> {
+        minBtn = iconBtn("min", e -> {
             setState(Frame.ICONIFIED);
             NativeBridge.call(MiniJson.obj("type", "windowMinimized", "minimized", true));
         });
-        GlassComponents.LiquidGlassButton maxBtn = iconBtn("max", e -> toggleMaximize());
-        GlassComponents.LiquidGlassButton closeBtn = iconBtn("close", e -> handleCloseButton());
+        maxBtn = iconBtn("max", e -> toggleMaximize());
+        closeBtn = iconBtn("close", e -> handleCloseButton());
 
         utils.add(updateBadgeBtn);
         utils.add(themeBtn);
         utils.add(langBtn);
         utils.add(eyeBtn);
-        utils.add(Box.createHorizontalStrut(6));
+        utils.add(Box.createHorizontalStrut(4));
         utils.add(minBtn);
         utils.add(maxBtn);
         utils.add(closeBtn);
@@ -245,6 +254,7 @@ public final class MainFrame extends JFrame {
     public void dismissUpdateBanner() {
         bannerDismissed = true;
         updateBanner.setVisible(false);
+        updateBadgeBtn.setVisible(false);
         revalidate();
         repaint();
     }
@@ -328,20 +338,23 @@ public final class MainFrame extends JFrame {
 
     private void refreshChrome() {
         boolean ar = theme.arabic;
-        rootPanel.setComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
-        topBar.setComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
-        updateBanner.setComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
+        ComponentOrientation orient = ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT;
+        rootPanel.applyComponentOrientation(orient);
         updateBanner.setBackground(Theme.withAlpha(theme.accent, theme.dark ? 42 : 28));
         brandTitle.setText(I18n.appTitle(ar));
-        brandTitle.setFont(theme.bold(15.5f));
+        brandTitle.setFont(theme.bold(15f));
         brandTitle.setForeground(theme.textPrimary());
         brandSub.setText(I18n.bidi("v" + appVersion) + " • " + I18n.editionBadge(ar));
-        brandSub.setFont(theme.font(10.5f));
+        brandSub.setFont(theme.font(10f));
         brandSub.setForeground(theme.textMuted());
         themeBtn.setIcon(GlassComponents.icon(theme.dark ? "sun" : "moon", 15, theme.textPrimary()));
         langBtn.setIcon(GlassComponents.icon("globe", 15, theme.textPrimary()));
         eyeBtn.setIcon(GlassComponents.icon("eye", 15, widgetsVisible ? theme.accent : theme.textMuted()));
+        minBtn.setIcon(GlassComponents.icon("min", 15, theme.textPrimary()));
+        maxBtn.setIcon(GlassComponents.icon("max", 14, theme.textPrimary()));
+        closeBtn.setIcon(GlassComponents.icon("close", 14, theme.textPrimary()));
         navbar.refreshTheme();
+        rootPanel.revalidate();
         rootPanel.repaint();
     }
 

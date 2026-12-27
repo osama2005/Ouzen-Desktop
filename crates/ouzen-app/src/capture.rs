@@ -1,7 +1,17 @@
 //! Screenshot capture utility for hosted Windows CI verification (OUZEN_CHECK_UI=1).
 
 #[cfg(windows)]
+#[allow(dead_code)]
 pub fn capture_window_png(hwnd: windows::Win32::Foundation::HWND, path: &std::path::Path) -> Result<(u32, u32, f64), String> {
+    capture_window_png_mode(hwnd, path, false)
+}
+
+#[cfg(windows)]
+pub fn capture_window_png_mode(
+    hwnd: windows::Win32::Foundation::HWND,
+    path: &std::path::Path,
+    prefer_screen_bitblt: bool,
+) -> Result<(u32, u32, f64), String> {
     use std::ffi::c_void;
     use std::fs::{self, File};
     use std::io::BufWriter;
@@ -44,14 +54,11 @@ pub fn capture_window_png(hwnd: windows::Win32::Foundation::HWND, path: &std::pa
             .map_err(|e| format!("CreateDIBSection failed: {e}"))?;
         let old = SelectObject(mem_dc, HGDIOBJ(hbmp.0));
 
-        // PW_RENDERFULLCONTENT (2) captures hardware-accelerated WebView2 reliably
-        let printed = PrintWindow(hwnd, mem_dc, 2).as_bool();
         let pixel_count = (width * height) as usize;
         let bgra_slice = std::slice::from_raw_parts(bits as *const u8, pixel_count * 4);
-        let mut stddev = compute_luma_stddev(bgra_slice);
+        let mut stddev = 0.0f64;
 
-        // Fallback to desktop BitBlt if PrintWindow returned a flat frame
-        if !printed || stddev < 3.0 {
+        if prefer_screen_bitblt {
             let _ = BitBlt(
                 mem_dc,
                 0,
@@ -64,6 +71,27 @@ pub fn capture_window_png(hwnd: windows::Win32::Foundation::HWND, path: &std::pa
                 SRCCOPY,
             );
             stddev = compute_luma_stddev(bgra_slice);
+            if stddev < 3.0 {
+                let _ = PrintWindow(hwnd, mem_dc, 2);
+                stddev = compute_luma_stddev(bgra_slice);
+            }
+        } else {
+            let printed = PrintWindow(hwnd, mem_dc, 2).as_bool();
+            stddev = compute_luma_stddev(bgra_slice);
+            if !printed || stddev < 3.0 {
+                let _ = BitBlt(
+                    mem_dc,
+                    0,
+                    0,
+                    width as i32,
+                    height as i32,
+                    screen_dc,
+                    rect.left,
+                    rect.top,
+                    SRCCOPY,
+                );
+                stddev = compute_luma_stddev(bgra_slice);
+            }
         }
 
         let mut rgba = vec![0u8; pixel_count * 4];

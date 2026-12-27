@@ -43,27 +43,37 @@ public final class PecoFenceView extends JPanel {
         setLayout(new BorderLayout(0, 12));
         setBorder(new EmptyBorder(6, 20, 16, 20));
 
-        // Header toolbar
+        // Header toolbar (2 clean rows to fit 1008px cleanly)
         GlassComponents.GlassCard header = new GlassComponents.GlassCard(theme, 16);
-        header.setLayout(new BorderLayout(12, 6));
+        header.setLayout(new BorderLayout(0, 8));
         header.setBorder(new EmptyBorder(12, 16, 12, 16));
 
         JPanel info = new JPanel();
         info.setOpaque(false);
         info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
-        titleLbl = GlassComponents.label(theme, "", 20f, true, theme.textPrimary());
+        titleLbl = GlassComponents.label(theme, "", 19f, true, theme.textPrimary());
+        titleLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
         statusLbl = GlassComponents.label(theme, "", 12.5f, false, theme.textSecondary());
+        statusLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
         info.add(titleLbl);
         info.add(Box.createVerticalStrut(2));
         info.add(statusLbl);
 
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 4));
-        controls.setOpaque(false);
+        JPanel bottomRow = new JPanel(new BorderLayout(10, 0));
+        bottomRow.setOpaque(false);
+
+        JPanel launchPair = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 2));
+        launchPair.setOpaque(false);
         startLbl = GlassComponents.label(theme, "", 12f, false, theme.textSecondary());
         startupToggle = new GlassComponents.NeonToggleSwitch(theme, false, on -> {
             startupEnabled = on;
             NativeBridge.call(MiniJson.obj("type", "setPecoStartup", "enabled", on));
         });
+        launchPair.add(startLbl);
+        launchPair.add(startupToggle);
+
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
+        controls.setOpaque(false);
         logsBtn = new GlassComponents.LiquidGlassButton(theme, "", GlassComponents.LiquidGlassButton.Style.GLASS);
         logsBtn.addActionListener(e -> NativeBridge.call("openPecoLogFolder"));
         restoreBtn = new GlassComponents.LiquidGlassButton(theme, "", GlassComponents.LiquidGlassButton.Style.GLASS);
@@ -81,15 +91,16 @@ public final class PecoFenceView extends JPanel {
             NativeBridge.call(active ? "pecoStop" : "pecoStart");
         });
 
-        controls.add(startLbl);
-        controls.add(startupToggle);
         controls.add(logsBtn);
         controls.add(restoreBtn);
         controls.add(refreshBtn);
         controls.add(toggleBtn);
 
-        header.add(info, BorderLayout.CENTER);
-        header.add(controls, BorderLayout.LINE_END);
+        bottomRow.add(launchPair, BorderLayout.LINE_START);
+        bottomRow.add(controls, BorderLayout.LINE_END);
+
+        header.add(info, BorderLayout.NORTH);
+        header.add(bottomRow, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
 
         // Slot container switching between frosted gate and native HWND hole
@@ -210,6 +221,7 @@ public final class PecoFenceView extends JPanel {
         ((CardLayout) slotStack.getLayout()).show(slotStack, ready ? "inline" : "gate");
         slotStack.revalidate();
         frostedGate.refresh();
+        applyComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
     }
 
     /** Blurred/frosted architectural preview shown until PecoFence is activated. */

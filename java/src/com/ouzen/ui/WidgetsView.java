@@ -94,8 +94,8 @@ public final class WidgetsView extends JPanel {
         JScrollPane inspScroll = GlassComponents.wrapScroll(theme, inspectorPanel);
         GlassComponents.GlassCard inspCard = new GlassComponents.GlassCard(theme, 16);
         inspCard.setLayout(new BorderLayout());
-        inspCard.setBorder(new EmptyBorder(12, 14, 12, 14));
-        inspCard.setPreferredSize(new Dimension(320, 0));
+        inspCard.setBorder(new EmptyBorder(12, 12, 12, 12));
+        inspCard.setPreferredSize(new Dimension(270, 0));
         inspCard.add(inspScroll, BorderLayout.CENTER);
 
         editorPane.add(editorCanvas, BorderLayout.CENTER);
@@ -170,10 +170,10 @@ public final class WidgetsView extends JPanel {
     }
 
     private void rebuildAll() {
-        setComponentOrientation(theme.arabic ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         rebuildHeader();
         rebuildGallery();
         rebuildInspector();
+        applyComponentOrientation(theme.arabic ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         editorCanvas.repaint();
     }
 
@@ -394,7 +394,8 @@ public final class WidgetsView extends JPanel {
         btnRow.add(centerBtn);
         btnRow.add(deleteBtn);
         inspectorPanel.add(btnRow);
-
+        inspectorPanel.applyComponentOrientation(
+                ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         inspectorPanel.revalidate();
         inspectorPanel.repaint();
     }

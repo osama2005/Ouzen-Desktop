@@ -32,6 +32,8 @@ public final class SettingsView extends JPanel {
     private boolean downloading = false;
 
     private final JPanel scrollContent = new JPanel();
+    private final JScrollPane scrollPane;
+    private boolean autoResetScroll = true;
 
     public SettingsView(
             Theme theme,
@@ -51,9 +53,28 @@ public final class SettingsView extends JPanel {
 
         scrollContent.setOpaque(false);
         scrollContent.setLayout(new BoxLayout(scrollContent, BoxLayout.Y_AXIS));
-        JScrollPane sp = GlassComponents.wrapScroll(theme, scrollContent);
-        add(sp, BorderLayout.CENTER);
+        JPanel scrollWrap = new JPanel(new BorderLayout());
+        scrollWrap.setOpaque(false);
+        scrollWrap.add(scrollContent, BorderLayout.NORTH);
+        scrollPane = GlassComponents.wrapScroll(theme, scrollWrap);
+        add(scrollPane, BorderLayout.CENTER);
         rebuild();
+    }
+
+    public void scrollToTop() {
+        autoResetScroll = true;
+        SwingUtilities.invokeLater(() -> {
+            scrollPane.getVerticalScrollBar().setValue(0);
+            scrollPane.getHorizontalScrollBar().setValue(0);
+        });
+    }
+
+    public void scrollToBottom() {
+        autoResetScroll = false;
+        SwingUtilities.invokeLater(() -> {
+            JScrollBar bar = scrollPane.getVerticalScrollBar();
+            bar.setValue(bar.getMaximum());
+        });
     }
 
     public void setUpdateApiUrl(String url) {
@@ -416,8 +437,12 @@ public final class SettingsView extends JPanel {
 
         scrollContent.add(diagCard);
         scrollContent.add(Box.createVerticalStrut(12));
+        applyComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         scrollContent.revalidate();
         scrollContent.repaint();
+        if (autoResetScroll) {
+            SwingUtilities.invokeLater(() -> scrollPane.getVerticalScrollBar().setValue(0));
+        }
     }
 
     private JComponent statusTag(boolean ok, boolean ar) {

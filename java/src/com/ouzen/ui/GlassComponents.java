@@ -739,6 +739,7 @@ public final class GlassComponents {
         JLabel l = new JLabel(text);
         l.setFont(bold ? theme.bold(size) : theme.font(size));
         l.setForeground(color);
+        l.setHorizontalAlignment(SwingConstants.LEADING);
         return l;
     }
 
