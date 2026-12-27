@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl" data-theme="dark">
+<html lang="ar" dir="rtl" data-theme="dark" data-motion="smooth">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,24 +7,13 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Hidden SVG optical lens filter for refractive Liquid Glass buttons -->
-  <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
-    <defs>
-      <filter id="liquid-glass-lens" x="-15%" y="-15%" width="130%" height="130%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.015 0.045" numOctaves="2" seed="5" result="noise"/>
-        <feGaussianBlur in="noise" stdDeviation="1.4" result="softNoise"/>
-        <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
-      </filter>
-    </defs>
-  </svg>
-
   <!-- Ambient subtle Brex neon washes -->
   <div class="ambient ambient-orange" aria-hidden="true"></div>
   <div class="ambient ambient-blue" aria-hidden="true"></div>
   <div class="micro-grid" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <!-- Top Chrome Bar (56px, draggable window region) -->
+    <!-- Top Chrome Bar (62px, draggable window region) -->
     <header class="topbar" id="topbar">
       <div class="brand" data-drag-region>
         <div class="brand-logo-wrap">
@@ -32,19 +21,55 @@
         </div>
         <div class="brand-meta">
           <span class="brand-name">Ouzen Desktop</span>
-          <span class="brand-ver">v2.0.0</span>
+          <span class="brand-ver" id="brand-ver" dir="ltr">v3.0.0</span>
         </div>
       </div>
 
-      <!-- Exactly 2 navigation tabs: Widgets & PecoFence -->
-      <nav class="nav-capsule" aria-label="Primary navigation">
-        <button type="button" class="nav-tab lg-pill active" data-tab="widgets" id="tab-widgets">
-          <span class="nav-dot" aria-hidden="true"></span>
+      <!-- Tubelight Navbar (21st.dev/@ayushmxxn/components/tubelight-navbar) -->
+      <nav class="nav-capsule tubelight-nav" id="tubelight-nav" aria-label="Primary navigation">
+        <div class="nav-tubelight" id="nav-tubelight" aria-hidden="true">
+          <span class="tube-pill"></span>
+          <span class="tube-bar"></span>
+          <span class="tube-glow-1"></span>
+          <span class="tube-glow-2"></span>
+          <span class="tube-glow-3"></span>
+        </div>
+
+        <button type="button" class="nav-tab active" data-tab="widgets" id="tab-widgets" aria-current="page">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.6"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.6"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.6"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.6"/>
+          </svg>
           <span data-i18n="nav_widgets">الويدجت</span>
         </button>
-        <button type="button" class="nav-tab lg-pill" data-tab="pecofence" id="tab-pecofence">
-          <span class="nav-dot" aria-hidden="true"></span>
+
+        <button type="button" class="nav-tab" data-tab="smooth" id="tab-smooth">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+            <path d="M6 15.5h12"/>
+            <circle cx="9" cy="10" r="1"/>
+            <circle cx="15" cy="10" r="1"/>
+          </svg>
+          <span data-i18n="nav_smooth">سموث</span>
+        </button>
+
+        <button type="button" class="nav-tab" data-tab="pecofence" id="tab-pecofence">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 12 12 17 22 12"/>
+            <polyline points="2 17 12 22 22 17"/>
+          </svg>
           <span data-i18n="nav_pecofence">بيكو فنس</span>
+        </button>
+
+        <button type="button" class="nav-tab" data-tab="settings" id="tab-settings">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span data-i18n="nav_settings">الإعدادات</span>
         </button>
       </nav>
 
@@ -79,7 +104,7 @@
           <button type="button" class="win-btn" id="btn-max" title="Maximize" aria-label="Maximize">
             <svg viewBox="0 0 16 16" width="11" height="11"><rect x="3" y="3" width="10" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
           </button>
-          <button type="button" class="win-btn win-close" id="btn-close" title="Close to tray" aria-label="Close">
+          <button type="button" class="win-btn win-close" id="btn-close" title="Close" aria-label="Close">
             <svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           </button>
         </div>
@@ -126,7 +151,6 @@
         <!-- Sub-view B: Editor & Live Placement Canvas -->
         <div class="subview" id="subview-editor">
           <div class="editor-layout">
-            <!-- Inspector Panel -->
             <aside class="inspector-panel glass-panel">
               <div class="inspector-head">
                 <div class="inspector-icon">
@@ -206,15 +230,14 @@
               </div>
             </aside>
 
-            <!-- Live Placement Canvas -->
             <div class="canvas-panel glass-panel">
               <div class="canvas-head">
                 <div>
                   <h2 data-i18n="canvas_title">معاينة سطح المكتب الحية</h2>
-                  <p data-i18n="canvas_sub">اسحب العناصر بحرية لتوزيعها على الشاشة (التقاط شبكي 16px)</p>
+                  <p id="canvas-subtitle" data-i18n="canvas_sub">اسحب العناصر بحرية لتوزيعها على الشاشة</p>
                 </div>
                 <div class="canvas-actions">
-                  <span class="coords-chip mono-val" id="selected-coords">x: 0 · y: 0</span>
+                  <span class="coords-chip mono-val" id="selected-coords" dir="ltr">x: 0 · y: 0</span>
                   <button type="button" class="lg-btn xs" id="btn-undo" title="Undo" disabled data-i18n="btn_undo">تراجع</button>
                   <button type="button" class="lg-btn xs" id="btn-redo" title="Redo" disabled data-i18n="btn_redo">إعادة</button>
                 </div>
@@ -229,16 +252,246 @@
         </div>
       </section>
 
-      <!-- ==================== VIEW 2: PECOFENCE ==================== -->
-      <section class="view" id="view-pecofence" aria-label="PecoFence">
-        <!-- Status & Lifecycle Bar -->
-        <div class="peco-status-bar glass-panel">
-          <div class="peco-status-info">
-            <span class="status-led" id="peco-led"></span>
-            <span id="peco-status-text" class="peco-status-text" data-i18n="peco_stopped">بيكو فنس متوقف</span>
-            <span id="peco-activation-msg" class="peco-note hidden"></span>
+      <!-- ==================== VIEW 2: SMOOTH ==================== -->
+      <section class="view" id="view-smooth" aria-label="Smooth">
+        <div class="engine-status-bar glass-panel">
+          <div class="engine-status-info">
+            <span class="status-led" id="smooth-led"></span>
+            <span class="engine-status-text" id="smooth-status-text" data-i18n="smooth_stopped">سموث متوقف</span>
+            <span class="engine-badge mono-val" id="smooth-build-badge" dir="ltr">Win11</span>
+            <span class="engine-note hidden" id="smooth-last-msg"></span>
           </div>
-          <div class="peco-status-actions">
+          <div class="engine-status-actions">
+            <label class="inline-switch">
+              <span data-i18n="smooth_startup">التشغيل مع النظام</span>
+              <input type="checkbox" id="ctrl-smooth-startup" class="toggle-input" />
+              <span class="toggle-track"></span>
+            </label>
+            <button type="button" class="lg-btn xs" id="btn-smooth-settings" data-i18n="smooth_open_ui">إعدادات Smooth</button>
+            <button type="button" class="lg-btn xs danger" id="btn-smooth-restore" data-i18n="smooth_restore">استعادة شريط المهام</button>
+            <button type="button" class="lg-btn xs" id="btn-smooth-refresh" data-i18n="peco_refresh">تحديث</button>
+          </div>
+        </div>
+
+        <div class="smooth-scroll">
+          <!-- Interactive Live Preview + Action Controls -->
+          <div class="smooth-hero glass-panel">
+            <div class="smooth-preview-wrap">
+              <div class="smooth-preview-stage" id="smooth-preview-stage" data-edge="bottom" data-glass="live">
+                <div class="smooth-preview-wall" aria-hidden="true"></div>
+                <div class="smooth-mini-win" aria-hidden="true">
+                  <div class="smooth-mini-titlebar"><i></i><i></i><i></i></div>
+                  <div class="smooth-mini-body">
+                    <span></span><span></span><span></span>
+                  </div>
+                </div>
+                <div class="smooth-bar-mock" id="smooth-bar-mock">
+                  <div class="s-bar-seg s-start">
+                    <span class="s-pill-dot"></span>
+                    <span class="s-pill-label" data-i18n="smooth_home">الرئيسية</span>
+                  </div>
+                  <div class="s-bar-seg s-apps">
+                    <i class="s-app-ico"></i>
+                    <i class="s-app-ico active"></i>
+                    <i class="s-app-ico"></i>
+                    <i class="s-app-ico"></i>
+                  </div>
+                  <div class="s-bar-seg s-sys" dir="ltr">
+                    <span>CPU <strong data-live="cpu">18%</strong></span>
+                    <span class="s-sep"></span>
+                    <span data-live="smoothClock">13:45</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="smooth-hero-meta">
+              <div class="smooth-brand-row">
+                <span class="section-dot" aria-hidden="true"></span>
+                <h1 data-i18n="smooth_title">محرك Smooth لسطح مكتب Windows 11</h1>
+                <span class="ver-chip mono-val" dir="ltr">v0.6.0 · GPL-3.0</span>
+              </div>
+              <p class="smooth-desc" data-i18n="smooth_desc">
+                شريط مهام عصري ولوحة رئيسية ومبدل نوافذ مكتوب بلغة Rust. جرّبه بأمان بجانب شريط ويندوز أولاً عبر الوضع التجريبي أو خصّص ملف config.toml مباشرةً عبر Python.
+              </p>
+              <div class="smooth-cta-row">
+                <button type="button" class="lg-btn lg-btn-primary sm" id="btn-smooth-try" data-i18n="smooth_try">تجربة آمنة (--try)</button>
+                <button type="button" class="lg-btn sm" id="btn-smooth-full" data-i18n="smooth_full">تشغيل كامل</button>
+                <button type="button" class="lg-btn sm danger hidden" id="btn-smooth-stop" data-i18n="peco_stop">إيقاف</button>
+                <button type="button" class="lg-btn xs" id="btn-smooth-sync-accent" data-i18n="smooth_sync_accent">مزامنة لون أوزن</button>
+                <button type="button" class="lg-btn xs" id="btn-smooth-save" data-i18n="smooth_save">حفظ الإعدادات</button>
+              </div>
+              <div class="smooth-path-line">
+                <span data-i18n="smooth_cfg_path">ملف الإعدادات:</span>
+                <code class="mono-val" id="smooth-config-path" dir="ltr">%LOCALAPPDATA%\Smooth\config.toml</code>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2x2 Python-backed config.toml Editor -->
+          <div class="smooth-config-grid">
+            <!-- General -->
+            <div class="settings-card glass-panel">
+              <div class="card-head">
+                <span class="card-dot"></span>
+                <h2 data-i18n="sm_sec_general">عام والاختصارات</h2>
+              </div>
+              <div class="field-grid-2">
+                <label class="cfg-field">
+                  <span data-i18n="sm_lang">لغة الواجهة</span>
+                  <select id="sm-general-language">
+                    <option value="auto">Auto</option>
+                    <option value="ar">العربية</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <label class="cfg-field">
+                  <span data-i18n="sm_size">حجم الشريط</span>
+                  <select id="sm-general-size">
+                    <option value="small">Small</option>
+                    <option value="normal">Normal</option>
+                    <option value="large">Large</option>
+                    <option value="larger">Larger</option>
+                  </select>
+                </label>
+              </div>
+              <label class="cfg-field">
+                <span data-i18n="sm_clock">تنسيق الساعة</span>
+                <select id="sm-general-clock">
+                  <option value="auto">Auto</option>
+                  <option value="h24">24H</option>
+                  <option value="h12">12H</option>
+                </select>
+              </label>
+              <div class="switch-stack">
+                <label class="switch-row"><span data-i18n="sm_replace_taskbar">استبدال شريط مهام ويندوز</span><input type="checkbox" id="sm-general-replace_taskbar" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_win_key">ربط مفتاح Windows بقائمة Smooth</span><input type="checkbox" id="sm-general-win_key" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_alt_tab">مبدل النوافذ Alt+Tab</span><input type="checkbox" id="sm-general-alt_tab" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_clips_key">اختصار الحافظة</span><input type="checkbox" id="sm-general-clips_key" class="toggle-input" /><span class="toggle-track"></span></label>
+              </div>
+            </div>
+
+            <!-- Look -->
+            <div class="settings-card glass-panel">
+              <div class="card-head">
+                <span class="card-dot"></span>
+                <h2 data-i18n="sm_sec_look">المظهر والزجاج</h2>
+              </div>
+              <div class="field-grid-2">
+                <label class="cfg-field">
+                  <span data-i18n="sm_theme">النمط</span>
+                  <select id="sm-look-theme">
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                    <option value="auto">Auto</option>
+                  </select>
+                </label>
+                <label class="cfg-field">
+                  <span data-i18n="sm_glass">تأثير الزجاج</span>
+                  <select id="sm-look-glass">
+                    <option value="live">Live Blur</option>
+                    <option value="wallpaper">Wallpaper</option>
+                    <option value="solid">Solid</option>
+                  </select>
+                </label>
+              </div>
+              <div class="slider-group">
+                <div class="slider-label">
+                  <span data-i18n="sm_tint">كثافة التظليل</span>
+                  <span class="mono-val" id="sm-val-tint">0.72</span>
+                </div>
+                <input type="range" id="sm-look-tint" min="0.30" max="0.95" step="0.01" value="0.72" />
+              </div>
+              <div class="field-grid-2">
+                <label class="cfg-field">
+                  <span data-i18n="sm_style">طابع الحركة</span>
+                  <select id="sm-look-style">
+                    <option value="springy">Springy</option>
+                    <option value="calm">Calm</option>
+                  </select>
+                </label>
+                <label class="cfg-field">
+                  <span data-i18n="sm_speed">سرعة الحركة</span>
+                  <select id="sm-look-speed">
+                    <option value="relaxed">Relaxed</option>
+                    <option value="normal">Normal</option>
+                    <option value="snappy">Snappy</option>
+                  </select>
+                </label>
+              </div>
+              <div class="swatch-row-wrap">
+                <span class="cfg-mini-label" data-i18n="sm_accent">لون التمييز</span>
+                <div class="swatch-row" id="sm-accent-swatches"></div>
+              </div>
+            </div>
+
+            <!-- Bar -->
+            <div class="settings-card glass-panel">
+              <div class="card-head">
+                <span class="card-dot"></span>
+                <h2 data-i18n="sm_sec_bar">تخطيط الشريط</h2>
+              </div>
+              <div class="field-grid-2">
+                <label class="cfg-field">
+                  <span data-i18n="sm_edge">مكان الشريط</span>
+                  <select id="sm-bar-edge">
+                    <option value="bottom">Bottom</option>
+                    <option value="top">Top</option>
+                  </select>
+                </label>
+                <label class="cfg-field">
+                  <span data-i18n="sm_hide">الإخفاء التلقائي</span>
+                  <select id="sm-bar-hide">
+                    <option value="never">Never</option>
+                    <option value="covered">When covered</option>
+                    <option value="always">Always</option>
+                  </select>
+                </label>
+              </div>
+              <div class="switch-stack">
+                <label class="switch-row"><span data-i18n="sm_all_screens">إظهار على جميع الشاشات</span><input type="checkbox" id="sm-bar-all_screens" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_floating">لوحات عائمة</span><input type="checkbox" id="sm-bar-floating_panels" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_magnify">تكبير الأيقونات عند التمرير</span><input type="checkbox" id="sm-bar-magnify" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_labels">إظهار العناوين</span><input type="checkbox" id="sm-bar-labels" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_reserve">حجز مساحة الشاشة</span><input type="checkbox" id="sm-bar-reserve_space" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_show_desktop">زر إظهار سطح المكتب</span><input type="checkbox" id="sm-bar-show_desktop" class="toggle-input" /><span class="toggle-track"></span></label>
+              </div>
+            </div>
+
+            <!-- Home -->
+            <div class="settings-card glass-panel">
+              <div class="card-head">
+                <span class="card-dot"></span>
+                <h2 data-i18n="sm_sec_home">اللوحة الرئيسية (Home)</h2>
+              </div>
+              <div class="switch-stack">
+                <label class="switch-row"><span data-i18n="sm_media">مشغل الوسائط</span><input type="checkbox" id="sm-home-media" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_timer">مؤقت التركيز</span><input type="checkbox" id="sm-home-timer" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_todo">قائمة المهام</span><input type="checkbox" id="sm-home-todo" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_notifications">الإشعارات</span><input type="checkbox" id="sm-home-notifications" class="toggle-input" /><span class="toggle-track"></span></label>
+                <label class="switch-row"><span data-i18n="sm_calendar">التقويم</span><input type="checkbox" id="sm-home-calendar" class="toggle-input" /><span class="toggle-track"></span></label>
+              </div>
+              <div class="slider-group" style="margin-top:6px">
+                <div class="slider-label">
+                  <span data-i18n="sm_focus_min">مدة جلسة التركيز</span>
+                  <span class="mono-val" id="sm-val-focus">25m</span>
+                </div>
+                <input type="range" id="sm-home-focus_minutes" min="5" max="120" step="5" value="25" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: PECOFENCE ==================== -->
+      <section class="view" id="view-pecofence" aria-label="PecoFence">
+        <div class="engine-status-bar glass-panel">
+          <div class="engine-status-info">
+            <span class="status-led" id="peco-led"></span>
+            <span id="peco-status-text" class="engine-status-text" data-i18n="peco_stopped">بيكو فنس متوقف</span>
+            <span id="peco-activation-msg" class="engine-note hidden"></span>
+          </div>
+          <div class="engine-status-actions">
             <label class="inline-switch">
               <span data-i18n="peco_startup">التشغيل مع النظام</span>
               <input type="checkbox" id="ctrl-peco-startup" class="toggle-input" />
@@ -246,36 +499,20 @@
             </label>
             <button type="button" class="lg-btn xs hidden" id="btn-peco-restore" data-i18n="peco_restore">استعادة التخطيط</button>
             <button type="button" class="lg-btn xs danger hidden" id="btn-peco-stop" data-i18n="peco_stop">إيقاف</button>
+            <button type="button" class="lg-btn xs" id="btn-peco-logs" data-i18n="peco_logs">السجلات</button>
             <button type="button" class="lg-btn xs" id="btn-peco-refresh" data-i18n="peco_refresh">تحديث</button>
           </div>
         </div>
 
-        <!-- Inline Slot (transparent when real PecoFence WebView2 is attached) -->
         <div class="peco-surface" id="peco-surface">
-          <!-- Blurred Authentic Preview (shown when PecoFence is inactive) -->
           <div class="peco-locked-view" id="peco-locked-view">
             <div class="peco-blurred-underlay" aria-hidden="true">
               <div class="mock-peco-sidebar">
-                <div class="mock-item active">
-                  <span class="mock-ico">⚙</span>
-                  <span data-i18n="mock_general">عام</span>
-                </div>
-                <div class="mock-item">
-                  <span class="mock-ico">◫</span>
-                  <span data-i18n="mock_fences">اللوحات (الفنسز)</span>
-                </div>
-                <div class="mock-item">
-                  <span class="mock-ico">◐</span>
-                  <span data-i18n="mock_appearance">المظهر</span>
-                </div>
-                <div class="mock-item">
-                  <span class="mock-ico">⇄</span>
-                  <span data-i18n="mock_rules">قواعد الفرز</span>
-                </div>
-                <div class="mock-item">
-                  <span class="mock-ico">⌕</span>
-                  <span data-i18n="mock_search">المعاينة والبحث</span>
-                </div>
+                <div class="mock-item active"><span class="mock-ico">⚙</span><span data-i18n="mock_general">عام</span></div>
+                <div class="mock-item"><span class="mock-ico">◫</span><span data-i18n="mock_fences">اللوحات (الفنسز)</span></div>
+                <div class="mock-item"><span class="mock-ico">◐</span><span data-i18n="mock_appearance">المظهر</span></div>
+                <div class="mock-item"><span class="mock-ico">⇄</span><span data-i18n="mock_rules">قواعد الفرز</span></div>
+                <div class="mock-item"><span class="mock-ico">⌕</span><span data-i18n="mock_search">المعاينة والبحث</span></div>
               </div>
               <div class="mock-peco-content">
                 <div class="mock-section-title" data-i18n="mock_general">عام</div>
@@ -301,18 +538,11 @@
                   <div class="mock-pill"></div>
                 </div>
                 <div class="mock-section-title" style="margin-top:18px" data-i18n="mock_rules">قواعد الفرز</div>
-                <div class="mock-card-row">
-                  <span data-i18n="mock_rule1">إدارة اللوحات والمناطق الذكية</span>
-                  <span>›</span>
-                </div>
-                <div class="mock-card-row">
-                  <span data-i18n="mock_rule2">النسخ الاحتياطي واستعادة التخطيط</span>
-                  <span>›</span>
-                </div>
+                <div class="mock-card-row"><span data-i18n="mock_rule1">إدارة اللوحات والمناطق الذكية</span><span>›</span></div>
+                <div class="mock-card-row"><span data-i18n="mock_rule2">النسخ الاحتياطي واستعادة التخطيط</span><span>›</span></div>
               </div>
             </div>
 
-            <!-- Centered Glowing Obsidian Activation Card -->
             <div class="peco-gate-card">
               <div class="peco-gate-icon">
                 <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -332,11 +562,163 @@
             </div>
           </div>
 
-          <!-- Native child HWND host mounts precisely over this slot when active & ready -->
           <div class="peco-inline-slot hidden" id="peco-inline-slot">
             <div class="peco-loading" id="peco-loading">
               <span class="spinner"></span>
               <span data-i18n="peco_loading">جارٍ تجهيز إعدادات بيكو فنس المدمجة…</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: SETTINGS ==================== -->
+      <section class="view" id="view-settings" aria-label="Settings">
+        <div class="section-header">
+          <div class="section-title-group">
+            <span class="section-dot" aria-hidden="true"></span>
+            <h1 data-i18n="settings_title">إعدادات البرنامج</h1>
+            <span class="section-sub" data-i18n="settings_sub">المظهر، الحركة، تشخيص المحركات والنسخ الاحتياطية عبر Python</span>
+          </div>
+          <div class="section-controls">
+            <button type="button" class="lg-btn xs" id="btn-diag-refresh" data-i18n="diag_refresh">تحديث التشخيص</button>
+            <button type="button" class="lg-btn xs" id="btn-open-data-dir" data-i18n="open_data_dir">مجلد البيانات</button>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <!-- Card 1: Appearance & Neon -->
+          <div class="settings-card glass-panel">
+            <div class="card-head">
+              <span class="card-dot"></span>
+              <h2 data-i18n="set_appearance">المظهر والنيون</h2>
+            </div>
+
+            <div class="cfg-field">
+              <span data-i18n="set_theme_mode">وضع الألوان</span>
+              <div class="seg-group" id="set-theme-group">
+                <button type="button" class="lg-pill xs" data-set-theme="dark" data-i18n="theme_dark">داكن (Obsidian)</button>
+                <button type="button" class="lg-pill xs" data-set-theme="light" data-i18n="theme_light">فاتح (Light)</button>
+              </div>
+            </div>
+
+            <div class="swatch-row-wrap">
+              <span class="cfg-mini-label" data-i18n="set_global_accent">اللون المميز وإضاءة النيون</span>
+              <div class="swatch-row" id="global-accent-swatches"></div>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-label">
+                <span data-i18n="set_neon_level">شدة توهج النيون</span>
+                <span class="mono-val" id="set-val-neon">55%</span>
+              </div>
+              <input type="range" id="set-neon-intensity" min="0" max="100" step="1" value="55" />
+            </div>
+
+            <div class="cfg-field">
+              <span data-i18n="set_motion">سلاسة الانتقالات</span>
+              <div class="seg-group" id="set-motion-group">
+                <button type="button" class="lg-pill xs" data-set-motion="smooth" data-i18n="motion_smooth">سلس</button>
+                <button type="button" class="lg-pill xs" data-set-motion="snappy" data-i18n="motion_snappy">سريع</button>
+                <button type="button" class="lg-pill xs" data-set-motion="reduced" data-i18n="motion_reduced">منخفض</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: System & Behavior -->
+          <div class="settings-card glass-panel">
+            <div class="card-head">
+              <span class="card-dot"></span>
+              <h2 data-i18n="set_behavior">النظام والسلوك</h2>
+            </div>
+
+            <div class="cfg-field">
+              <span data-i18n="set_language">اللغة</span>
+              <div class="seg-group" id="set-lang-group">
+                <button type="button" class="lg-pill xs" data-set-lang="ar">العربية</button>
+                <button type="button" class="lg-pill xs" data-set-lang="en">English</button>
+              </div>
+            </div>
+
+            <div class="switch-stack">
+              <label class="switch-row"><span data-i18n="set_start_win">تشغيل Ouzen عند بدء Windows</span><input type="checkbox" id="set-start-win" class="toggle-input" /><span class="toggle-track"></span></label>
+              <label class="switch-row"><span data-i18n="set_close_tray">إخفاء إلى شريط النظام عند الإغلاق</span><input type="checkbox" id="set-close-tray" class="toggle-input" /><span class="toggle-track"></span></label>
+              <label class="switch-row"><span data-i18n="set_widgets_vis">إظهار الويدجت على سطح المكتب</span><input type="checkbox" id="set-widgets-vis" class="toggle-input" /><span class="toggle-track"></span></label>
+            </div>
+
+            <div class="cfg-field">
+              <span data-i18n="set_snap_grid">الشبكة المغناطيسية للمحرر</span>
+              <div class="seg-group" id="set-snap-group">
+                <button type="button" class="lg-pill xs" data-set-snap="0" data-i18n="snap_off">إيقاف</button>
+                <button type="button" class="lg-pill xs" data-set-snap="8" dir="ltr">8px</button>
+                <button type="button" class="lg-pill xs" data-set-snap="16" dir="ltr">16px</button>
+                <button type="button" class="lg-pill xs" data-set-snap="24" dir="ltr">24px</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Engine Diagnostics -->
+          <div class="settings-card glass-panel">
+            <div class="card-head">
+              <span class="card-dot"></span>
+              <h2 data-i18n="set_diagnostics">تشخيص المحركات المدمجة</h2>
+            </div>
+
+            <div class="diag-list" id="diag-list">
+              <div class="diag-row">
+                <div class="diag-title">
+                  <span class="status-led" id="diag-peco-led"></span>
+                  <strong>PecoFence</strong>
+                </div>
+                <span class="diag-meta mono-val" id="diag-peco-meta" dir="ltr">—</span>
+              </div>
+              <div class="diag-row">
+                <div class="diag-title">
+                  <span class="status-led" id="diag-smooth-led"></span>
+                  <strong>Smooth v0.6.0</strong>
+                </div>
+                <span class="diag-meta mono-val" id="diag-smooth-meta" dir="ltr">—</span>
+              </div>
+              <div class="diag-row">
+                <div class="diag-title">
+                  <span class="status-led" id="diag-py-led"></span>
+                  <strong>Python 3.12 Bridge</strong>
+                </div>
+                <span class="diag-meta mono-val" id="diag-py-meta" dir="ltr">—</span>
+              </div>
+              <div class="diag-row">
+                <div class="diag-title">
+                  <span class="status-led on"></span>
+                  <span data-i18n="diag_state_label">ملف الحالة والنسخ</span>
+                </div>
+                <span class="diag-meta mono-val" id="diag-state-meta" dir="ltr">—</span>
+              </div>
+            </div>
+
+            <div class="diag-actions">
+              <button type="button" class="lg-btn xs" id="btn-open-peco-logs" data-i18n="open_peco_logs">فتح سجلات بيكو فنس</button>
+              <button type="button" class="lg-btn xs danger" id="btn-settings-restore-taskbar" data-i18n="smooth_restore">استعادة شريط المهام</button>
+            </div>
+          </div>
+
+          <!-- Card 4: Backups & About -->
+          <div class="settings-card glass-panel">
+            <div class="card-head">
+              <span class="card-dot"></span>
+              <h2 data-i18n="set_backups">النسخ الاحتياطية وحول البرنامج</h2>
+            </div>
+
+            <div class="backup-toolbar">
+              <button type="button" class="lg-btn lg-btn-primary xs" id="btn-backup-create" data-i18n="backup_create">إنشاء نسخة احتياطية</button>
+              <button type="button" class="lg-btn xs danger" id="btn-reset-defaults" data-i18n="reset_defaults">استعادة الافتراضي</button>
+            </div>
+
+            <div class="backup-list" id="backup-list">
+              <div class="backup-empty" data-i18n="backup_empty">لا توجد نسخ احتياطية بعد.</div>
+            </div>
+
+            <div class="about-strip">
+              <strong dir="ltr">Ouzen Desktop v3.0.0</strong>
+              <span data-i18n="about_stack">مبني بـ Rust + Python 3.12 · متكامل مع PecoFence و Smooth (GPL-3.0)</span>
             </div>
           </div>
         </div>

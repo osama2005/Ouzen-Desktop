@@ -26,6 +26,7 @@ pub struct TelemetrySnapshot {
     pub next_prayer_ar: String,
     pub next_prayer_en: String,
     pub next_prayer_in: String,
+    pub next_prayer_index: usize,
 }
 
 impl Default for TelemetrySnapshot {
@@ -51,6 +52,7 @@ impl Default for TelemetrySnapshot {
             next_prayer_ar: "العصر".into(),
             next_prayer_en: "Asr".into(),
             next_prayer_in: "01:24:10".into(),
+            next_prayer_index: 2,
         }
     }
 }
@@ -113,6 +115,10 @@ impl TelemetrySnapshot {
         obj.set("ac", Json::Bool(self.ac_power));
         obj.set("hasBattery", Json::Bool(self.has_battery));
         obj.set("diskUsedPct", Json::Number(self.disk_used_pct as f64));
+        obj.set("diskFreeGb", Json::Number(self.disk_free_gb as f64));
+        obj.set("diskTotalGb", Json::Number(self.disk_total_gb as f64));
+        obj.set("ramUsedGb", Json::Number(self.ram_used_gb as f64));
+        obj.set("ramTotalGb", Json::Number(self.ram_total_gb as f64));
         obj.set("time", Json::String(self.time_hhmm(true)));
         obj.set("sec", Json::String(format!("{:02}", self.second)));
         obj.set("dateAr", Json::String(self.date_ar()));
@@ -126,6 +132,7 @@ impl TelemetrySnapshot {
             }),
         );
         obj.set("nextPrayerIn", Json::String(self.next_prayer_in.clone()));
+        obj.set("nextPrayerIndex", Json::Number(self.next_prayer_index as f64));
         obj
     }
 
@@ -155,6 +162,7 @@ impl TelemetrySnapshot {
         if let Some(n) = next {
             self.next_prayer_ar = n.name.label(true).to_string();
             self.next_prayer_en = n.name.label(false).to_string();
+            self.next_prayer_index = n.name.index();
             let total_sec = (n.minutes.max(0) * 60).saturating_sub(self.second as i32).max(0);
             let h = total_sec / 3600;
             let m = (total_sec % 3600) / 60;
@@ -164,6 +172,7 @@ impl TelemetrySnapshot {
             self.next_prayer_ar = "—".into();
             self.next_prayer_en = "—".into();
             self.next_prayer_in = "--:--:--".into();
+            self.next_prayer_index = 0;
         }
     }
 }
@@ -300,5 +309,47 @@ fn read_cpu_times() -> (u64, u64, u64) {
             Some(&mut user as *mut FILETIME),
         );
         (ft_to_u64(idle), ft_to_u64(kernel), ft_to_u64(user))
+    }
+}
+
+#[cfg(windows)]
+pub fn os_build_number() -> u32 {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
+        REG_VALUE_TYPE,
+    };
+
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            0,
+            KEY_READ,
+            &mut key,
+        )
+        .is_err()
+        {
+            return 0;
+        }
+        let mut buf = [0u16; 64];
+        let mut byte_len = (buf.len() * 2) as u32;
+        let mut val_type = REG_VALUE_TYPE::default();
+        let status = RegQueryValueExW(
+            key,
+            w!("CurrentBuildNumber"),
+            None,
+            Some(&mut val_type),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut byte_len),
+        );
+        let _ = RegCloseKey(key);
+        if status.is_err() || byte_len < 2 {
+            return 0;
+        }
+        let units = ((byte_len as usize) / 2).min(buf.len());
+        let text = String::from_utf16_lossy(&buf[..units]);
+        text.trim_matches('\0').trim().parse::<u32>().unwrap_or(0)
     }
 }

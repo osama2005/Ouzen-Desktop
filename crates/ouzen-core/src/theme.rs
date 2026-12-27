@@ -56,6 +56,36 @@ impl Language {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MotionMode {
+    #[default]
+    Smooth,
+    Snappy,
+    Reduced,
+}
+
+impl MotionMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Smooth => "smooth",
+            Self::Snappy => "snappy",
+            Self::Reduced => "reduced",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "snappy" => Self::Snappy,
+            "reduced" => Self::Reduced,
+            _ => Self::Smooth,
+        }
+    }
+
+    pub fn is_reduced(self) -> bool {
+        self == Self::Reduced
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BrexPalette {
     pub background: &'static str,
@@ -84,7 +114,7 @@ pub const BREX_DARK: BrexPalette = BrexPalette {
     accent_hover: "#FF6A18",
     on_accent: "#FFFFFF",
     glow_color: "#FF5900",
-    glow_intensity: 42,
+    glow_intensity: 55,
 };
 
 pub const BREX_LIGHT: BrexPalette = BrexPalette {
@@ -99,7 +129,7 @@ pub const BREX_LIGHT: BrexPalette = BrexPalette {
     accent_hover: "#FF6A18",
     on_accent: "#FFFFFF",
     glow_color: "#FF5900",
-    glow_intensity: 22,
+    glow_intensity: 28,
 };
 
 pub const ACCENT_SWATCHES: &[&str] = &[
@@ -113,11 +143,32 @@ pub fn palette(mode: ThemeMode) -> &'static BrexPalette {
     }
 }
 
+pub fn valid_hex_color(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7 && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
 /// Builds the exact WM_COPYDATA (dwData = 0x4F555A53) skin JSON payload expected
-/// by the embedded PecoFence engine.
-pub fn pecofence_skin_json(mode: ThemeMode, lang: Language) -> String {
+/// by the embedded PecoFence engine, synced to Settings accent/glow/motion.
+pub fn pecofence_skin_json(
+    mode: ThemeMode,
+    lang: Language,
+    accent: &str,
+    glow_intensity: u32,
+    reduce_motion: bool,
+) -> String {
     let p = palette(mode);
     let font = if lang.is_ar() { "Harmattan" } else { "Segoe UI" };
+    let clean_accent = if valid_hex_color(accent) {
+        accent
+    } else {
+        p.accent
+    };
+    let on_acc = if clean_accent.eq_ignore_ascii_case("#FCFCFD") {
+        "#0B1018"
+    } else {
+        p.on_accent
+    };
     let mut obj = Json::object();
     obj.set("light", Json::Bool(mode.is_light()));
     obj.set("background", Json::String(p.background.into()));
@@ -126,18 +177,18 @@ pub fn pecofence_skin_json(mode: ThemeMode, lang: Language) -> String {
     obj.set("border", Json::String(p.border.into()));
     obj.set("text", Json::String(p.text.into()));
     obj.set("muted", Json::String(p.muted.into()));
-    obj.set("accent", Json::String(p.accent.into()));
-    obj.set("primary", Json::String(p.accent.into()));
-    obj.set("onPrimary", Json::String(p.on_accent.into()));
-    obj.set("onAccent", Json::String(p.on_accent.into()));
+    obj.set("accent", Json::String(clean_accent.into()));
+    obj.set("primary", Json::String(clean_accent.into()));
+    obj.set("onPrimary", Json::String(on_acc.into()));
+    obj.set("onAccent", Json::String(on_acc.into()));
     obj.set("bodyFont", Json::String(font.into()));
     obj.set("headingFont", Json::String(font.into()));
     obj.set("scale", Json::Number(100.0));
     obj.set("radius", Json::Number(12.0));
-    obj.set("reduceMotion", Json::Bool(false));
+    obj.set("reduceMotion", Json::Bool(reduce_motion));
     obj.set("contrast", Json::Bool(false));
-    obj.set("glowColor", Json::String(p.glow_color.into()));
-    obj.set("glowIntensity", Json::Number(p.glow_intensity as f64));
+    obj.set("glowColor", Json::String(clean_accent.into()));
+    obj.set("glowIntensity", Json::Number(glow_intensity.min(100) as f64));
     obj.to_json_string()
 }
 
@@ -161,20 +212,31 @@ mod tests {
     use crate::json;
 
     #[test]
-    fn skin_payload_fits_copydata_limit_and_matches_brex() {
+    fn skin_payload_fits_copydata_limit_and_respects_custom_settings() {
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             for lang in [Language::Ar, Language::En] {
-                let raw = pecofence_skin_json(mode, lang);
+                let raw = pecofence_skin_json(mode, lang, "#3B82F6", 72, true);
                 assert!(raw.len() <= 2048, "skin payload too large: {}", raw.len());
                 let parsed = json::parse(&raw).expect("valid skin json");
                 assert_eq!(parsed.get_bool("light"), Some(mode.is_light()));
-                assert_eq!(parsed.get_str("accent"), Some("#FF5900"));
+                assert_eq!(parsed.get_str("accent"), Some("#3B82F6"));
+                assert_eq!(parsed.get_str("glowColor"), Some("#3B82F6"));
+                assert_eq!(parsed.get_u32("glowIntensity"), Some(72));
+                assert_eq!(parsed.get_bool("reduceMotion"), Some(true));
                 assert_eq!(
                     parsed.get_str("bodyFont"),
                     Some(if lang.is_ar() { "Harmattan" } else { "Segoe UI" })
                 );
             }
         }
+    }
+
+    #[test]
+    fn invalid_accent_falls_back_to_brex_orange() {
+        let raw = pecofence_skin_json(ThemeMode::Dark, Language::En, "bad", 200, false);
+        let parsed = json::parse(&raw).expect("valid skin");
+        assert_eq!(parsed.get_str("accent"), Some("#FF5900"));
+        assert_eq!(parsed.get_u32("glowIntensity"), Some(100));
     }
 
     #[test]

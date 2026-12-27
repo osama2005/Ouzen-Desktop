@@ -7,7 +7,7 @@ Unicode true
 !endif
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
 !define APPNAME "Ouzen Desktop"
-Name "Ouzen Desktop 2.0.0"
+Name "Ouzen Desktop 3.0.0"
 OutFile "${OUTPUT}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
@@ -16,11 +16,11 @@ SetCompressorDictSize 8
 ShowInstDetails show
 ShowUninstDetails show
 ManifestDPIAware true
-VIProductVersion "2.0.0.0"
+VIProductVersion "3.0.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
-VIAddVersionKey /LANG=1033 "ProductVersion" "2.0.0"
-VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup (Widgets & PecoFence)"
-VIAddVersionKey /LANG=1033 "FileVersion" "2.0.0.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "3.0.0"
+VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup (Widgets, Smooth, PecoFence & Settings)"
+VIAddVersionKey /LANG=1033 "FileVersion" "3.0.0.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
 !define MUI_ICON "..\Assets\Ouzen.ico"
 !define MUI_UNICON "..\Assets\Ouzen.ico"
@@ -111,6 +111,11 @@ Section "Ouzen Desktop"
  IfFileExists "$INSTDIR\OrganizerEngine\WebView2Loader.dll" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\LICENSE" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\NOTICE" 0 Failed
+ IfFileExists "$INSTDIR\SmoothEngine\smooth.exe" 0 Failed
+ IfFileExists "$INSTDIR\SmoothEngine\LICENSE" 0 Failed
+ IfFileExists "$INSTDIR\PythonEngine\python.exe" 0 Failed
+ IfFileExists "$INSTDIR\PythonEngine\python312.dll" 0 Failed
+ IfFileExists "$INSTDIR\python\ouzen_py\service.py" 0 Failed
  ; Remove obsolete v1.x shortcuts if upgrading in place
  Delete "$SMPROGRAMS\Ouzen Desktop - Quick.lnk"
  Delete "$SMPROGRAMS\Ouzen Desktop - Full.lnk"
@@ -119,7 +124,7 @@ Section "Ouzen Desktop"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.0"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "3.0.0"
  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

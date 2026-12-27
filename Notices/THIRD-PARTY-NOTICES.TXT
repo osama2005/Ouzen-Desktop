@@ -1,8 +1,9 @@
-THIRD-PARTY NOTICES — Ouzen Desktop v2.0.0
+THIRD-PARTY NOTICES — Ouzen Desktop v3.0.0
 =========================================
 
-Ouzen Desktop v2.0.0 is written in Rust and bundles or links against the
-following third-party components and fonts. Their respective licenses apply.
+Ouzen Desktop v3.0.0 is built with Rust and Python 3.12 and bundles or links
+against the following third-party components and fonts. Their respective
+licenses apply.
 
 1. PecoFence (Embedded Desktop Organization Engine)
    Location: OrganizerEngine/
@@ -13,11 +14,24 @@ following third-party components and fonts. Their respective licenses apply.
              OrganizerEngine/THIRD-PARTY-LICENSES.txt,
              OrganizerEngine/LICENSE-WebView2Loader.txt
 
-2. Harmattan Arabic Typeface
+2. Smooth (Windows 11 Bar, Home Panel, Start & Window Switcher)
+   Location: SmoothEngine/ (separate unmodified executable)
+   Pinned upstream source: https://github.com/fursonek/smooth
+   Version: v0.6.0
+   Commit: f8599a83c7216d11eca02cb884f4af203839281f
+   License: GNU General Public License v3.0 (SmoothEngine/LICENSE)
+   Integration notes: SmoothEngine/OUZEN-INTEGRATION.md
+
+3. Python 3.12.10 Embeddable Distribution
+   Location: PythonEngine/
+   Source: https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+   License: Python Software Foundation License v2 (PythonEngine/LICENSE.txt)
+
+4. Harmattan Arabic Typeface
    Location: Assets/Fonts/Harmattan-Regular.ttf, Harmattan-Bold.ttf
    License: SIL Open Font License 1.1 (Assets/Fonts/OFL.txt)
 
-3. Rust Crates (Windows GUI Application)
+5. Rust Crates (Windows GUI Application)
    - tao (Apache-2.0 / MIT): https://github.com/tauri-apps/tao
    - wry (Apache-2.0 / MIT): https://github.com/tauri-apps/wry
    - tray-icon (Apache-2.0 / MIT): https://github.com/tauri-apps/tray-icon
@@ -25,12 +39,12 @@ following third-party components and fonts. Their respective licenses apply.
    - png (Apache-2.0 / MIT): https://github.com/image-rs/image-png
    - winres (MIT): https://github.com/mxre/winres
 
-4. Microsoft Edge WebView2 Runtime / Loader
+6. Microsoft Edge WebView2 Runtime / Loader
    Provided by Windows / Microsoft Edge WebView2 Runtime.
    See OrganizerEngine/LICENSE-WebView2Loader.txt for loader terms.
 
-5. Apache License 2.0
+7. Apache License 2.0
    Full text included in Notices/Apache-2.0.txt.
 
-6. Ouzen Desktop Core License
+8. Ouzen Desktop Core License
    See Notices/LICENSE.TXT.

@@ -55,6 +55,11 @@ mod imp {
         inline_bounds: SlotBounds,
         inline_requested: bool,
         inline_request_at: Option<Instant>,
+        inline_request_attempts: u32,
+        started_at: Option<Instant>,
+        saw_ready: bool,
+        last_lang_ar: bool,
+        last_error: String,
         child_bounds: HashMap<isize, (i32, i32, i32, i32)>,
         applied_skins: HashMap<isize, String>,
         skin_retry: HashMap<isize, Instant>,
@@ -81,6 +86,11 @@ mod imp {
                 inline_bounds: SlotBounds::default(),
                 inline_requested: false,
                 inline_request_at: None,
+                inline_request_attempts: 0,
+                started_at: None,
+                saw_ready: false,
+                last_lang_ar: true,
+                last_error: String::new(),
                 child_bounds: HashMap::new(),
                 applied_skins: HashMap::new(),
                 skin_retry: HashMap::new(),
@@ -89,6 +99,23 @@ mod imp {
                 activation_success: false,
                 activation_done_for_pid: 0,
             }
+        }
+
+        pub fn log_dir(&self) -> PathBuf {
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("OuzenOrganizer")
+        }
+
+        pub fn is_settings_attached(&self) -> bool {
+            self.find_inline_child(PECOFENCE_INLINE_SETTINGS_CLASS).is_some()
+                || self.find_inline_child(PECOFENCE_INLINE_SMART_CLASS).is_some()
+        }
+
+        #[allow(dead_code)]
+        pub fn last_error(&self) -> &str {
+            &self.last_error
         }
 
         pub fn available(&self) -> bool {
@@ -109,8 +136,29 @@ mod imp {
             };
             match child.try_wait() {
                 Ok(None) => true,
-                _ => {
+                Ok(Some(status)) => {
+                    let early_exit = !self.stopping && !self.saw_ready && self.started_at.is_some();
+                    let ar = self.last_lang_ar;
                     self.clear_process();
+                    if early_exit {
+                        let msg = if ar {
+                            format!("توقف محرك بيكو فنس قبل الجاهزية ({status}). افتح سجل المحرك لمزيد من التفاصيل.")
+                        } else {
+                            format!("PecoFence exited before becoming ready ({status}). Open engine logs for details.")
+                        };
+                        self.last_error = msg.clone();
+                        self.activation_message = msg;
+                        self.activation_success = false;
+                    }
+                    false
+                }
+                Err(e) => {
+                    let early_exit = !self.stopping && !self.saw_ready && self.started_at.is_some();
+                    self.clear_process();
+                    if early_exit {
+                        self.last_error = format!("PecoFence wait error: {e}");
+                        self.activation_message = self.last_error.clone();
+                    }
                     false
                 }
             }
@@ -123,6 +171,9 @@ mod imp {
             self.close_sent = false;
             self.inline_requested = false;
             self.inline_request_at = None;
+            self.inline_request_attempts = 0;
+            self.started_at = None;
+            self.saw_ready = false;
             self.child_bounds.clear();
             self.applied_skins.clear();
             self.skin_retry.clear();
@@ -178,6 +229,22 @@ mod imp {
         pub fn status(&mut self) -> PecoFenceStatus {
             let active = self.alive();
             let ready = self.control_hwnd().is_some() && !self.stopping;
+            if ready {
+                self.saw_ready = true;
+            } else if active && !self.stopping {
+                if let Some(t) = self.started_at {
+                    if t.elapsed() >= Duration::from_secs(12) && self.activation_message.is_empty() {
+                        let msg = if self.last_lang_ar {
+                            "استغرق تشغيل بيكو فنس وقتاً أطول من المعتاد. راجع سجل المحرك."
+                        } else {
+                            "PecoFence is taking longer than usual to initialize. Check engine logs."
+                        }
+                        .to_string();
+                        self.last_error = msg.clone();
+                        self.activation_message = msg;
+                    }
+                }
+            }
             PecoFenceStatus {
                 available: self.available(),
                 active,
@@ -192,6 +259,7 @@ mod imp {
         }
 
         pub fn start(&mut self, lang: Language) -> Result<(), String> {
+            self.last_lang_ar = lang.is_ar();
             if self.alive() {
                 return Err(if lang.is_ar() {
                     "بيكو فنس يعمل بالفعل."
@@ -219,6 +287,7 @@ mod imp {
             self.activation_snapshot.clear();
             self.activation_message.clear();
             self.activation_success = false;
+            self.last_error.clear();
             let exe = self.engine_dir.join("pecofence.exe");
             let child = Command::new(&exe)
                 .current_dir(&self.engine_dir)
@@ -231,13 +300,21 @@ mod imp {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| format!("Failed to start PecoFence: {e}"))?;
+                .map_err(|e| {
+                    let msg = format!("Failed to start PecoFence: {e}");
+                    self.last_error = msg.clone();
+                    self.activation_message = msg.clone();
+                    msg
+                })?;
             self.pid = child.id();
             self.child = Some(child);
             self.stopping = false;
             self.close_sent = false;
             self.inline_requested = false;
             self.inline_request_at = None;
+            self.inline_request_attempts = 0;
+            self.started_at = Some(Instant::now());
+            self.saw_ready = false;
             Ok(())
         }
 
@@ -391,6 +468,7 @@ mod imp {
             self.skin_retry.clear();
         }
 
+        #[allow(clippy::too_many_arguments)]
         pub fn poll_and_layout(
             &mut self,
             parent_hwnd: HWND,
@@ -400,6 +478,9 @@ mod imp {
             minimized: bool,
             theme_mode: ThemeMode,
             lang: Language,
+            accent: &str,
+            glow_intensity: u32,
+            reduce_motion: bool,
         ) -> bool {
             let alive = self.alive();
             let ready = alive && !self.stopping && self.control_hwnd().is_some();
@@ -487,7 +568,13 @@ mod imp {
                     self.inline_shown = true;
                 }
 
-                let skin = theme::pecofence_skin_json(theme_mode, lang);
+                let skin = theme::pecofence_skin_json(
+                    theme_mode,
+                    lang,
+                    accent,
+                    glow_intensity,
+                    reduce_motion,
+                );
                 let mut attached = false;
                 for class_name in [PECOFENCE_INLINE_SETTINGS_CLASS, PECOFENCE_INLINE_SMART_CLASS] {
                     if let Some(child_hwnd) = self.find_inline_child(class_name) {
@@ -513,9 +600,17 @@ mod imp {
                     }
                 }
 
-                if !self.inline_requested && self.inline_shown {
+                let should_retry_open = !attached
+                    && self.inline_shown
+                    && self.inline_request_attempts < 3
+                    && self
+                        .inline_request_at
+                        .map(|t| t.elapsed() >= Duration::from_secs(4))
+                        .unwrap_or(true);
+                if (!self.inline_requested && self.inline_shown) || should_retry_open {
                     self.inline_requested = true;
                     self.inline_request_at = Some(Instant::now());
+                    self.inline_request_attempts += 1;
                     let engine_dir = self.engine_dir.clone();
                     std::thread::spawn(move || {
                         let _ = Command::new(engine_dir.join("pecofence-cli.exe"))
