@@ -253,9 +253,9 @@ impl TelemetrySampler {
             let mut total_free = 0u64;
             if GetDiskFreeSpaceExW(
                 PCWSTR(wide.as_ptr()),
-                Some(&mut free_avail),
-                Some(&mut total_bytes),
-                Some(&mut total_free),
+                Some(&mut free_avail as *mut u64),
+                Some(&mut total_bytes as *mut u64),
+                Some(&mut total_free as *mut u64),
             )
             .is_ok()
                 && total_bytes > 0
@@ -294,7 +294,11 @@ fn read_cpu_times() -> (u64, u64, u64) {
         let mut idle = FILETIME::default();
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
-        let _ = GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user));
+        let _ = GetSystemTimes(
+            Some(&mut idle as *mut FILETIME),
+            Some(&mut kernel as *mut FILETIME),
+            Some(&mut user as *mut FILETIME),
+        );
         (ft_to_u64(idle), ft_to_u64(kernel), ft_to_u64(user))
     }
 }

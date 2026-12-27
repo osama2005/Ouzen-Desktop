@@ -207,7 +207,7 @@ mod win_app {
         let mut captured_metrics: Vec<(String, u32, u32, f64)> = Vec::new();
         let mut initial_widget_count = state.widgets.len();
 
-        let save_if_live = |s: &AppState| {
+        let save_if_live = move |s: &AppState| {
             if !check_ui {
                 let _ = s.save_atomic(&state_path);
             }

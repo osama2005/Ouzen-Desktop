@@ -166,7 +166,7 @@ mod imp {
                     return None;
                 }
                 let mut other = 0u32;
-                GetWindowThreadProcessId(hwnd, Some(&mut other));
+                GetWindowThreadProcessId(hwnd, Some(&mut other as *mut u32));
                 if other == self.pid {
                     Some(hwnd)
                 } else {
@@ -548,7 +548,7 @@ mod imp {
                     return None;
                 }
                 let mut actual = 0u32;
-                GetWindowThreadProcessId(child, Some(&mut actual));
+                GetWindowThreadProcessId(child, Some(&mut actual as *mut u32));
                 if actual == self.pid {
                     Some(child)
                 } else {
@@ -593,7 +593,7 @@ mod imp {
                     LPARAM(&cds as *const COPYDATASTRUCT as isize),
                     SEND_MESSAGE_TIMEOUT_FLAGS(SMTO_ABORTIFHUNG_NORMAL),
                     100,
-                    Some(&mut result),
+                    Some(&mut result as *mut usize),
                 );
                 if sent.0 != 0 && result == 1 {
                     self.applied_skins.insert(key, skin.to_string());

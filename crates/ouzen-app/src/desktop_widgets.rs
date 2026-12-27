@@ -215,7 +215,7 @@ mod imp {
             for fp in state.loaded_fonts.drain(..) {
                 let wpath: Vec<u16> =
                     fp.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
-                let _ = RemoveFontResourceExW(PCWSTR(wpath.as_ptr()), FR_PRIVATE, None);
+                let _ = RemoveFontResourceExW(PCWSTR(wpath.as_ptr()), FR_PRIVATE.0, None);
             }
             TLS_STATE.with(|c| *c.borrow_mut() = None);
         }
@@ -272,9 +272,9 @@ mod imp {
         }
     }
 
-    fn get_font(state: &mut ThreadState, px: i32, bold: bool, ar: bool) -> HFONT {
+    fn get_font(font_cache: &mut HashMap<(i32, bool, bool), HFONT>, px: i32, bold: bool, ar: bool) -> HFONT {
         let key = (px, bold, ar);
-        if let Some(&f) = state.font_cache.get(&key) {
+        if let Some(&f) = font_cache.get(&key) {
             return f;
         }
         let face = if ar { w!("Harmattan") } else { w!("Segoe UI") };
@@ -297,7 +297,7 @@ mod imp {
                 face,
             )
         };
-        state.font_cache.insert(key, hf);
+        font_cache.insert(key, hf);
         hf
     }
 
@@ -488,7 +488,7 @@ mod imp {
                 let mut draw_str = |text: &str, left: i32, top: i32, right: i32, bottom: i32, px: i32, bold: bool, use_ar_font: bool, fmt: DRAW_TEXT_FORMAT, rgb: (u8, u8, u8), alpha: f32| {
                     let bytes = std::slice::from_raw_parts_mut(text_bits as *mut u8, (tw * th * 4) as usize);
                     bytes.fill(0);
-                    let hf = get_font(state, px.max(11), bold, use_ar_font);
+                    let hf = get_font(&mut state.font_cache, px.max(11), bold, use_ar_font);
                     let old_f = SelectObject(text_dc, HGDIOBJ(hf.0));
                     let wide: Vec<u16> = text.encode_utf16().collect();
                     let mut rc = RECT { left, top, right, bottom };
@@ -664,12 +664,12 @@ mod imp {
                 let _ = UpdateLayeredWindow(
                     hwnd,
                     screen_dc,
-                    Some(&pt_dst),
-                    Some(&size),
+                    Some(&pt_dst as *const POINT),
+                    Some(&size as *const SIZE),
                     out_dc,
-                    Some(&pt_src),
+                    Some(&pt_src as *const POINT),
                     COLORREF(0),
-                    Some(&blend),
+                    Some(&blend as *const BLENDFUNCTION),
                     ULW_ALPHA,
                 );
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
