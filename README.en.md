@@ -1,59 +1,64 @@
-# Ouzen Desktop · Ouzen Glass
+# Ouzen Desktop · Ouzen Rust Edition
 
-**Version 1.15.0 | Windows 10/11 (64-bit)**
+**Version 2.0.0 | Windows 10/11 (64-bit) · Complete Pure-Rust Rewrite**
 
-Your desktop, your rules. A free local-first desktop customization and organization suite with Arabic and English interfaces; no account required.
+Your desktop, simplified. Rebuilt completely in **Rust** and focused strictly on two core sections: **Widgets** and **PecoFence** — over 90% smaller than v1.15.0, free, local-first, and with no account required.
 
-[Windows release](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v1.15.0) · [Separate Linux edition](https://github.com/osama2005/Ouzen-Desktop/releases/tag/linux-v1.0.0) · [Linux screenshots and guide (ZIP)](https://github.com/osama2005/Ouzen-Desktop/releases/download/linux-v1.0.0/OuzenDesktop-Linux-1.0.0-Screenshots-and-Guide.zip) · [العربية](README.ar.md)
+[Windows release v2.0.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v2.0.0) · [العربية](README.ar.md)
 
-![Home](docs/screens/v1.15.0/home-EN.png)
+![Ouzen Desktop v2.0.0](docs/screens/v2.0.0/Widgets-Dark-EN.png)
 
-## What's new in 1.15.0
+## What's new in 2.0.0
 
-- **Full Ouzen Glass UI**: Unified midnight frosted glass palette (`#5CC8FF` ice-blue and `#8B7BFF` soft violet) across every page — Home (glowing midnight waves, circular ring gauges for CPU/RAM/Storage, and an instant **Nexus Dock** toggle), Wallpapers, Widgets gallery, Nexus Dock, PecoFence, File Manager, Themes, Personalization, System Monitor, and Settings — while preserving **Ouzen Lime** as a selectable built-in theme.
-- **In-app window controls & centered floating dock**: Moved Minimize, Maximize/Restore, and Close buttons inside a borderless custom glass `TopBar` featuring the new emblem, unified search pill, and `Ctrl+K` quick-search trigger (`WM_CLOSE` routing honors tray/confirmExit/busy/organizer guards, `GetMessagePos()` supports drag-restore when maximized, top-edge resize strip, and RTL/LTR mirroring), paired with a centered floating frosted bottom navigation pill dock.
-- **New Ouzen Glass emblem**: Replaced `Assets/Ouzen.svg`, `Ouzen.png` (`512×512` RGBA), and `Ouzen.ico` (`10`-frame hybrid PNG+BMP `256..16`) with a faceted crystal-glass hexagonal **O** prism matching the app and launcher palette.
-- **Widget fixes**: Safe `EndDraw` recovery with single paint retry, Windows 11 Z-order placement fallbacks, extended rebuild signature, stable ID-based mutations across editor actions, revision-conflict retry, auto-unpause on widget create/apply, and synchronized color/radius controls.
-- **Nexus Dock fixes**: Corrected magnification curve and overlap spread, cached BGRA/Direct2D icons, gradient-clipped reflections, removed conflicting `DWMSBT_TRANSIENTWINDOW` backdrop artifact, taskbar-aware edge-bump reveal, settings-item deduplication, live-module timers, and cloned item editor dialogs so Cancel never mutates live items.
-- **Carried forward**: Static & Video-only wallpapers, 99 registered widget designs with local prayer times and 2 endpoint-peak audio faces, PecoFence original settings behind a frosted Acrylic blur until enabled, and the dual-pane local File Manager.
+- **Complete Pure-Rust Rewrite**: Replaced all legacy C#/WinUI 3 and C++20 projects with a lean Rust workspace (`ouzen-core` with zero external dependencies + `ouzen-app` using `tao`/`wry`/`tray-icon`/`windows-rs`). `OuzenDesktop.exe` is now **2.67 MiB** (`2,801,664` bytes), the Portable ZIP is **9.72 MiB** (`10,197,235` bytes), and the NSIS installer is **6.45 MiB** (`6,763,665` bytes) including the bundled **PecoFence** engine and Arabic Harmattan fonts!
+- **Focused Two-Section Scope**: Removed Wallpapers, Nexus Dock, File Manager, standalone Themes/System Monitor, Quick Tools, Profiles, and Window Layouts so the app delivers **Widgets** and **PecoFence** cleanly.
+- **Brex Color System + Subtle Neon Glows**: Default dark `Brex Obsidian` palette (`#000710` / `#0B1018` / `#15191E` / `#42578A` / `#FCFCFD`) with warm orange accent voltage (`#FF5900` / `#FF6A18`), plus a toggleable `Brex Light` mode (`#FCFCFD` / `#F3F3F7` / `#15191E`).
+- **Refractive Liquid Glass Buttons**: Optical frosted glass pill buttons and navigation capsule with dual specular rim highlights, `backdrop-filter`, and soft warm-orange hover/active neon glow inspired by the Liquid Glass Button design.
+- **In-App Borderless Chrome**: Draggable top bar containing the updated hexagonal prism emblem, the two centered nav tabs (`Widgets` & `PecoFence`), Windows startup/language/theme toggles, and integrated Minimize, Maximize/Restore, and Close-to-tray buttons.
+- **12 Desktop Widgets & Live Placement Editor**: Digital Clock, astronomical local Prayer Times (MWL / Egyptian / ISNA / Karachi + Standard / Hanafi), Weekly Calendar, World Clock, CPU & RAM, Battery & Power, Disk Storage, Weather, Quick Notes, Focus Timer, Media Control, and To-Do List — with 16px snap-to-grid dragging, Size/Opacity/Blur/Neon sliders, color swatches, and Undo/Redo.
+- **Embedded PecoFence Integration**: Authentic PecoFence settings appear behind a frosted blur and glowing Obsidian activation card until enabled; activating launches the pinned engine and syncs Brex colors into the embedded settings panel automatically.
 
-## Getting started
+## Sections
 
 | Section | What you can do |
 |---|---|
-| Home | Preview your desktop, check circular resource gauges, and toggle Nexus Dock instantly. |
-| Wallpapers | Import a static image or video, then choose Set as Wallpaper. |
-| Widgets | Choose and personalize supported faces. |
-| Nexus Dock | Configure floating docks, themes, effects, reflections, modules, and alarms. |
-| PecoFence | Enable the organizer to unblur and use the original PecoFence settings. |
-| Files | Browse and preview local files and manage panes. |
-| Settings | Appearance, language, motion, performance, backups and updates. |
+| Widgets | Browse 12 widgets across All / Clock / System / Productivity, or drag and customize live placements with Undo/Redo. |
+| PecoFence | Enable the bundled PecoFence engine to organize desktop icons with snapshot restore and embedded native settings. |
 
 ## Actual screenshots
 
-[Full Arabic and English gallery — 32 actual captures from 1.15.0](docs/screens/v1.15.0/README.md).
+[Full Arabic and English gallery — 8 actual captures from 2.0.0](docs/screens/v2.0.0/README.md).
 
-| Wallpapers (Static & Video) | Widgets |
+| Widgets Gallery (Dark) | Widget Editor & Live Preview |
 |---|---|
-| ![Wallpapers](docs/screens/v1.15.0/wallpapers-EN.png) | ![Widgets](docs/screens/v1.15.0/widgets-gallery-EN.png) |
-| **Nexus Dock** | **PecoFence (Before enabling)** |
-| ![Nexus Dock](docs/screens/v1.15.0/nexus-dock-EN.png) | ![PecoFence](docs/screens/v1.15.0/pecofence-EN.png) |
-| **File Manager** | **Settings & Appearance** |
-| ![File Manager](docs/screens/v1.15.0/files-EN.png) | ![Settings](docs/screens/v1.15.0/settings-appearance-EN.png) |
+| ![Widgets Dark](docs/screens/v2.0.0/Widgets-Dark-EN.png) | ![Editor Dark](docs/screens/v2.0.0/Editor-Dark-EN.png) |
+| **PecoFence (Before enabling)** | **Widgets Gallery (Light)** |
+| ![PecoFence](docs/screens/v2.0.0/PecoFence-Dark-EN.png) | ![Widgets Light](docs/screens/v2.0.0/Widgets-Light-EN.png) |
 
 ## Installation
 
-- [EXE installer](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.15.0/OuzenDesktop-1.15.0-x64-Setup.exe)
-- [Portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.15.0/OuzenDesktop-1.15.0-x64-Portable.zip)
-- [Source ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.15.0/OuzenDesktop-1.15.0-Source.zip)
-- [SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v1.15.0/SHA256SUMS.txt)
+- [EXE installer](https://github.com/osama2005/Ouzen-Desktop/releases/download/v2.0.0/OuzenDesktop-2.0.0-x64-Setup.exe)
+- [Portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v2.0.0/OuzenDesktop-2.0.0-x64-Portable.zip)
+- [Source ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v2.0.0/OuzenDesktop-2.0.0-Source.zip)
+- [SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v2.0.0/SHA256SUMS.txt)
 
-Back up settings before upgrading. Avoid running both editions at once because they share the Windows account's settings. Extract the entire portable ZIP and update it manually. The separate Linux edition currently targets Debian with KDE Plasma/X11; its functionality is not identical to Windows.
+If upgrading from `v1.x`, exit the previous version from the system tray first; the installer updates startup entries and removes obsolete v1.x shortcuts cleanly.
+
+## Building from source
+
+```powershell
+# Requirements: Windows x64, Rust (MSVC), Python 3, NSIS
+pwsh -File Build.ps1
+```
 
 ## Verification
 
-Version `1.15.0` built on hosted `Windows Server 2025` via GitHub Actions (run `51790764981`), passing portable C++20 tests (including `RulesTests`, `NexusDockTests`, and `AppearanceDefaultsTests`), all `.NET 10` test suites (`142` data/logic checks), the pinned PecoFence Rust build and workspace tests (`cargo test --locked --workspace`), `verify_build.py`, and real bilingual WinUI 3 interaction checks plus **32 curated captures** via `LibraryCheck` (covering File Manager, the in-app borderless TopBar and window buttons, floating bottom dock, Nexus Dock tabs, and blurred PecoFence preview). Interactive installer/upgrade from `1.14.0`, live audio output motion, multi-monitor hardware, and hardware frame-rate benchmarks were not tested on the hosted VM.
+Version `2.0.0` was built on hosted `Windows Server 2025` via GitHub Actions (run `52087141101`), passing:
+- **16 unit tests** in `ouzen-core` (JSON, astronomical Prayer Times, Brex theme/`WM_COPYDATA` skin payload, widget placement/snapping/undo-redo, atomic state persistence, and PecoFence CLI reply parsers).
+- Pinned **PecoFence** engine build & workspace tests with `ThirdParty/PecoFence/embedded.patch` untouched (`13` manifest-verified files).
+- `build/verify_build.py`: x64 GUI PE subsystem, `PerMonitorV2` / `asInvoker` manifest, 10-frame hybrid `Ouzen.ico`, **28 safe `$INSTDIR`** uninstall entries, and zero legacy `.NET`/WinUI binaries.
+- Automated hosted UI verification and **8 real AR/EN screenshots** via `OUZEN_CHECK_UI=1` (`Interaction checks passed ar` and `Interaction checks passed en`).
 
-C# / WinUI 3 interface, C++20 core and Rust-based PecoFence component with original attribution and licensing retained.
+Interactive installer upgrade from `1.15.0`, live desktop icon sorting inside PecoFence, multi-monitor hardware, and hardware performance benchmarks were not tested on the hosted VM.
 
 Project by Osama Mohammad Al-Haj.
