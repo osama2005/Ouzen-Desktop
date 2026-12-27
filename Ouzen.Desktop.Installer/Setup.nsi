@@ -7,7 +7,7 @@ Unicode true
 !endif
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OuzenDesktop"
 !define APPNAME "Ouzen Desktop"
-Name "Ouzen Desktop 1.15.0"
+Name "Ouzen Desktop 2.0.0"
 OutFile "${OUTPUT}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\OuzenDesktop"
@@ -16,11 +16,11 @@ SetCompressorDictSize 8
 ShowInstDetails show
 ShowUninstDetails show
 ManifestDPIAware true
-VIProductVersion "1.15.0.0"
+VIProductVersion "2.0.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Ouzen Desktop"
-VIAddVersionKey /LANG=1033 "ProductVersion" "1.15.0"
-VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.15.0.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "2.0.0"
+VIAddVersionKey /LANG=1033 "FileDescription" "Ouzen Desktop per-user setup (Widgets & PecoFence)"
+VIAddVersionKey /LANG=1033 "FileVersion" "2.0.0.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Ouzen Desktop"
 !define MUI_ICON "..\Assets\Ouzen.ico"
 !define MUI_UNICON "..\Assets\Ouzen.ico"
@@ -46,7 +46,6 @@ LangString NotEmpty ${LANG_ENGLISH} "Select an empty folder or your existing Ouz
 LangString NotEmpty ${LANG_ARABIC} "اختر مجلدًا فارغًا أو مجلد تثبيت أوزن السابق."
 Function .onVerifyInstDir
   ${If} ${FileExists} "$INSTDIR\OuzenDesktop.exe"
-  ${AndIf} ${FileExists} "$INSTDIR\Ouzen.Desktop.Core.exe"
   ${AndIf} ${FileExists} "$INSTDIR\Uninstall.exe"
     Return
   ${EndIf}
@@ -104,11 +103,7 @@ Section "Ouzen Desktop"
  File /r "${PAYLOAD}\*"
  IfErrors Failed
  IfFileExists "$INSTDIR\OuzenDesktop.exe" 0 Failed
- IfFileExists "$INSTDIR\Ouzen.Desktop.Core.exe" 0 Failed
- IfFileExists "$INSTDIR\Ouzen.Desktop.UI.exe" 0 Failed
- IfFileExists "$INSTDIR\Ouzen.Desktop.UI.dll" 0 Failed
- IfFileExists "$INSTDIR\coreclr.dll" 0 Failed
- IfFileExists "$INSTDIR\Microsoft.WindowsAppRuntime.dll" 0 Failed
+ IfFileExists "$INSTDIR\Assets\Ouzen.ico" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\pecofence.exe" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\pecofence-cli.exe" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\pecofence-watchdog.exe" 0 Failed
@@ -116,14 +111,15 @@ Section "Ouzen Desktop"
  IfFileExists "$INSTDIR\OrganizerEngine\WebView2Loader.dll" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\LICENSE" 0 Failed
  IfFileExists "$INSTDIR\OrganizerEngine\NOTICE" 0 Failed
+ ; Remove obsolete v1.x shortcuts if upgrading in place
+ Delete "$SMPROGRAMS\Ouzen Desktop - Quick.lnk"
+ Delete "$SMPROGRAMS\Ouzen Desktop - Full.lnk"
+ Delete "$SMPROGRAMS\Ouzen Desktop - Safe mode.lnk"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  CreateShortCut "$SMPROGRAMS\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
- CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Quick.lnk" "$INSTDIR\OuzenDesktop.exe" "--quick" "$INSTDIR\Assets\Ouzen.ico"
- CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Full.lnk" "$INSTDIR\OuzenDesktop.exe" "--full" "$INSTDIR\Assets\Ouzen.ico"
- CreateShortCut "$SMPROGRAMS\Ouzen Desktop - Safe mode.lnk" "$INSTDIR\Ouzen.Desktop.Core.exe" "--safe" "$INSTDIR\Assets\Ouzen.ico"
  CreateShortCut "$DESKTOP\Ouzen Desktop.lnk" "$INSTDIR\OuzenDesktop.exe" "" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "DisplayName" "Ouzen Desktop"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.15.0"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.0"
  WriteRegStr HKCU "${KEY}" "Publisher" "Ouzen Desktop"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Assets\Ouzen.ico"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
@@ -138,10 +134,9 @@ Section "Ouzen Desktop"
  Done:
 SectionEnd
 Section "Uninstall"
- ; The v1.2+ command is the exact quoted core path. Do not remove another
- ; installation's or otherwise replaced startup value.
  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OuzenDesktop"
- ${If} $0 == '"$INSTDIR\Ouzen.Desktop.Core.exe" --startup'
+ ${If} $0 == '"$INSTDIR\OuzenDesktop.exe" --startup'
+ ${OrIf} $0 == '"$INSTDIR\Ouzen.Desktop.Core.exe" --startup'
    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OuzenDesktop"
  ${EndIf}
  DeleteRegKey HKCU "${KEY}"
