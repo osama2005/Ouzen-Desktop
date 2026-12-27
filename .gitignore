@@ -1,6 +1,10 @@
+/target/
+artifacts/
 **/obj/
 **/bin/
-artifacts/
 .vs/
 *.user
 *.pdb
+
+__pycache__/
+*.pyc
