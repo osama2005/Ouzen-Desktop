@@ -13,8 +13,6 @@ ouzen-core = { path = "../ouzen-core" }
 png = "0.17"
 
 [target.'cfg(windows)'.dependencies]
-tao = "0.32"
-wry = "0.50"
 tray-icon = "0.20"
 windows = { version = "0.58", features = [
   "Win32_Foundation",

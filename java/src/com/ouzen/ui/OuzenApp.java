@@ -1,0 +1,261 @@
+package com.ouzen.ui;
+
+import javax.swing.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+
+/**
+ * Embedded Java 21 UI entry point invoked via JNI from Rust (`com/ouzen/ui/OuzenApp.launch`).
+ * Blocks on a CountDownLatch until the user exits (or hosted CI checks complete) so the
+ * Rust host never tears down the JVM prematurely.
+ */
+public final class OuzenApp {
+    private OuzenApp() {}
+
+    public static void launch(String launchJson) {
+        Map<String, Object> opts = MiniJson.parseObject(launchJson == null ? "{}" : launchJson);
+        boolean checkUi = MiniJson.bool(opts, "checkUi", false);
+        String checkLang = MiniJson.str(opts, "checkLang", "ar");
+        boolean startMinimized = MiniJson.bool(opts, "startMinimized", false);
+        String updateApiUrl = MiniJson.str(opts, "updateApiUrl", "");
+
+        System.setProperty("awt.useSystemAAFontSettings", "on");
+        System.setProperty("swing.aatext", "true");
+        Theme.ensureAssetsLoaded();
+
+        CountDownLatch exitLatch = new CountDownLatch(1);
+        final MainFrame[] holder = new MainFrame[1];
+        final java.util.concurrent.atomic.AtomicBoolean harnessFailed =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                MainFrame frame = new MainFrame(updateApiUrl, exitLatch::countDown);
+                holder[0] = frame;
+                frame.initialHydrate(!checkUi);
+                frame.setVisible(!startMinimized || checkUi);
+                if (checkUi) {
+                    frame.toFront();
+                    frame.requestFocus();
+                }
+            });
+        } catch (Exception e) {
+            e.printStackTrace();
+            return;
+        }
+
+        if (checkUi && holder[0] != null) {
+            Thread harness = new Thread(() -> runCheckHarness(holder[0], checkLang, harnessFailed), "ouzen-check-ui");
+            harness.setDaemon(true);
+            harness.start();
+        }
+
+        try {
+            exitLatch.await();
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (harnessFailed.get()) {
+            throw new RuntimeException("OUZEN_CHECK_UI checks failed");
+        }
+    }
+
+    private static void runCheckHarness(
+            MainFrame frame,
+            String lang,
+            java.util.concurrent.atomic.AtomicBoolean harnessFailed) {
+        boolean ar = !"en".equalsIgnoreCase(lang);
+        String tag = ar ? "AR" : "EN";
+        List<String> notes = new ArrayList<>();
+        List<String> fails = new ArrayList<>();
+        List<String> shots = new ArrayList<>();
+
+        try {
+            sleep(1600);
+
+            // 1. Diagnostics & Rust Backups smoke check
+            Map<String, Object> diag = NativeBridge.call("diagnostics");
+            if (MiniJson.bool(diag, "ok", false)) {
+                Map<String, Object> d = MiniJson.getObj(diag, "data");
+                Map<String, Object> j = MiniJson.getObj(d, "java");
+                notes.add("Rust diagnostics OK (javaBundled=" + MiniJson.bool(j, "bundled", false)
+                        + ", jarPresent=" + MiniJson.bool(j, "jarPresent", false) + ")");
+            } else {
+                fails.add("diagnostics failed: " + MiniJson.str(diag, "error", "?"));
+            }
+
+            Map<String, Object> bk = NativeBridge.call("backupCreate");
+            if (MiniJson.bool(bk, "ok", false)) {
+                Map<String, Object> c = MiniJson.getObj(MiniJson.getObj(bk, "data"), "created");
+                notes.add("Rust backupCreate OK (" + MiniJson.str(c, "name", "?") + ")");
+            } else {
+                fails.add("backupCreate failed: " + MiniJson.str(bk, "error", "?"));
+            }
+
+            Map<String, Object> bl = NativeBridge.call("backupList");
+            List<Object> backups = MiniJson.getList(MiniJson.getObj(bl, "data"), "backups");
+            int cnt = backups == null ? 0 : backups.size();
+            notes.add("Rust backupList OK (count=" + cnt + ")");
+            if (cnt == 0) fails.add("backupList returned 0");
+
+            // 2. Capture Widgets Gallery (Dark)
+            capture("Widgets-Dark-" + tag + ".png", shots, fails);
+
+            // 3. Switch to Editor & capture
+            edt(() -> {
+                NativeBridge.call(MiniJson.obj("type", "addWidget", "kind", "weather"));
+                Map<String, Object> h = NativeBridge.call("hydrate");
+                if (MiniJson.bool(h, "ok", false)) frame.applyHydrate(MiniJson.getObj(h, "data"));
+                frame.widgetsView().setSubview("editor");
+            });
+            sleep(900);
+            capture("Editor-Dark-" + tag + ".png", shots, fails);
+
+            // Undo & Redo sanity
+            edt(() -> {
+                NativeBridge.call("undo");
+                NativeBridge.call("redo");
+                frame.switchTab("smooth");
+            });
+            sleep(1100);
+
+            // 4. Test Smooth native config save (verifies general.welcomed = true without launching external window)
+            Map<String, Object> sSave = frame.smoothView().saveConfigBlockingForCheck();
+            if (MiniJson.bool(sSave, "ok", false)) {
+                Map<String, Object> gen = MiniJson.getObj(MiniJson.getObj(sSave, "data"), "general");
+                boolean welcomed = MiniJson.bool(gen, "welcomed", false);
+                notes.add("Smooth config save OK (welcomed=" + welcomed + ")");
+                if (!welcomed) fails.add("Smooth general.welcomed was not forced true");
+            } else {
+                fails.add("Smooth config save failed: " + MiniJson.str(sSave, "error", "?"));
+            }
+            sleep(500);
+            capture("Smooth-Dark-" + tag + ".png", shots, fails);
+
+            // 5. Switch to PecoFence (inactive frosted gate)
+            edt(() -> frame.switchTab("pecofence"));
+            sleep(1000);
+            capture("PecoFence-Dark-" + tag + ".png", shots, fails);
+
+            // 6. Live PecoFence activation & restyled inline settings capture (AR pass only)
+            if (ar) {
+                Map<String, Object> pRef = NativeBridge.call("pecoRefresh");
+                Map<String, Object> ps = MiniJson.getObj(pRef, "data");
+                if (!MiniJson.bool(ps, "available", false)) {
+                    notes.add("PecoFence smoke skipped: engine missing");
+                } else if (MiniJson.bool(ps, "conflict", false)) {
+                    notes.add("PecoFence smoke skipped: mutex conflict");
+                } else {
+                    Map<String, Object> startRes = NativeBridge.call("pecoStart");
+                    if (!MiniJson.bool(startRes, "ok", false)) {
+                        fails.add("PecoFence start failed: " + MiniJson.str(startRes, "error", "?"));
+                    } else {
+                        long t0 = System.currentTimeMillis();
+                        boolean ready = false;
+                        while (System.currentTimeMillis() - t0 < 25_000) {
+                            Map<String, Object> cur = MiniJson.getObj(NativeBridge.call("pecoRefresh"), "data");
+                            if (MiniJson.bool(cur, "ready", false)) {
+                                ready = true;
+                                notes.add("PecoFence READY pid=" + MiniJson.intVal(cur, "pid", 0)
+                                        + " in " + (System.currentTimeMillis() - t0) + "ms");
+                                break;
+                            }
+                            if (!MiniJson.bool(cur, "active", false)) break;
+                            sleep(250);
+                        }
+                        if (ready) {
+                            edt(() -> frame.pecoView().reportBounds());
+                            long t1 = System.currentTimeMillis();
+                            boolean attached = false;
+                            while (System.currentTimeMillis() - t1 < 15_000) {
+                                Map<String, Object> cur = MiniJson.getObj(NativeBridge.call("pecoRefresh"), "data");
+                                if (MiniJson.bool(cur, "inlineAttached", false)) {
+                                    attached = true;
+                                    notes.add("PecoFence inlineAttached=true in " + (System.currentTimeMillis() - t1)
+                                            + "ms actSuccess=" + MiniJson.bool(cur, "activationSuccess", false));
+                                    break;
+                                }
+                                sleep(250);
+                            }
+                            if (attached) {
+                                // Allow WebView2 enough time to paint the restyled Brex PecoFence settings HTML!
+                                sleep(4500);
+                                capture("PecoFence-Active-AR.png", shots, fails);
+                            } else {
+                                notes.add("PecoFence inline attachment timed out");
+                            }
+                        } else {
+                            notes.add("PecoFence did not reach READY within 25s");
+                        }
+                        Map<String, Object> tail = NativeBridge.call("pecoLogTail");
+                        String tailStr = MiniJson.str(MiniJson.getObj(tail, "data"), "tail", "");
+                        if (!tailStr.isBlank()) {
+                            notes.add("pecofence.log tail:\n" + tailStr);
+                        }
+                        NativeBridge.call("pecoStop");
+                        sleep(1500);
+                    }
+                }
+            }
+
+            // 7. Settings + GitHub Auto-Update check (mock v4.1.0 when OUZEN_UPDATE_API_URL is set)
+            edt(() -> {
+                frame.switchTab("settings");
+                frame.settingsView().triggerUpdateCheckAsync();
+            });
+            sleep(3000);
+            UpdateService.CheckResult upd = frame.latestUpdate();
+            if (upd != null) {
+                notes.add("UpdateCheck: ok=" + upd.ok() + " available=" + upd.updateAvailable()
+                        + " latest=" + upd.latestVersion() + " err=" + upd.error());
+            } else {
+                notes.add("UpdateCheck: still pending or null");
+            }
+            capture("Settings-Dark-" + tag + ".png", shots, fails);
+
+            // 8. Light theme Widgets Gallery (clean without update banner)
+            edt(() -> {
+                frame.dismissUpdateBanner();
+                NativeBridge.call(MiniJson.obj("type", "setAppearance", "theme", "light"));
+                frame.switchTab("widgets");
+                frame.widgetsView().setSubview("gallery");
+                Map<String, Object> h = NativeBridge.call("hydrate");
+                if (MiniJson.bool(h, "ok", false)) frame.applyHydrate(MiniJson.getObj(h, "data"));
+            });
+            sleep(1000);
+            capture("Widgets-Light-" + tag + ".png", shots, fails);
+        } catch (Exception e) {
+            fails.add("Harness exception: " + e);
+        } finally {
+            StringBuilder sb = new StringBuilder();
+            sb.append("Interaction checks ").append(fails.isEmpty() ? "passed" : "FAILED").append(" (").append(lang).append(")\n");
+            for (String n : notes) sb.append("  [INFO] ").append(n).append("\n");
+            for (String f : fails) sb.append("  [FAIL] ").append(f).append("\n");
+            for (String s : shots) sb.append("  ").append(s).append("\n");
+            NativeBridge.call(MiniJson.obj("type", "writeUiLog", "text", sb.toString()));
+            harnessFailed.set(!fails.isEmpty());
+            edt(frame::exitNow);
+        }
+    }
+
+    private static void capture(String name, List<String> shots, List<String> fails) {
+        Map<String, Object> r = NativeBridge.call(MiniJson.obj("type", "captureWindow", "name", name));
+        if (MiniJson.bool(r, "ok", false)) {
+            Map<String, Object> d = MiniJson.getObj(r, "data");
+            shots.add(String.format("%s: %dx%d stddev=%.2f",
+                    name, MiniJson.intVal(d, "width", 0), MiniJson.intVal(d, "height", 0), MiniJson.dbl(d, "stddev", 0)));
+        } else {
+            fails.add("captureWindow failed (" + name + "): " + MiniJson.str(r, "error", "?"));
+        }
+    }
+
+    private static void edt(Runnable r) {
+        try { SwingUtilities.invokeAndWait(r); } catch (Exception ignored) {}
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
+    }
+}

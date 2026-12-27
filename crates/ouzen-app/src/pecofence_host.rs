@@ -26,9 +26,9 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, FindWindowExW, FindWindowW, GetClientRect,
         GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW,
-        SetWindowPos, ShowWindow, HWND_TOP, SEND_MESSAGE_TIMEOUT_FLAGS, SWP_ASYNCWINDOWPOS,
-        SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_CLOSE, WM_COPYDATA, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+        SetWindowPos, ShowWindow, ShowWindowAsync, HWND_TOP, SEND_MESSAGE_TIMEOUT_FLAGS,
+        SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WM_COPYDATA, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -446,7 +446,7 @@ mod imp {
             if self.inline_shown && !self.inline_host.0.is_null() {
                 unsafe {
                     if IsWindow(self.inline_host).as_bool() {
-                        let _ = ShowWindow(self.inline_host, SW_HIDE);
+                        let _ = ShowWindowAsync(self.inline_host, SW_HIDE);
                     }
                 }
             }
@@ -701,7 +701,62 @@ mod imp {
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
+
+    pub fn ensure_clip_children(parent_hwnd: HWND) {
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, GWL_STYLE};
+        if parent_hwnd.0.is_null() {
+            return;
+        }
+        unsafe {
+            let style = GetWindowLongW(parent_hwnd, GWL_STYLE);
+            let desired = style | (WS_CLIPCHILDREN.0 as i32);
+            if style != desired {
+                let _ = SetWindowLongW(parent_hwnd, GWL_STYLE, desired);
+            }
+        }
+    }
+
+    pub fn find_own_main_hwnd() -> Option<HWND> {
+        use windows::Win32::Foundation::BOOL;
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW};
+
+        struct SearchCtx {
+            pid: u32,
+            found: HWND,
+        }
+
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut SearchCtx);
+            let mut win_pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut win_pid as *mut u32));
+            if win_pid == ctx.pid {
+                let mut buf = [0u16; 128];
+                let len = GetWindowTextW(hwnd, &mut buf);
+                if len > 0 {
+                    let title = String::from_utf16_lossy(&buf[..len as usize]);
+                    if title == "Ouzen Desktop" {
+                        ctx.found = hwnd;
+                        return BOOL(0);
+                    }
+                }
+            }
+            BOOL(1)
+        }
+
+        let mut ctx = SearchCtx {
+            pid: std::process::id(),
+            found: HWND::default(),
+        };
+        unsafe {
+            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut SearchCtx as isize));
+        }
+        if ctx.found.0.is_null() {
+            None
+        } else {
+            Some(ctx.found)
+        }
+    }
 }
 
 #[cfg(windows)]
-pub use imp::{PecoFenceHost, SlotBounds};
+pub use imp::{ensure_clip_children, find_own_main_hwnd, PecoFenceHost, SlotBounds};

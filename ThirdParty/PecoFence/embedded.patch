@@ -3416,64 +3416,163 @@ index 0864551..f4d332c 100644
 +  };
 +  const text = source => messages[source] ?? brandedBare(source);
 diff --git a/ui/settings.html b/ui/settings.html
-index 9ea3c72..56f3c0c 100644
+index 9ea3c72..a8f487d 100644
 --- a/ui/settings.html
 +++ b/ui/settings.html
 @@ -23 +23 @@
 -<title>PecoFence 设置</title>
 +<title>Ouzen Desktop Organizer</title>
-@@ -796,0 +797,68 @@
+@@ -796,0 +797,167 @@
 +
 +  /* Ouzen host skin: the original control tree, IDs, locale and handlers
 +     remain intact. Only presentation follows the parent application. */
-+  :root.ouzen-skin { --r-card: max(10px,min(16px,var(--ouzen-radius))); --r-control: max(8px,min(12px,var(--ouzen-radius)));
-+    --glass-highlight: transparent; --shadow: 0 6px 18px #0000001c; }
-+  :root.ouzen-skin body { font-family: var(--ouzen-body), "Segoe UI", var(--font-cjk), sans-serif; background: var(--sheet); font-size: calc(14px * var(--ouzen-scale)); line-height: 1.5; }
++  :root.ouzen-skin { --r-card: 14px; --r-control: 10px;
++    --glass-highlight: transparent; --shadow: 0 12px 30px rgba(0, 7, 16, 0.42); }
++  :root.ouzen-skin.light { --shadow: 0 8px 24px rgba(15, 23, 42, 0.08); }
++  :root.ouzen-skin body {
++    font-family: var(--ouzen-body), "Segoe UI", var(--font-cjk), sans-serif;
++    background:
++      radial-gradient(640px 240px at 50% -40px, color-mix(in srgb, var(--ouzen-glow) calc(var(--ouzen-glow-alpha) * 0.55), transparent), transparent 72%),
++      var(--sheet);
++    font-size: calc(14px * var(--ouzen-scale)); line-height: 1.5;
++  }
 +  :root.ouzen-skin h1, :root.ouzen-skin h2, :root.ouzen-skin h3, :root.ouzen-skin .brand-name { font-family: var(--ouzen-heading),var(--ouzen-body),"Segoe UI",sans-serif; }
 +  :root.ouzen-skin .t, :root.ouzen-skin .nav-text { font-size: calc(14px * var(--ouzen-scale)); line-height:1.45; }
 +  :root.ouzen-skin .s, :root.ouzen-skin .picker-note { font-size: calc(13px * var(--ouzen-scale)); line-height:1.5; }
-+  :root.ouzen-skin h2 { font-size:calc(24px * var(--ouzen-scale));line-height:1.35; }
++  :root.ouzen-skin h2 { font-size:calc(24px * var(--ouzen-scale));line-height:1.3;font-weight:700;letter-spacing:-0.01em; }
 +  :root.ouzen-skin[dir=rtl] .t, :root.ouzen-skin[dir=rtl] .nav-text { font-size:calc(16px * var(--ouzen-scale)); }
-+  :root.ouzen-skin[dir=rtl] .s { font-size:calc(15px * var(--ouzen-scale)); }
-+  :root.ouzen-skin .app > nav { border-inline-end: 1px solid var(--line); background: var(--ouzen-surface); }
-+  :root.ouzen-skin .brand { padding-block: 6px 12px; }
-+  :root.ouzen-skin nav a { border:1px solid transparent; border-radius: var(--r-control); min-height: 38px; }
-+  /* Quiet selection for the nested settings rail; primary actions/toggles
-+     retain the full Ouzen accent fill. Direction comes from logical CSS. */
-+  :root.ouzen-skin nav a.sel { color: color-mix(in srgb,var(--ouzen-accent) 78%,var(--text));
-+    background:color-mix(in srgb,var(--ouzen-accent) 10%,var(--ouzen-surface));
-+    border-color:color-mix(in srgb,var(--ouzen-accent) 28%,var(--line)); font-weight:600; }
-+  :root.ouzen-skin nav a.sel:hover { background:color-mix(in srgb,var(--ouzen-accent) 15%,var(--ouzen-surface)); }
-+  :root.ouzen-skin nav a[aria-current=page]::after { display:block; width:3px; inset-block:9px; background:var(--ouzen-accent); }
-+  :root.ouzen-skin main { padding-block: 16px 24px; }
-+  :root.ouzen-skin .page-header { margin-block: 2px 12px; }
-+  :root.ouzen-skin h3 { margin-block: 19px 8px; font-weight:600; }
-+  :root.ouzen-skin .page-header + h3 { margin-block-start:8px; }
-+  /* Optional static accent halo; parent decides effective strength. No
-+     idle timer, animated shadow or change to native fence materials. */
++  :root.ouzen-skin[dir=rtl] .s { font-size:calc(14.5px * var(--ouzen-scale)); }
++  :root.ouzen-skin .app > nav {
++    border-inline-end: 1px solid color-mix(in srgb, var(--card-stroke) 85%, transparent);
++    background: color-mix(in srgb, var(--ouzen-surface) 92%, var(--sheet));
++    backdrop-filter: blur(18px);
++    padding: 16px 12px;
++  }
++  :root.ouzen-skin .brand { padding: 4px 8px 14px; gap: 10px; }
++  :root.ouzen-skin .brand-name { font-weight: 700; letter-spacing: -0.01em; }
++  :root.ouzen-skin .nav-search input {
++    border-radius: 999px;
++    background: color-mix(in srgb, var(--control) 76%, transparent);
++    border: 1px solid var(--card-stroke);
++    padding-inline: 14px 34px;
++    transition: border-color .16s ease, box-shadow .18s ease;
++  }
++  :root.ouzen-skin .nav-search input:focus {
++    border-color: var(--ouzen-accent);
++    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ouzen-accent) 22%, transparent);
++  }
++  :root.ouzen-skin nav a {
++    border: 1px solid transparent;
++    border-radius: 999px;
++    min-height: 38px;
++    padding-inline: 14px;
++    margin-block: 2px;
++    transition: background .16s ease, border-color .16s ease, box-shadow .18s ease, color .16s ease;
++  }
++  :root.ouzen-skin nav a:hover {
++    background: color-mix(in srgb, var(--text) 6%, transparent);
++    border-color: color-mix(in srgb, var(--card-stroke) 60%, transparent);
++  }
++  :root.ouzen-skin nav a.sel {
++    color: var(--text);
++    background: linear-gradient(180deg, color-mix(in srgb, var(--ouzen-accent) 18%, var(--ouzen-surface)), color-mix(in srgb, var(--ouzen-accent) 9%, var(--ouzen-surface)));
++    border-color: color-mix(in srgb, var(--ouzen-accent) 44%, var(--line));
++    font-weight: 600;
++  }
++  :root.ouzen-skin nav a.sel:hover {
++    background: linear-gradient(180deg, color-mix(in srgb, var(--ouzen-accent) 24%, var(--ouzen-surface)), color-mix(in srgb, var(--ouzen-accent) 12%, var(--ouzen-surface)));
++  }
++  :root.ouzen-skin nav a[aria-current=page]::after {
++    display: block; width: 3px; inset-block: 10px; border-radius: 999px; background: var(--ouzen-accent);
++  }
++  :root.ouzen-skin main { padding-block: 18px 28px; }
++  :root.ouzen-skin .page-header { margin-block: 2px 14px; }
++  :root.ouzen-skin h3 {
++    margin-block: 20px 9px; font-weight: 700;
++    color: color-mix(in srgb, var(--ouzen-accent) 32%, var(--text));
++  }
++  :root.ouzen-skin .page-header + h3 { margin-block-start: 8px; }
 +  :root.ouzen-skin.ouzen-glow nav a.sel,
 +  :root.ouzen-skin.ouzen-glow button.accent:not(:disabled) {
-+    box-shadow:0 0 var(--ouzen-glow-radius) color-mix(in srgb,var(--ouzen-glow) var(--ouzen-glow-alpha),transparent);
++    box-shadow: 0 0 var(--ouzen-glow-radius) color-mix(in srgb, var(--ouzen-glow) var(--ouzen-glow-alpha), transparent), inset 0 1px 0 rgba(255,255,255,0.22);
 +  }
 +  @media (forced-colors:active) {
 +    :root.ouzen-skin.ouzen-glow nav a.sel,
-+    :root.ouzen-skin.ouzen-glow button.accent:not(:disabled) {box-shadow:none;}
++    :root.ouzen-skin.ouzen-glow button.accent:not(:disabled) { box-shadow: none; }
 +  }
-+  :root.ouzen-skin .brand-mark { color: var(--ouzen-accent); }
-+  :root.ouzen-skin .card { border-color: var(--card-stroke); margin-bottom: 6px; min-height:60px;
-+    padding-block:10px; gap:8px 16px; }
-+  :root.ouzen-skin .card .l { gap:12px; }
-+  :root.ouzen-skin .card.child, :root.ouzen-skin .rows > .card { min-height:50px; }
-+  :root.ouzen-skin .group > .card, :root.ouzen-skin .rows > .card { margin:0; }
-+  :root.ouzen-skin .page > .actions { display:flex; flex-wrap:wrap; gap:8px; margin-block:0 12px; }
++  :root.ouzen-skin .brand-mark { color: var(--ouzen-accent); border-radius: 9px; }
++  :root.ouzen-skin .card {
++    background: color-mix(in srgb, var(--ouzen-surface) 88%, transparent);
++    border: 1px solid color-mix(in srgb, var(--card-stroke) 85%, transparent);
++    border-radius: 14px;
++    margin-bottom: 8px; min-height: 60px;
++    padding: 12px 16px; gap: 8px 16px;
++    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px rgba(0, 0, 0, 0.16);
++    transition: border-color .16s ease, box-shadow .18s ease, background .16s ease;
++  }
++  :root.ouzen-skin.light .card {
++    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 14px rgba(15, 23, 42, 0.05);
++  }
++  :root.ouzen-skin .card:hover {
++    border-color: color-mix(in srgb, var(--ouzen-accent) 34%, var(--card-stroke));
++  }
++  :root.ouzen-skin .card .l { gap: 12px; }
++  :root.ouzen-skin .card.child, :root.ouzen-skin .rows > .card { min-height: 50px; }
++  :root.ouzen-skin .group > .card, :root.ouzen-skin .rows > .card { margin: 0; }
++  :root.ouzen-skin .page > .actions { display:flex; flex-wrap:wrap; gap:8px; margin-block:0 14px; }
 +  @media (max-width: 680px) {
 +    :root.ouzen-skin main { padding-inline: 12px; }
-+    :root.ouzen-skin .card { padding-inline:12px; }
-+    :root.ouzen-skin .card.child, :root.ouzen-skin .rows > .card { padding-inline-start:32px; }
++    :root.ouzen-skin .card { padding-inline: 12px; }
++    :root.ouzen-skin .card.child, :root.ouzen-skin .rows > .card { padding-inline-start: 30px; }
 +  }
-+  :root.ouzen-skin button.accent:not(:disabled), :root.ouzen-skin .toggle.on:not([aria-disabled=true]) { background: var(--ouzen-primary); border-color: var(--ouzen-primary); color: var(--ouzen-on-primary); }
-+  :root.ouzen-skin button.accent:not(:disabled):hover, :root.ouzen-skin .toggle.on:not([aria-disabled=true]):hover { background: color-mix(in srgb,var(--ouzen-primary) 90%,var(--ouzen-surface)); }
++  :root.ouzen-skin button {
++    border-radius: 999px;
++    padding-inline: 16px;
++    background: linear-gradient(180deg, rgba(255,255,255,0.11), rgba(255,255,255,0.03));
++    border: 1px solid color-mix(in srgb, var(--card-stroke) 100%, transparent);
++    box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 4px 12px rgba(0,0,0,0.20);
++    font-weight: 600;
++    transition: border-color .16s ease, box-shadow .18s ease, transform .14s ease, background .16s ease;
++  }
++  :root.ouzen-skin.light button {
++    background: linear-gradient(180deg, rgba(255,255,255,0.96), rgba(243,243,247,0.88));
++    box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px rgba(15,23,42,0.07);
++  }
++  :root.ouzen-skin button:hover:not(:disabled) {
++    border-color: color-mix(in srgb, var(--ouzen-accent) 55%, var(--card-stroke));
++  }
++  :root.ouzen-skin button.accent:not(:disabled) {
++    background: linear-gradient(135deg, var(--ouzen-primary), color-mix(in srgb, var(--ouzen-primary) 74%, #000));
++    border-color: color-mix(in srgb, var(--ouzen-primary) 82%, #fff);
++    color: var(--ouzen-on-primary);
++  }
++  :root.ouzen-skin button.accent:not(:disabled):hover {
++    filter: brightness(1.06);
++  }
++  :root.ouzen-skin .toggle {
++    border-radius: 999px;
++    border: 1px solid var(--card-stroke);
++    transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
++  }
++  :root.ouzen-skin .toggle.on:not([aria-disabled=true]) {
++    background: var(--ouzen-primary);
++    border-color: color-mix(in srgb, var(--ouzen-primary) 80%, #fff);
++    color: var(--ouzen-on-primary);
++    box-shadow: 0 0 12px color-mix(in srgb, var(--ouzen-glow) var(--ouzen-glow-alpha), transparent);
++  }
 +  :root.ouzen-skin .toggle.on::after { background: var(--ouzen-on-primary); }
++  :root.ouzen-skin input[type=text], :root.ouzen-skin input[type=number],
++  :root.ouzen-skin input[type=email], :root.ouzen-skin input[type=time],
++  :root.ouzen-skin select {
++    border-radius: 10px;
++    border: 1px solid var(--card-stroke);
++    background: color-mix(in srgb, var(--control) 88%, var(--sheet));
++    padding-inline: 10px;
++  }
++  :root.ouzen-skin ::-webkit-scrollbar { width: 7px; height: 7px; }
++  :root.ouzen-skin ::-webkit-scrollbar-track { background: transparent; }
++  :root.ouzen-skin ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--card-stroke) 85%, transparent); border-radius: 999px; }
++  :root.ouzen-skin ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ouzen-accent) 60%, var(--card-stroke)); }
 +  :root.ouzen-skin :focus-visible { outline: 2px solid var(--ouzen-accent); outline-offset: 2px; }
 +  :root.ouzen-skin input, :root.ouzen-skin select, :root.ouzen-skin button { font-size: max(13px,calc(14px * var(--ouzen-scale))); min-height:34px; }
 +  :root.ouzen-skin input:not([type=text]):not([type=number]):not([type=email]):not([type=time]) { min-height:0; }
@@ -3491,32 +3590,32 @@ index 9ea3c72..56f3c0c 100644
 +    :root.ouzen-skin :focus-visible { outline-color:Highlight; }
 +    :root.ouzen-skin button.accent:not(:disabled), :root.ouzen-skin .toggle.on:not([aria-disabled=true]) { background:Highlight;color:HighlightText;border-color:Highlight; }
 +  }
-@@ -804,2 +872,2 @@
+@@ -804,2 +971,2 @@
 -      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M27 8H14a6 6 0 0 0-6 6v13M37 8h13a6 6 0 0 1 6 6v13M8 37v13a6 6 0 0 0 6 6h13M56 37v13a6 6 0 0 1-6 6H37" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><rect x="22" y="22" width="8" height="8" rx="2" fill="currentColor"/><rect x="35" y="22" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="22" y="35" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="35" y="35" width="8" height="8" rx="2" fill="currentColor"/></svg>
 -      <span class="brand-name">PecoFence</span>
-+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="organizerNavMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#393A3A"/><stop offset="1" stop-color="#171A1B"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#organizerNavMark)"/><rect x="2.7" y="2.7" width="58.6" height="58.6" rx="13.3" fill="none" stroke="#5B5D5B" stroke-width="1.2"/><rect x="11" y="11" width="42" height="34" rx="10" fill="#E8FF39"/><rect x="17" y="17" width="30" height="22" rx="4.5" fill="#25292A"/><rect x="21" y="21" width="9" height="14" rx="2" fill="#EFEDE1"/><rect x="33" y="21" width="10" height="6" rx="1.8" fill="#E8FF39"/><rect x="33" y="29" width="10" height="6" rx="1.8" fill="#8F9B59"/><path d="M29 44.4h6v5.1h7.2a2.5 2.5 0 0 1 0 5H21.8a2.5 2.5 0 0 1 0-5H29z" fill="#E8FF39"/></svg>
++      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="organizerNavMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0B1018"/><stop offset="1" stop-color="#15191E"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#organizerNavMark)"/><rect x="2.7" y="2.7" width="58.6" height="58.6" rx="15.3" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4"/><polygon points="32,12 50,22 50,42 32,52 14,42 14,22" fill="none" stroke="currentColor" stroke-width="5.2" stroke-linejoin="round"/><polygon points="32,20 43,26.2 43,37.8 32,44 21,37.8 21,26.2" fill="#0B1018" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.6"/><circle cx="32" cy="32" r="5" fill="currentColor"/></svg>
 +      <span class="brand-name">Ouzen Desktop</span>
-@@ -837 +905 @@
+@@ -837 +1004 @@
 -      <div class="card"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE7E8;</span><div><div class="t">随 Windows 启动</div><div class="s keep" hidden></div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autostart"></div></div>
-@@ -839,2 +907,2 @@
+@@ -839,2 +1006,2 @@
 -        <div class="card"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
 -        <div class="card child" id="quitCard" hidden><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
 +        <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE90E;</span><div><div class="t">显示托盘图标</div><div class="s">关闭后，任务栏角落不再显示 PecoFence 的图标，有通知要提醒你时才暂时出现。要打开设置，再启动一次 PecoFence；要退出，点下面的“退出”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="showTrayIcon"></div></div>
 +        <div class="card child" id="quitCard" hidden style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence</div><div class="s">托盘图标隐藏后，从这里退出</div></div></div><button id="quitApp">退出</button></div>
-@@ -846 +914 @@
+@@ -846 +1013 @@
 -        <div class="card child" id="keepIconsCard"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
 +        <div class="card child" id="keepIconsCard" style="display:none!important"><div class="l"><div><div class="t">退出 PecoFence 时保持 Windows 桌面图标隐藏</div><div class="s">打开后，下次登录时桌面图标不会闪现。PecoFence 没有运行时桌面上没有图标；要恢复，右键桌面选“查看”→“显示桌面图标”</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="keepIconsHidden"></div></div>
-@@ -954,0 +1023 @@
+@@ -954,0 +1122 @@
 +      <div class="actions"><button id="ouzenNewFence">新建栅栏</button><button id="ouzenNewSmart">新建智能栅栏…</button><button id="ouzenNewPortal">在此显示文件夹…</button></div>
-@@ -1049,0 +1119 @@
+@@ -1049,0 +1218 @@
 +      <div class="card"><div class="l"><span class="ic">&#xE823;</span><div><div class="t">计划整理预览</div><div class="s">按间隔检查建议，不会自动应用；在下方预览并确认。</div><div class="s keep" id="scheduledReviewStatus"></div></div></div><select data-bind="rules.reviewMinutes"><option value="0">关</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option></select></div>
-@@ -1180,2 +1250,2 @@
+@@ -1180,2 +1349,2 @@
 -        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M27 8H14a6 6 0 0 0-6 6v13M37 8h13a6 6 0 0 1 6 6v13M8 37v13a6 6 0 0 0 6 6h13M56 37v13a6 6 0 0 1-6 6H37" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><rect x="22" y="22" width="8" height="8" rx="2" fill="currentColor"/><rect x="35" y="22" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="22" y="35" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/><rect x="35" y="35" width="8" height="8" rx="2" fill="currentColor"/></svg>
 -        <div><div class="name">PecoFence <span id="ver"></span></div><div class="s">开源的 Windows 桌面整理工具</div><div class="s">Apache 2.0 许可证</div><div class="s" id="memDetail">—</div></div>
-+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="organizerAboutMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#393A3A"/><stop offset="1" stop-color="#171A1B"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#organizerAboutMark)"/><rect x="2.7" y="2.7" width="58.6" height="58.6" rx="13.3" fill="none" stroke="#5B5D5B" stroke-width="1.2"/><rect x="11" y="11" width="42" height="34" rx="10" fill="#E8FF39"/><rect x="17" y="17" width="30" height="22" rx="4.5" fill="#25292A"/><rect x="21" y="21" width="9" height="14" rx="2" fill="#EFEDE1"/><rect x="33" y="21" width="10" height="6" rx="1.8" fill="#E8FF39"/><rect x="33" y="29" width="10" height="6" rx="1.8" fill="#8F9B59"/><path d="M29 44.4h6v5.1h7.2a2.5 2.5 0 0 1 0 5H21.8a2.5 2.5 0 0 1 0-5H29z" fill="#E8FF39"/></svg>
++        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="organizerAboutMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0B1018"/><stop offset="1" stop-color="#15191E"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#organizerAboutMark)"/><rect x="2.7" y="2.7" width="58.6" height="58.6" rx="15.3" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4"/><polygon points="32,12 50,22 50,42 32,52 14,42 14,22" fill="none" stroke="currentColor" stroke-width="5.2" stroke-linejoin="round"/><polygon points="32,20 43,26.2 43,37.8 32,44 21,37.8 21,26.2" fill="#0B1018" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.6"/><circle cx="32" cy="32" r="5" fill="currentColor"/></svg>
 +        <div><div class="name">Ouzen Desktop</div><div class="s">Ouzen Desktop 内的桌面整理</div><div class="s" id="engineAttribution"><span>原始开源整理引擎：PecoFence</span> <span id="ver" class="keep"></span></div><div class="s" id="engineLicense">Apache 2.0 许可证</div><div class="s" id="memDetail">—</div></div>
-@@ -1183,7 +1253,8 @@
+@@ -1183,7 +1352,8 @@
 -      <div class="card" id="updateCard" hidden><div class="l"><span class="ic">&#xE895;</span><div><div class="t">更新</div><div class="s keep" id="updateStatus"></div></div></div><div class="actions"><button id="updateSite" hidden>打开下载页</button><button id="updateAction"></button></div></div>
 -      <div class="card" id="updateAutoCard" hidden><div class="l"><span class="ic">&#xE823;</span><div><div class="t">自动检查更新</div><div class="s">每天检查一次有没有新版本，有新版本时提醒一次</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="autoCheckUpdates"></div></div>
 -      <div class="card"><div class="l"><span class="ic">&#xE9D2;</span><div><div class="t">帮助改进 PecoFence</div><div class="s keep">发送匿名的使用统计，例如用了哪些功能。文件名、路径和你输入的文字不会发送。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="usageStats"></div></div>
@@ -3532,9 +3631,9 @@ index 9ea3c72..56f3c0c 100644
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE734;</span><div><div class="t">喜欢 PecoFence 吗？</div><div class="s">你的支持能让更多人发现它。</div></div></div><button id="starRepo">在 GitHub 点 Star</button></div>
 +      <div class="card" style="display:none!important"><div class="l"><span class="ic">&#xE896;</span><div class="t">更新</div></div><button id="forkReleases">打开下载页</button></div>
 +      <div hidden style="display:none!important">
-@@ -1210,0 +1282 @@
+@@ -1210,0 +1381 @@
 +      </div>
-@@ -1251,0 +1324,72 @@
+@@ -1251,0 +1423,72 @@
 +  let ouzenSkin = null;
 +  const localFontNames = new Set(["Segoe UI","Harmattan","Noto Naskh Arabic","Aref Ruqaa","Ruqaa","Diwan Thuluth","Thuluth"]);
 +  const skinHex = /^#[0-9a-f]{6}$/i;
@@ -3607,47 +3706,47 @@ index 9ea3c72..56f3c0c 100644
 +    } catch (_) {send({type:'ouzenFontUnavailable',weight:m.weight});}
 +  }
 +  applyOuzenSkin(window.OUZEN_SKIN);
-@@ -1421 +1565 @@
+@@ -1421 +1664 @@
 -    document.documentElement.classList.toggle('liquid-glass', glass);
 +    document.documentElement.classList.toggle('liquid-glass', glass && !ouzenSkin);
-@@ -1512 +1656 @@
+@@ -1512 +1755 @@
 -    const mode = document.documentElement.classList.contains('light') ? 'light' : 'dark';
 +    const mode = state.themeMode === 'light' ? 'light' : 'dark';
-@@ -2893 +3037 @@
+@@ -2893 +3136 @@
 -      demo.style.setProperty('--mini-panel', values.opacity === 'solid' ? 'var(--card)' : '');
 +      demo.style.setProperty('--mini-panel', values.opacity === 'solid' ? (ouzenSkin ? 'var(--native-card)' : 'var(--card)') : '');
-@@ -2944,0 +3089,2 @@
+@@ -2944,0 +3188,2 @@
 +    for (const name of ['ouzenNewFence','ouzenNewSmart','ouzenNewPortal'])
 +      document.getElementById(name).onclick = () => send({ type: 'action', name });
-@@ -3585,0 +3732,4 @@
+@@ -3585,0 +3831,4 @@
 +  function renderScheduledReview(count) {
 +    const status = document.getElementById('scheduledReviewStatus');
 +    status.textContent = count == null ? '' : tf("计划预览：{0} 个建议，点击预览查看。", String(count));
 +  }
-@@ -4442 +4592 @@
+@@ -4442 +4691 @@
 -    w.innerHTML = `<h2>${esc(isNew ? t("新建智能栅栏") : t("编辑智能栅栏"))}</h2>`
 +    w.innerHTML = `<h2><span class="smart-ouzen-brand">Ouzen Desktop</span> · ${esc(isNew ? t("新建智能栅栏") : t("编辑智能栅栏"))}</h2>`
-@@ -4559 +4709,5 @@
+@@ -4559 +4808,5 @@
 -    if (m.type === 'state') {
 +    if (m.type === 'ouzenSkin') {
 +      applyOuzenSkin(m.skin);
 +    } else if (m.type === 'ouzenFont') {
 +      void loadOuzenFont(m);
 +    } else if (m.type === 'state') {
-@@ -4587,3 +4741,3 @@
+@@ -4587,3 +4840,3 @@
 -      const modeChanged = root.classList.contains('light') !== (m.themeMode === 'light');
 -      if (modeChanged || (m.accent && root.style.getPropertyValue('--accent') !== m.accent)) root.classList.remove('ready');
 -      document.documentElement.classList.toggle('light', m.themeMode === 'light');
 +      const modeChanged = !ouzenSkin && root.classList.contains('light') !== (m.themeMode === 'light');
 +      if (modeChanged || (!ouzenSkin && m.accent && root.style.getPropertyValue('--accent') !== m.accent)) root.classList.remove('ready');
 +      document.documentElement.classList.toggle('light', ouzenSkin ? ouzenSkin.light : m.themeMode === 'light');
-@@ -4593 +4747 @@
+@@ -4593 +4846 @@
 -      if (m.accent) {
 +      if (m.accent && !ouzenSkin) {
-@@ -4596,0 +4751 @@
+@@ -4596,0 +4850 @@
 +      if (ouzenSkin) {updateNativePreviewTokens();requestAnimationFrame(reportOuzenSkin);}
-@@ -4607,0 +4763 @@
+@@ -4607,0 +4862 @@
 +      renderScheduledReview(m.scheduledReviewCount);
-@@ -4617,0 +4774,2 @@
+@@ -4617,0 +4873,2 @@
 +    } else if (m.type === 'scheduledReview') {
 +      state.scheduledReviewCount = m.count; renderScheduledReview(m.count);
