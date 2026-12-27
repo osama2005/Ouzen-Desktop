@@ -259,7 +259,13 @@ public final class MainFrame extends JFrame {
         repaint();
     }
 
+    public void clearToast() {
+        if (toastTimer != null) toastTimer.stop();
+        toastOverlay.setVisible(false);
+    }
+
     public void switchTab(String tab) {
+        clearToast();
         Map<String, Object> res = NativeBridge.call(MiniJson.obj("type", "setTab", "tab", tab));
         if (MiniJson.bool(res, "ok", false) && MiniJson.getObj(res, "data") != null) {
             Map<String, Object> data = MiniJson.getObj(res, "data");

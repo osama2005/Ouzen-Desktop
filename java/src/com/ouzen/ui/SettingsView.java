@@ -31,8 +31,9 @@ public final class SettingsView extends JPanel {
     private boolean checking = false;
     private boolean downloading = false;
 
-    private final JPanel scrollContent = new JPanel();
+    private final JPanel scrollContent = new GlassComponents.ScrollablePanel(new GridBagLayout());
     private final JScrollPane scrollPane;
+    private JComponent updatesCardRef;
     private boolean autoResetScroll = true;
 
     public SettingsView(
@@ -51,12 +52,7 @@ public final class SettingsView extends JPanel {
         setLayout(new BorderLayout());
         setBorder(new EmptyBorder(6, 20, 16, 20));
 
-        scrollContent.setOpaque(false);
-        scrollContent.setLayout(new BoxLayout(scrollContent, BoxLayout.Y_AXIS));
-        JPanel scrollWrap = new JPanel(new BorderLayout());
-        scrollWrap.setOpaque(false);
-        scrollWrap.add(scrollContent, BorderLayout.NORTH);
-        scrollPane = GlassComponents.wrapScroll(theme, scrollWrap);
+        scrollPane = GlassComponents.wrapScroll(theme, scrollContent);
         add(scrollPane, BorderLayout.CENTER);
         rebuild();
     }
@@ -74,6 +70,18 @@ public final class SettingsView extends JPanel {
         SwingUtilities.invokeLater(() -> {
             JScrollBar bar = scrollPane.getVerticalScrollBar();
             bar.setValue(bar.getMaximum());
+        });
+    }
+
+    public void scrollToUpdatesCard() {
+        autoResetScroll = false;
+        SwingUtilities.invokeLater(() -> {
+            if (updatesCardRef != null) {
+                int targetY = Math.max(0, updatesCardRef.getBounds().y - 8);
+                scrollPane.getVerticalScrollBar().setValue(targetY);
+            } else {
+                scrollPane.getVerticalScrollBar().setValue(scrollPane.getVerticalScrollBar().getMaximum());
+            }
         });
     }
 
@@ -203,29 +211,29 @@ public final class SettingsView extends JPanel {
     private void rebuild() {
         scrollContent.removeAll();
         boolean ar = theme.arabic;
-        setComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
+        int rootRow = 0;
 
         // Title
         JLabel hdr = GlassComponents.label(theme, I18n.t(ar, "إعدادات أوزن ديسكتوب", "Ouzen Desktop Settings"), 20f, true, theme.textPrimary());
-        hdr.setAlignmentX(Component.LEFT_ALIGNMENT);
-        scrollContent.add(hdr);
-        scrollContent.add(Box.createVerticalStrut(12));
+        hdr.setBorder(new EmptyBorder(0, 2, 4, 2));
+        addRow(scrollContent, hdr, rootRow++, 10);
 
         // 1. Appearance & Neon
         GlassComponents.GlassCard lookCard = makeCard(I18n.t(ar, "المظهر والإضاءة (Brex + Neon)", "Appearance & Neon"));
+        int lookRow = 1;
         GlassComponents.SegmentedControl themeSeg = new GlassComponents.SegmentedControl(
                 theme, new String[]{"dark", "light"},
                 new String[]{I18n.t(ar, "داكن", "Dark"), I18n.t(ar, "فاتح", "Light")},
                 val -> pushAppearance(MiniJson.obj("theme", val))
         );
         themeSeg.setSelectedId(MiniJson.str(stateMap, "theme", "dark"));
-        lookCard.add(row(I18n.t(ar, "السمة", "Theme Mode"), themeSeg));
+        addRow(lookCard, row(I18n.t(ar, "السمة", "Theme Mode"), themeSeg), lookRow++, 0);
 
         GlassComponents.ColorSwatchRow sw = new GlassComponents.ColorSwatchRow(
                 theme, Theme.ACCENT_PRESETS, MiniJson.str(stateMap, "accentColor", "#FF5900"),
                 hex -> pushAppearance(MiniJson.obj("accentColor", hex))
         );
-        lookCard.add(row(I18n.t(ar, "لون الإضاءة الأساسي", "Primary Accent"), sw));
+        addRow(lookCard, row(I18n.t(ar, "لون الإضاءة الأساسي", "Primary Accent"), sw), lookRow++, 0);
 
         int neon = MiniJson.intVal(stateMap, "neonIntensity", 55);
         JLabel neonLbl = GlassComponents.label(theme, neon + "%", 12f, true, theme.accent);
@@ -236,7 +244,7 @@ public final class SettingsView extends JPanel {
                 v -> neonLbl.setText(v + "%"),
                 v -> pushAppearance(MiniJson.obj("neonIntensity", v))), BorderLayout.CENTER);
         neonWrap.add(neonLbl, BorderLayout.LINE_END);
-        lookCard.add(row(I18n.t(ar, "شدة النيون", "Neon Intensity"), neonWrap));
+        addRow(lookCard, row(I18n.t(ar, "شدة النيون", "Neon Intensity"), neonWrap), lookRow++, 0);
 
         GlassComponents.SegmentedControl motSeg = new GlassComponents.SegmentedControl(
                 theme, new String[]{"smooth", "snappy", "reduced"},
@@ -244,41 +252,40 @@ public final class SettingsView extends JPanel {
                 val -> pushAppearance(MiniJson.obj("motionMode", val))
         );
         motSeg.setSelectedId(MiniJson.str(stateMap, "motionMode", "smooth"));
-        lookCard.add(row(I18n.t(ar, "حركة الانتقالات", "Motion Mode"), motSeg));
-        scrollContent.add(lookCard);
-        scrollContent.add(Box.createVerticalStrut(12));
+        addRow(lookCard, row(I18n.t(ar, "حركة الانتقالات", "Motion Mode"), motSeg), lookRow++, 0);
+        addRow(scrollContent, lookCard, rootRow++, 12);
 
         // 2. System & Behavior
         GlassComponents.GlassCard sysCard = makeCard(I18n.t(ar, "النظام والسلوك", "System & Behavior"));
+        int sysRow = 1;
         GlassComponents.SegmentedControl langSeg = new GlassComponents.SegmentedControl(
                 theme, new String[]{"ar", "en"},
                 new String[]{"العربية", "English"},
                 val -> pushBehavior(MiniJson.obj("language", val))
         );
         langSeg.setSelectedId(MiniJson.str(stateMap, "language", "ar"));
-        sysCard.add(row(I18n.t(ar, "اللغة", "Language"), langSeg));
-        sysCard.add(row(I18n.t(ar, "التشغيل مع ويندوز", "Start with Windows"),
+        addRow(sysCard, row(I18n.t(ar, "اللغة", "Language"), langSeg), sysRow++, 0);
+        addRow(sysCard, row(I18n.t(ar, "التشغيل مع ويندوز", "Start with Windows"),
                 new GlassComponents.NeonToggleSwitch(theme, MiniJson.bool(stateMap, "startWithWindows", false),
-                        v -> pushBehavior(MiniJson.obj("startWithWindows", v)))));
-        sysCard.add(row(I18n.t(ar, "الإغلاق إلى صينية النظام", "Close to System Tray"),
+                        v -> pushBehavior(MiniJson.obj("startWithWindows", v)))), sysRow++, 0);
+        addRow(sysCard, row(I18n.t(ar, "الإغلاق إلى صينية النظام", "Close to System Tray"),
                 new GlassComponents.NeonToggleSwitch(theme, MiniJson.bool(stateMap, "closeToTray", true),
-                        v -> pushBehavior(MiniJson.obj("closeToTray", v)))));
-        sysCard.add(row(I18n.t(ar, "إظهار الودجت على سطح المكتب", "Show Desktop Widgets"),
+                        v -> pushBehavior(MiniJson.obj("closeToTray", v)))), sysRow++, 0);
+        addRow(sysCard, row(I18n.t(ar, "إظهار الودجت على سطح المكتب", "Show Desktop Widgets"),
                 new GlassComponents.NeonToggleSwitch(theme, MiniJson.bool(stateMap, "widgetsVisible", true),
-                        v -> pushBehavior(MiniJson.obj("widgetsVisible", v)))));
-        sysCard.add(row(I18n.t(ar, "فحص تحديثات GitHub تلقائياً", "Auto-Check GitHub Updates"),
+                        v -> pushBehavior(MiniJson.obj("widgetsVisible", v)))), sysRow++, 0);
+        addRow(sysCard, row(I18n.t(ar, "فحص تحديثات GitHub تلقائياً", "Auto-Check GitHub Updates"),
                 new GlassComponents.NeonToggleSwitch(theme, MiniJson.bool(stateMap, "autoCheckUpdates", true),
-                        v -> pushBehavior(MiniJson.obj("autoCheckUpdates", v)))));
+                        v -> pushBehavior(MiniJson.obj("autoCheckUpdates", v)))), sysRow++, 0);
         GlassComponents.SegmentedControl gridSeg = new GlassComponents.SegmentedControl(
                 theme, new String[]{"0", "8", "16", "24"}, new String[]{"0", "8", "16", "24"},
                 val -> pushBehavior(MiniJson.obj("snapGrid", Integer.parseInt(val)))
         );
         gridSeg.setSelectedId(String.valueOf(MiniJson.intVal(stateMap, "snapGrid", 16)));
-        sysCard.add(row(I18n.t(ar, "شبكة الالتقاط (Snap Grid)", "Snap Grid"), gridSeg));
+        addRow(sysCard, row(I18n.t(ar, "شبكة الالتقاط (Snap Grid)", "Snap Grid"), gridSeg), sysRow++, 0);
 
         JPanel sysBtns = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 6));
         sysBtns.setOpaque(false);
-        sysBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
         GlassComponents.LiquidGlassButton openDataBtn = new GlassComponents.LiquidGlassButton(
                 theme, I18n.t(ar, "فتح مجلد البيانات", "Open Data Folder"), GlassComponents.LiquidGlassButton.Style.GLASS);
         openDataBtn.setIcon(GlassComponents.icon("folder", 14, theme.textPrimary()));
@@ -293,24 +300,24 @@ public final class SettingsView extends JPanel {
         });
         sysBtns.add(openDataBtn);
         sysBtns.add(resetBtn);
-        sysCard.add(sysBtns);
-        scrollContent.add(sysCard);
-        scrollContent.add(Box.createVerticalStrut(12));
+        addRow(sysCard, sysBtns, sysRow++, 0);
+        addRow(scrollContent, sysCard, rootRow++, 12);
 
         // 3. GitHub Auto-Updates
         GlassComponents.GlassCard updCard = makeCard(I18n.t(ar, "تحديثات GitHub التلقائية", "GitHub Auto-Updates"));
+        this.updatesCardRef = updCard;
+        int updRow = 1;
         boolean hasUpd = lastUpdate != null && lastUpdate.updateAvailable();
         if (hasUpd) updCard.highlighted(true);
-        updCard.add(row(
+        addRow(updCard, row(
                 I18n.t(ar, "الإصدار الحالي", "Installed Version"),
                 GlassComponents.badge(theme, I18n.bidi("v" + appVersion), theme.accent)
-        ));
+        ), updRow++, 0);
         if (!updateStatusMsg.isEmpty()) {
             JLabel msg = GlassComponents.label(theme, updateStatusMsg, 13f, true,
                     hasUpd ? theme.success() : theme.textSecondary());
-            msg.setAlignmentX(Component.LEFT_ALIGNMENT);
-            msg.setBorder(new EmptyBorder(4, 2, 4, 2));
-            updCard.add(msg);
+            msg.setBorder(new EmptyBorder(6, 2, 4, 2));
+            addRow(updCard, msg, updRow++, 2);
         }
         if (hasUpd) {
             JTextArea notes = new JTextArea(lastUpdate.releaseNotes().isBlank()
@@ -319,29 +326,23 @@ public final class SettingsView extends JPanel {
             notes.setEditable(false);
             notes.setLineWrap(true);
             notes.setWrapStyleWord(true);
+            notes.setRows(2);
             notes.setFont(theme.font(12f));
             notes.setForeground(theme.textSecondary());
             notes.setBackground(theme.bgInput());
             notes.setBorder(new EmptyBorder(8, 10, 8, 10));
-            notes.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
-            notes.setAlignmentX(Component.LEFT_ALIGNMENT);
-            updCard.add(notes);
-            updCard.add(Box.createVerticalStrut(6));
+            addRow(updCard, notes, updRow++, 6);
         }
         if (downloading && downloadProgress >= 0) {
             JProgressBar bar = new JProgressBar(0, 100);
             bar.setValue((int) Math.round(downloadProgress * 100));
             bar.setForeground(theme.accent);
             bar.setBackground(theme.bgInput());
-            bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 10));
-            bar.setAlignmentX(Component.LEFT_ALIGNMENT);
-            updCard.add(bar);
-            updCard.add(Box.createVerticalStrut(6));
+            addRow(updCard, bar, updRow++, 6);
         }
 
         JPanel updBtns = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 4));
         updBtns.setOpaque(false);
-        updBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
         GlassComponents.LiquidGlassButton checkBtn = new GlassComponents.LiquidGlassButton(
                 theme, checking ? I18n.t(ar, "جارٍ الفحص...", "Checking...") : I18n.t(ar, "فحص التحديثات الآن", "Check for Updates"),
                 GlassComponents.LiquidGlassButton.Style.GLASS);
@@ -361,33 +362,32 @@ public final class SettingsView extends JPanel {
 
             if (!lastUpdate.htmlUrl().isBlank()) {
                 GlassComponents.LiquidGlassButton openRel = new GlassComponents.LiquidGlassButton(
-                        theme, I18n.t(ar, "صفحة الإصدار", "Release Page"), GlassComponents.LiquidGlassButton.Style.GHOST);
+                        theme, I18n.t(ar, "صفحة الإصدار", "Release Page"), GlassComponents.LiquidGlassButton.Style.GLASS);
                 openRel.addActionListener(e -> NativeBridge.call(MiniJson.obj("type", "openUrl", "url", lastUpdate.htmlUrl())));
                 updBtns.add(openRel);
             }
         }
-        updCard.add(updBtns);
-        scrollContent.add(updCard);
-        scrollContent.add(Box.createVerticalStrut(12));
+        addRow(updCard, updBtns, updRow++, 0);
+        addRow(scrollContent, updCard, rootRow++, 12);
 
         // 4. Diagnostics, Backups & About
         GlassComponents.GlassCard diagCard = makeCard(I18n.t(ar, "التشخيص والنسخ الاحتياطي وحول البرنامج", "Diagnostics, Backups & About"));
+        int diagRow = 1;
         Map<String, Object> javaInfo = MiniJson.getObj(diagMap, "java");
         Map<String, Object> pecoInfo = MiniJson.getObj(diagMap, "pecofence");
         Map<String, Object> smoothInfo = MiniJson.getObj(diagMap, "smooth");
         Map<String, Object> stInfo = MiniJson.getObj(diagMap, "state");
 
-        diagCard.add(row(I18n.t(ar, "البيئة البرمجية", "Stack"), GlassComponents.badge(theme, "Rust + Java 21", theme.accent)));
-        diagCard.add(row(I18n.t(ar, "محرك Java 21 المدمج", "Bundled Java 21 Runtime"),
-                statusTag(MiniJson.bool(javaInfo, "bundled", false) && MiniJson.bool(javaInfo, "jarPresent", false), ar)));
-        diagCard.add(row("PecoFence Engine", statusTag(MiniJson.bool(pecoInfo, "exePresent", false), ar)));
-        diagCard.add(row("Smooth Engine", statusTag(MiniJson.bool(smoothInfo, "exePresent", false), ar)));
-        diagCard.add(row(I18n.t(ar, "ملف الحالة (state.json)", "State File Health"),
-                statusTag(MiniJson.bool(stInfo, "valid", false), ar)));
+        addRow(diagCard, row(I18n.t(ar, "البيئة البرمجية", "Stack"), GlassComponents.badge(theme, "Rust + Java 21", theme.accent)), diagRow++, 0);
+        addRow(diagCard, row(I18n.t(ar, "محرك Java 21 المدمج", "Bundled Java 21 Runtime"),
+                statusTag(MiniJson.bool(javaInfo, "bundled", false) && MiniJson.bool(javaInfo, "jarPresent", false), ar)), diagRow++, 0);
+        addRow(diagCard, row("PecoFence Engine", statusTag(MiniJson.bool(pecoInfo, "exePresent", false), ar)), diagRow++, 0);
+        addRow(diagCard, row("Smooth Engine", statusTag(MiniJson.bool(smoothInfo, "exePresent", false), ar)), diagRow++, 0);
+        addRow(diagCard, row(I18n.t(ar, "ملف الحالة (state.json)", "State File Health"),
+                statusTag(MiniJson.bool(stInfo, "valid", false), ar)), diagRow++, 0);
 
         JPanel bkBtns = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 6));
         bkBtns.setOpaque(false);
-        bkBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
         GlassComponents.LiquidGlassButton createBk = new GlassComponents.LiquidGlassButton(
                 theme, I18n.t(ar, "إنشاء نسخة احتياطية", "Create Backup"), GlassComponents.LiquidGlassButton.Style.PRIMARY);
         createBk.addActionListener(e -> {
@@ -406,7 +406,7 @@ public final class SettingsView extends JPanel {
         refDiag.addActionListener(e -> refreshDiagnosticsAndBackups());
         bkBtns.add(createBk);
         bkBtns.add(refDiag);
-        diagCard.add(bkBtns);
+        addRow(diagCard, bkBtns, diagRow++, 0);
 
         int shown = 0;
         for (Object o : backupsList) {
@@ -423,7 +423,7 @@ public final class SettingsView extends JPanel {
                     onStateUpdate.accept(MiniJson.getObj(r, "data"));
                 }
             });
-            diagCard.add(row(I18n.bidi(name) + " (" + I18n.formatBytes(sz) + ")", restoreBk));
+            addRow(diagCard, row(I18n.bidi(name) + " (" + I18n.formatBytes(sz) + ")", restoreBk), diagRow++, 0);
         }
         JLabel about = GlassComponents.label(
                 theme,
@@ -431,18 +431,36 @@ public final class SettingsView extends JPanel {
                         "أوزن ديسكتوب " + I18n.bidi("v" + appVersion) + " — مبني بالكامل بلغة Rust + Java 21 (بدون HTML/CSS/JS/Python/PowerShell).",
                         "Ouzen Desktop v" + appVersion + " — built purely with Rust + Java 21."),
                 12f, false, theme.textMuted());
-        about.setAlignmentX(Component.LEFT_ALIGNMENT);
         about.setBorder(new EmptyBorder(10, 2, 0, 2));
-        diagCard.add(about);
+        addRow(diagCard, about, diagRow++, 0);
 
-        scrollContent.add(diagCard);
-        scrollContent.add(Box.createVerticalStrut(12));
+        addRow(scrollContent, diagCard, rootRow++, 12);
+
+        GridBagConstraints glue = new GridBagConstraints();
+        glue.gridx = 0;
+        glue.gridy = rootRow;
+        glue.weightx = 1.0;
+        glue.weighty = 1.0;
+        glue.fill = GridBagConstraints.BOTH;
+        scrollContent.add(Box.createGlue(), glue);
+
         applyComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         scrollContent.revalidate();
         scrollContent.repaint();
         if (autoResetScroll) {
             SwingUtilities.invokeLater(() -> scrollPane.getVerticalScrollBar().setValue(0));
         }
+    }
+
+    private static void addRow(JPanel parent, JComponent c, int gridy, int bottomGap) {
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridx = 0;
+        gc.gridy = gridy;
+        gc.weightx = 1.0;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.anchor = GridBagConstraints.PAGE_START;
+        gc.insets = new Insets(0, 0, bottomGap, 0);
+        parent.add(c, gc);
     }
 
     private JComponent statusTag(boolean ok, boolean ar) {
@@ -455,22 +473,17 @@ public final class SettingsView extends JPanel {
 
     private GlassComponents.GlassCard makeCard(String heading) {
         GlassComponents.GlassCard card = new GlassComponents.GlassCard(theme, 16);
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setLayout(new GridBagLayout());
         card.setBorder(new EmptyBorder(14, 18, 14, 18));
-        card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1200));
         JLabel l = GlassComponents.label(theme, heading, 16f, true, theme.textPrimary());
-        l.setAlignmentX(Component.LEFT_ALIGNMENT);
         l.setBorder(new EmptyBorder(0, 0, 8, 0));
-        card.add(l);
+        addRow(card, l, 0, 0);
         return card;
     }
 
     private JPanel row(String label, JComponent control) {
         JPanel p = new JPanel(new BorderLayout(12, 0));
         p.setOpaque(false);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        p.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, theme.borderSubtle()),
                 new EmptyBorder(6, 2, 6, 2)

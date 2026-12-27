@@ -135,7 +135,10 @@ public final class OuzenApp {
             capture("Smooth-Dark-" + tag + ".png", shots, fails);
 
             // 5. Switch to PecoFence (inactive frosted gate)
-            edt(() -> frame.switchTab("pecofence"));
+            edt(() -> {
+                frame.switchTab("pecofence");
+                frame.clearToast();
+            });
             sleep(1000);
             capture("PecoFence-Dark-" + tag + ".png", shots, fails);
 
@@ -154,10 +157,12 @@ public final class OuzenApp {
                     } else {
                         long t0 = System.currentTimeMillis();
                         boolean ready = false;
+                        Map<String, Object> readyStatus = null;
                         while (System.currentTimeMillis() - t0 < 25_000) {
                             Map<String, Object> cur = MiniJson.getObj(NativeBridge.call("pecoRefresh"), "data");
                             if (MiniJson.bool(cur, "ready", false)) {
                                 ready = true;
+                                readyStatus = cur;
                                 notes.add("PecoFence READY pid=" + MiniJson.intVal(cur, "pid", 0)
                                         + " in " + (System.currentTimeMillis() - t0) + "ms");
                                 break;
@@ -166,7 +171,12 @@ public final class OuzenApp {
                             sleep(250);
                         }
                         if (ready) {
-                            edt(() -> frame.pecoView().reportBounds());
+                            final Map<String, Object> readyRef = readyStatus;
+                            edt(() -> {
+                                frame.clearToast();
+                                frame.pecoView().updateStatus(readyRef);
+                                frame.pecoView().reportBounds();
+                            });
                             long t1 = System.currentTimeMillis();
                             boolean attached = false;
                             while (System.currentTimeMillis() - t1 < 15_000) {
@@ -182,23 +192,29 @@ public final class OuzenApp {
                             if (attached) {
                                 // Keep window on top and wait for WebView2 cold boot + restyled Brex HTML paint
                                 edt(() -> {
+                                    frame.clearToast();
                                     frame.setAlwaysOnTop(true);
                                     frame.toFront();
                                     frame.requestFocus();
                                 });
                                 long w0 = System.currentTimeMillis();
                                 boolean sawSkin = false;
-                                while (System.currentTimeMillis() - w0 < 9_500) {
+                                while (System.currentTimeMillis() - w0 < 22_000) {
                                     sleep(500);
                                     Map<String, Object> t = NativeBridge.call("pecoLogTail");
                                     String ts = MiniJson.str(MiniJson.getObj(t, "data"), "tail", "");
-                                    if (!sawSkin && (ts.contains("ouzenSkin") || ts.contains("first") || ts.contains("ready"))) {
+                                    if (ts.contains("Ouzen organizer browser skin drawn")) {
                                         sawSkin = true;
+                                        notes.add("PecoFence browser skin drawn in " + (System.currentTimeMillis() - w0) + "ms");
                                         sleep(2000);
                                         break;
                                     }
                                 }
-                                if (!sawSkin) sleep(1500);
+                                if (!sawSkin) {
+                                    notes.add("PecoFence browser skin line not seen within 22s; capturing anyway");
+                                    sleep(2500);
+                                }
+                                edt(frame::clearToast);
                                 capture("PecoFence-Active-AR.png", shots, fails, true);
                                 edt(() -> frame.setAlwaysOnTop(false));
                             } else {
@@ -221,6 +237,7 @@ public final class OuzenApp {
             // 7. Settings + GitHub Auto-Update check (mock v4.1.0 when OUZEN_UPDATE_API_URL is set)
             edt(() -> {
                 frame.switchTab("settings");
+                frame.clearToast();
                 frame.settingsView().triggerUpdateCheckAsync();
             });
             sleep(3000);
@@ -231,21 +248,29 @@ public final class OuzenApp {
             } else {
                 notes.add("UpdateCheck: still pending or null");
             }
-            edt(() -> frame.settingsView().scrollToTop());
+            edt(() -> {
+                frame.clearToast();
+                frame.settingsView().scrollToTop();
+            });
             sleep(450);
             capture("Settings-Dark-" + tag + ".png", shots, fails, false);
-            edt(() -> frame.settingsView().scrollToBottom());
+            edt(() -> {
+                frame.clearToast();
+                frame.settingsView().scrollToUpdatesCard();
+            });
             sleep(450);
             capture("Settings-Updates-Dark-" + tag + ".png", shots, fails, false);
 
             // 8. Light theme Widgets Gallery (clean without update banner)
             edt(() -> {
                 frame.dismissUpdateBanner();
+                frame.clearToast();
                 NativeBridge.call(MiniJson.obj("type", "setAppearance", "theme", "light"));
                 frame.switchTab("widgets");
                 frame.widgetsView().setSubview("gallery");
                 Map<String, Object> h = NativeBridge.call("hydrate");
                 if (MiniJson.bool(h, "ok", false)) frame.applyHydrate(MiniJson.getObj(h, "data"));
+                frame.clearToast();
             });
             sleep(1000);
             capture("Widgets-Light-" + tag + ".png", shots, fails, false);

@@ -12,7 +12,7 @@ public final class I18n {
 
     /** Isolates LTR tokens (versions, paths like C:, coordinates, URLs) inside RTL Arabic strings. */
     public static String bidi(String ltr) {
-        return "\u2066" + ltr + "\u2069";
+        return "\u200E" + ltr + "\u200E";
     }
 
     public static String tabWidgets(boolean ar) { return ar ? "الودجت" : "Widgets"; }

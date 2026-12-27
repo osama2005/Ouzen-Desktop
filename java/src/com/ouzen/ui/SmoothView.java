@@ -37,7 +37,8 @@ public final class SmoothView extends JPanel {
     private final GlassComponents.NeonToggleSwitch startupToggle;
     private final JPanel previewBar;
     private final GlassComponents.SegmentedControl catSeg;
-    private final JPanel formContainer = new JPanel();
+    private final JPanel formContainer = new GlassComponents.ScrollablePanel(new GridBagLayout());
+    private int formRow = 0;
     private final GlassComponents.LiquidGlassButton saveBtn;
     private final GlassComponents.LiquidGlassButton syncAccentBtn;
     private final GlassComponents.LiquidGlassButton restoreBtn;
@@ -141,8 +142,6 @@ public final class SmoothView extends JPanel {
         add(topStack, BorderLayout.NORTH);
 
         // Scrollable native settings form
-        formContainer.setOpaque(false);
-        formContainer.setLayout(new BoxLayout(formContainer, BoxLayout.Y_AXIS));
         GlassComponents.GlassCard formCard = new GlassComponents.GlassCard(theme, 16);
         formCard.setLayout(new BorderLayout());
         formCard.setBorder(new EmptyBorder(14, 18, 14, 18));
@@ -360,6 +359,7 @@ public final class SmoothView extends JPanel {
 
     private void rebuildCategoryForm() {
         formContainer.removeAll();
+        formRow = 0;
         boolean ar = theme.arabic;
         switch (activeCat) {
             case "look" -> {
@@ -407,11 +407,8 @@ public final class SmoothView extends JPanel {
                 addTextRow(I18n.t(ar, "القرص المراقب (مثل C:)", "Monitored Disk"),
                         MiniJson.str(bar, "disk", "C:"), v -> bar.put("disk", v));
 
-                formContainer.add(Box.createVerticalStrut(10));
                 JLabel islTitle = GlassComponents.label(theme, I18n.t(ar, "الجزر والوحدات الظاهرة", "Visible Bar Islands"), 14f, true, theme.textPrimary());
-                islTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-                formContainer.add(islTitle);
-                formContainer.add(Box.createVerticalStrut(6));
+                addFormRow(islTitle, 10, 6);
 
                 Map<String, Object> islands = MiniJson.getObj(bar, "islands");
                 if (islands == null) {
@@ -421,8 +418,6 @@ public final class SmoothView extends JPanel {
                 final Map<String, Object> islandsRef = islands;
                 JPanel chips = new JPanel(new GridLayout(0, 5, 8, 8));
                 chips.setOpaque(false);
-                chips.setAlignmentX(Component.LEFT_ALIGNMENT);
-                chips.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
                 for (String key : ISLAND_KEYS) {
                     boolean active = MiniJson.bool(islandsRef, key, List.of("memory", "cpu", "disk", "network", "tray").contains(key));
                     GlassComponents.LiquidGlassButton chip = new GlassComponents.LiquidGlassButton(
@@ -437,7 +432,7 @@ public final class SmoothView extends JPanel {
                     });
                     chips.add(chip);
                 }
-                formContainer.add(chips);
+                addFormRow(chips, 0, 4);
             }
             case "home" -> {
                 Map<String, Object> home = section("home");
@@ -491,15 +486,34 @@ public final class SmoothView extends JPanel {
                         MiniJson.bool(gen, "updates", false), v -> gen.put("updates", v));
             }
         }
+        GridBagConstraints glue = new GridBagConstraints();
+        glue.gridx = 0;
+        glue.gridy = formRow++;
+        glue.weightx = 1.0;
+        glue.weighty = 1.0;
+        glue.fill = GridBagConstraints.BOTH;
+        formContainer.add(Box.createGlue(), glue);
+
         formContainer.applyComponentOrientation(ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         formContainer.revalidate();
         formContainer.repaint();
     }
 
+    private void addFormRow(JComponent c, int topGap, int bottomGap) {
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridx = 0;
+        gc.gridy = formRow++;
+        gc.weightx = 1.0;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.anchor = GridBagConstraints.PAGE_START;
+        gc.insets = new Insets(topGap, 0, bottomGap, 0);
+        formContainer.add(c, gc);
+    }
+
     private void addSwitchRow(String label, boolean initial, Consumer<Boolean> cb) {
         JPanel row = rowBase(label);
         row.add(new GlassComponents.NeonToggleSwitch(theme, initial, cb), BorderLayout.LINE_END);
-        formContainer.add(row);
+        addFormRow(row, 0, 0);
     }
 
     private void addComboRow(String label, String[] options, String current, Consumer<String> cb) {
@@ -509,7 +523,7 @@ public final class SmoothView extends JPanel {
         box.setPreferredSize(new Dimension(170, 32));
         box.addActionListener(e -> cb.accept(String.valueOf(box.getSelectedItem())));
         row.add(box, BorderLayout.LINE_END);
-        formContainer.add(row);
+        addFormRow(row, 0, 0);
     }
 
     private void addTextRow(String label, String current, Consumer<String> cb) {
@@ -523,7 +537,7 @@ public final class SmoothView extends JPanel {
             @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { push(); }
         });
         row.add(tf, BorderLayout.LINE_END);
-        formContainer.add(row);
+        addFormRow(row, 0, 0);
     }
 
     private void addSliderRow(String label, int min, int max, int initial, String unit, java.util.function.IntConsumer cb) {
@@ -540,20 +554,18 @@ public final class SmoothView extends JPanel {
         ctrl.add(s, BorderLayout.CENTER);
         ctrl.add(valLbl, BorderLayout.LINE_END);
         row.add(ctrl, BorderLayout.LINE_END);
-        formContainer.add(row);
+        addFormRow(row, 0, 0);
     }
 
     private void addAccentRow(String label, String current, Consumer<String> cb) {
         JPanel row = rowBase(label);
         row.add(new GlassComponents.ColorSwatchRow(theme, Theme.ACCENT_PRESETS, current, cb), BorderLayout.LINE_END);
-        formContainer.add(row);
+        addFormRow(row, 0, 0);
     }
 
     private JPanel rowBase(String label) {
         JPanel p = new JPanel(new BorderLayout(12, 0));
         p.setOpaque(false);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        p.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, theme.borderSubtle()),
                 new EmptyBorder(6, 4, 6, 4)
@@ -660,15 +672,19 @@ public final class SmoothView extends JPanel {
             }
 
             Map<String, Object> islands = MiniJson.getObj(bar, "islands");
-            int rx = bx + bw - 14;
-            g2.setFont(theme.bold(10f));
+            int rx = bx + bw - 12;
+            g2.setFont(theme.bold(9.5f));
+            FontMetrics ifm = g2.getFontMetrics();
             for (String key : List.of("tray", "network", "cpu", "memory")) {
                 if (islands != null && MiniJson.bool(islands, key, false)) {
-                    rx -= 44;
+                    String txt = key.toUpperCase();
+                    int pw = ifm.stringWidth(txt) + 14;
+                    rx -= pw;
                     g2.setColor(Theme.withAlpha(acc, 38));
-                    g2.fillRoundRect(rx, by + 7, 40, 18, 9, 9);
+                    g2.fillRoundRect(rx, by + 7, pw, 18, 9, 9);
                     g2.setColor(theme.textPrimary());
-                    g2.drawString(key.toUpperCase(), rx + 6, by + 19);
+                    g2.drawString(txt, rx + 7, by + 19);
+                    rx -= 6;
                 }
             }
 

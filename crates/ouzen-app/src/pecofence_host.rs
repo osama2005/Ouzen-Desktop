@@ -14,22 +14,73 @@ mod imp {
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
     use std::time::{Duration, Instant};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ACCESS_DENIED, HWND, LPARAM, RECT, WPARAM,
+        CloseHandle, GetLastError, COLORREF, ERROR_ACCESS_DENIED, HWND, LPARAM, LRESULT, RECT,
+        WPARAM,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, HDC, PAINTSTRUCT,
     };
     use windows::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows::Win32::System::Threading::{
         OpenMutexW, SYNCHRONIZATION_ACCESS_RIGHTS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, FindWindowExW, FindWindowW, GetClientRect,
-        GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW,
-        SetWindowPos, ShowWindowAsync, HWND_TOP, SEND_MESSAGE_TIMEOUT_FLAGS,
-        SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINDOW_EX_STYLE,
-        WINDOW_STYLE, WM_CLOSE, WM_COPYDATA, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+        CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW,
+        FindWindowW, GetClientRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+        PostMessageW, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync,
+        GWLP_WNDPROC, HWND_TOP, SEND_MESSAGE_TIMEOUT_FLAGS, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+        SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+        WM_COPYDATA, WM_ERASEBKGND, WM_PAINT, WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
     };
+
+    static ORIG_INLINE_HOST_PROC: AtomicIsize = AtomicIsize::new(0);
+    static INLINE_HOST_BG_BGR: AtomicU32 = AtomicU32::new(0x0018_100B); // #0B1018
+
+    unsafe extern "system" fn inline_host_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_ERASEBKGND => {
+                let hdc = HDC(wparam.0 as *mut c_void);
+                let mut rc = RECT::default();
+                if GetClientRect(hwnd, &mut rc).is_ok() {
+                    let brush = CreateSolidBrush(COLORREF(INLINE_HOST_BG_BGR.load(Ordering::Relaxed)));
+                    let _ = FillRect(hdc, &rc, brush);
+                    let _ = DeleteObject(brush.into());
+                }
+                return LRESULT(1);
+            }
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                if !hdc.0.is_null() {
+                    let brush = CreateSolidBrush(COLORREF(INLINE_HOST_BG_BGR.load(Ordering::Relaxed)));
+                    let _ = FillRect(hdc, &ps.rcPaint, brush);
+                    let _ = DeleteObject(brush.into());
+                }
+                let _ = EndPaint(hwnd, &ps);
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+        let orig = ORIG_INLINE_HOST_PROC.load(Ordering::Relaxed);
+        if orig != 0 {
+            let proc_fn: WNDPROC = Some(std::mem::transmute::<
+                isize,
+                unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+            >(orig));
+            CallWindowProcW(proc_fn, hwnd, msg, wparam, lparam)
+        } else {
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+    }
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const SYNCHRONIZE_RIGHT: u32 = 0x0010_0000;
@@ -521,6 +572,15 @@ mod imp {
                 return false;
             }
 
+            INLINE_HOST_BG_BGR.store(
+                if theme_mode.is_light() {
+                    0x00FB_F9F9 // #F9F9FB BGR
+                } else {
+                    0x0018_100B // #0B1018 BGR
+                },
+                Ordering::Relaxed,
+            );
+
             unsafe {
                 if self.inline_host.0.is_null() || !IsWindow(self.inline_host).as_bool() {
                     let cls = w!("Static");
@@ -541,6 +601,10 @@ mod imp {
                         None,
                     );
                     if let Ok(hwnd) = created {
+                        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, inline_host_proc as isize);
+                        if prev != 0 && prev != inline_host_proc as isize {
+                            ORIG_INLINE_HOST_PROC.store(prev, Ordering::Relaxed);
+                        }
                         self.inline_host = hwnd;
                         self.inline_bounds = SlotBounds::default();
                         self.child_bounds.clear();
@@ -593,7 +657,7 @@ mod imp {
                                 0,
                                 w,
                                 h,
-                                SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS,
+                                SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS | SWP_SHOWWINDOW,
                             )
                             .is_ok()
                             {

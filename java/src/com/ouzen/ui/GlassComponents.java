@@ -614,10 +614,10 @@ public final class GlassComponents {
             this.activeHex = activeHex == null ? "#FF5900" : activeHex.toUpperCase();
             this.onPick = onPick;
             setOpaque(false);
-            setLayout(new FlowLayout(theme.arabic ? FlowLayout.RIGHT : FlowLayout.LEFT, 8, 2));
+            setLayout(new FlowLayout(FlowLayout.LEADING, 6, 2));
             for (String hex : presets) {
                 JComponent dot = new JComponent() {
-                    @Override public Dimension getPreferredSize() { return new Dimension(28, 28); }
+                    @Override public Dimension getPreferredSize() { return new Dimension(24, 24); }
                     @Override protected void paintComponent(Graphics g) {
                         Graphics2D g2 = (Graphics2D) g.create();
                         Theme.enableQuality(g2);
@@ -625,13 +625,13 @@ public final class GlassComponents {
                         boolean act = hex.equalsIgnoreCase(ColorSwatchRow.this.activeHex);
                         if (act) {
                             g2.setColor(Theme.withAlpha(c, 95));
-                            g2.fillOval(0, 0, 28, 28);
+                            g2.fillOval(0, 0, 24, 24);
                             g2.setColor(Color.WHITE);
-                            g2.setStroke(new BasicStroke(2f));
-                            g2.drawOval(3, 3, 21, 21);
+                            g2.setStroke(new BasicStroke(1.8f));
+                            g2.drawOval(2, 2, 19, 19);
                         }
                         g2.setColor(c);
-                        g2.fillOval(5, 5, 18, 18);
+                        g2.fillOval(4, 4, 16, 16);
                         g2.dispose();
                     }
                 };
@@ -667,34 +667,85 @@ public final class GlassComponents {
         return tf;
     }
 
-    /** Styled dropdown matching Brex Obsidian theme. */
+    /** Styled dropdown matching Brex Obsidian/Light theme with vector chevron arrow. */
     public static <T> JComboBox<T> createComboBox(Theme theme, T[] items) {
         JComboBox<T> cb = new JComboBox<>(items);
+        cb.setOpaque(false);
         cb.setFont(theme.font(13f));
         cb.setBackground(theme.bgInput());
         cb.setForeground(theme.textPrimary());
         cb.setBorder(BorderFactory.createLineBorder(theme.borderStrong(), 1, true));
         cb.setUI(new BasicComboBoxUI() {
             @Override protected JButton createArrowButton() {
-                JButton b = new JButton("▾");
-                b.setBorderPainted(false);
+                JButton b = new JButton() {
+                    @Override protected void paintComponent(Graphics g) {
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        Theme.enableQuality(g2);
+                        g2.setColor(theme.bgInput());
+                        g2.fillRect(0, 0, getWidth(), getHeight());
+                        int cx = getWidth() / 2;
+                        int cy = getHeight() / 2;
+                        g2.setColor(theme.textSecondary());
+                        g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                        g2.drawLine(cx - 4, cy - 2, cx, cy + 2);
+                        g2.drawLine(cx, cy + 2, cx + 4, cy - 2);
+                        g2.dispose();
+                    }
+                };
+                b.setOpaque(false);
                 b.setContentAreaFilled(false);
-                b.setForeground(theme.textSecondary());
+                b.setBorderPainted(false);
                 b.setFocusPainted(false);
+                b.setPreferredSize(new Dimension(28, 28));
                 return b;
+            }
+            @Override public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+                g.setColor(theme.bgInput());
+                g.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+            }
+            @Override public void paintCurrentValue(Graphics g, Rectangle bounds, boolean hasFocus) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                Theme.enableQuality(g2);
+                g2.setColor(theme.bgInput());
+                g2.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+                Object sel = comboBox.getSelectedItem();
+                String txt = sel == null ? "" : String.valueOf(sel);
+                g2.setFont(theme.font(13f));
+                g2.setColor(theme.textPrimary());
+                FontMetrics fm = g2.getFontMetrics();
+                int tx = theme.arabic
+                        ? bounds.x + bounds.width - fm.stringWidth(txt) - 10
+                        : bounds.x + 10;
+                int ty = bounds.y + (bounds.height + fm.getAscent() - fm.getDescent()) / 2;
+                g2.drawString(txt, tx, ty);
+                g2.dispose();
             }
         });
         cb.setRenderer(new DefaultListCellRenderer() {
             @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 JLabel l = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                l.setOpaque(true);
                 l.setFont(theme.font(13f));
-                l.setBorder(new EmptyBorder(4, 10, 4, 10));
-                l.setBackground(isSelected ? Theme.withAlpha(theme.accent, 195) : theme.bgInput());
+                l.setBorder(new EmptyBorder(5, 10, 5, 10));
+                l.setBackground(isSelected ? Theme.withAlpha(theme.accent, 210) : theme.bgInput());
                 l.setForeground(isSelected ? Color.WHITE : theme.textPrimary());
                 return l;
             }
         });
         return cb;
+    }
+
+    /** Panel that always matches JScrollPane viewport width so RTL/LTR layouts never clip or collapse. */
+    public static final class ScrollablePanel extends JPanel implements Scrollable {
+        public ScrollablePanel(LayoutManager layout) {
+            super(layout);
+            setOpaque(false);
+        }
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle vr, int o, int d) { return 24; }
+        @Override public int getScrollableBlockIncrement(Rectangle vr, int o, int d) { return 96; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
 
     /** Slim translucent glass scrollbar wrapper. */

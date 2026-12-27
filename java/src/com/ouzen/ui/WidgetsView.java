@@ -39,7 +39,8 @@ public final class WidgetsView extends JPanel {
     private final JPanel galleryGrid = new JPanel(new GridLayout(0, 3, 14, 14));
     private final List<JComponent> livePreviews = new ArrayList<>();
     private final EditorCanvas editorCanvas;
-    private final JPanel inspectorPanel = new JPanel();
+    private final JPanel inspectorPanel = new GlassComponents.ScrollablePanel(new GridBagLayout());
+    private int inspRow = 0;
 
     public WidgetsView(Theme theme, Consumer<Map<String, Object>> onStateUpdate, Consumer<String> onToast) {
         this.theme = theme;
@@ -89,13 +90,11 @@ public final class WidgetsView extends JPanel {
         JPanel editorPane = new JPanel(new BorderLayout(14, 0));
         editorPane.setOpaque(false);
         editorCanvas = new EditorCanvas();
-        inspectorPanel.setOpaque(false);
-        inspectorPanel.setLayout(new BoxLayout(inspectorPanel, BoxLayout.Y_AXIS));
         JScrollPane inspScroll = GlassComponents.wrapScroll(theme, inspectorPanel);
         GlassComponents.GlassCard inspCard = new GlassComponents.GlassCard(theme, 16);
         inspCard.setLayout(new BorderLayout());
         inspCard.setBorder(new EmptyBorder(12, 12, 12, 12));
-        inspCard.setPreferredSize(new Dimension(270, 0));
+        inspCard.setPreferredSize(new Dimension(288, 0));
         inspCard.add(inspScroll, BorderLayout.CENTER);
 
         editorPane.add(editorCanvas, BorderLayout.CENTER);
@@ -276,13 +275,17 @@ public final class WidgetsView extends JPanel {
 
     private void rebuildInspector() {
         inspectorPanel.removeAll();
+        inspRow = 0;
         boolean ar = theme.arabic;
         Map<String, Object> w = findWidget(selectedId);
         if (w == null) {
-            inspectorPanel.add(GlassComponents.label(
+            addInspRow(GlassComponents.label(
                     theme,
                     I18n.t(ar, "اختر ودجت من اللوحة أو أضف واحداً من المعرض.", "Select a widget on the canvas or add one from the Gallery."),
-                    13f, false, theme.textSecondary()));
+                    13f, false, theme.textSecondary()), 8);
+            addInspGlue();
+            inspectorPanel.applyComponentOrientation(
+                    ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
             inspectorPanel.revalidate();
             inspectorPanel.repaint();
             return;
@@ -297,78 +300,73 @@ public final class WidgetsView extends JPanel {
         int scale = MiniJson.intVal(w, "scale", 100);
         String accentHex = MiniJson.str(w, "accent", theme.accentHex);
 
-        addInspHeader(I18n.t(ar, "خصائص الودجت", "Widget Inspector"));
-        inspectorPanel.add(Box.createVerticalStrut(4));
-        inspectorPanel.add(GlassComponents.badge(theme, I18n.bidi(kind), theme.accent));
-        inspectorPanel.add(Box.createVerticalStrut(10));
+        addInspRow(GlassComponents.label(theme, I18n.t(ar, "خصائص الودجت", "Widget Inspector"),
+                16f, true, theme.textPrimary()), 6);
+
+        JPanel badgeWrap = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+        badgeWrap.setOpaque(false);
+        badgeWrap.add(GlassComponents.badge(theme, I18n.bidi(kind), theme.accent));
+        addInspRow(badgeWrap, 10);
 
         // Title field
-        inspectorPanel.add(inspFieldLabel(I18n.t(ar, "العنوان", "Title")));
-        JTextField titleTf = GlassComponents.createTextField(theme, wTitle, 16);
-        titleTf.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
-        inspectorPanel.add(titleTf);
-        inspectorPanel.add(Box.createVerticalStrut(10));
+        addInspRow(inspFieldLabel(I18n.t(ar, "العنوان", "Title")), 2);
+        JTextField titleTf = GlassComponents.createTextField(theme, wTitle, 12);
+        titleTf.setPreferredSize(new Dimension(0, 34));
+        addInspRow(titleTf, 10);
 
         // Enabled & Locked switches
-        inspectorPanel.add(toggleRow(I18n.t(ar, "مرئي على سطح المكتب", "Visible on Desktop"), enabled, v -> {
+        addInspRow(toggleRow(I18n.t(ar, "مرئي على سطح المكتب", "Visible on Desktop"), enabled, v -> {
             w.put("enabled", v);
             saveWidget(w, true);
-        }));
-        inspectorPanel.add(Box.createVerticalStrut(6));
-        inspectorPanel.add(toggleRow(I18n.t(ar, "قفل الموضع", "Lock Position"), locked, v -> {
+        }), 6);
+        addInspRow(toggleRow(I18n.t(ar, "قفل الموضع", "Lock Position"), locked, v -> {
             w.put("locked", v);
             saveWidget(w, true);
-        }));
-        inspectorPanel.add(Box.createVerticalStrut(10));
+        }), 10);
 
         // Opacity slider
         JLabel opLbl = inspFieldLabel(I18n.t(ar, "الشفافية: ", "Opacity: ") + opacity + "%");
-        inspectorPanel.add(opLbl);
+        addInspRow(opLbl, 2);
         GlassComponents.NeonSlider opSlider = new GlassComponents.NeonSlider(theme, 35, 100, opacity,
                 val -> opLbl.setText(I18n.t(ar, "الشفافية: ", "Opacity: ") + val + "%"),
                 val -> {
                     w.put("opacity", val);
                     saveWidget(w, true);
                 });
-        inspectorPanel.add(opSlider);
-        inspectorPanel.add(Box.createVerticalStrut(8));
+        addInspRow(opSlider, 8);
 
         // Scale slider
         JLabel scLbl = inspFieldLabel(I18n.t(ar, "الحجم: ", "Scale: ") + scale + "%");
-        inspectorPanel.add(scLbl);
+        addInspRow(scLbl, 2);
         GlassComponents.NeonSlider scSlider = new GlassComponents.NeonSlider(theme, 75, 135, scale,
                 val -> scLbl.setText(I18n.t(ar, "الحجم: ", "Scale: ") + val + "%"),
                 val -> {
                     w.put("scale", val);
                     saveWidget(w, true);
                 });
-        inspectorPanel.add(scSlider);
-        inspectorPanel.add(Box.createVerticalStrut(10));
+        addInspRow(scSlider, 10);
 
         // Accent color
-        inspectorPanel.add(inspFieldLabel(I18n.t(ar, "لون الإضاءة", "Widget Neon Accent")));
+        addInspRow(inspFieldLabel(I18n.t(ar, "لون الإضاءة", "Widget Neon Accent")), 2);
         GlassComponents.ColorSwatchRow swatches = new GlassComponents.ColorSwatchRow(theme, Theme.ACCENT_PRESETS, accentHex, hex -> {
             w.put("accent", hex);
             saveWidget(w, true);
         });
-        swatches.setAlignmentX(Component.LEFT_ALIGNMENT);
-        inspectorPanel.add(swatches);
-        inspectorPanel.add(Box.createVerticalStrut(10));
+        addInspRow(swatches, 10);
 
         // Coordinates badge
         int wx = MiniJson.intVal(w, "x", 0);
         int wy = MiniJson.intVal(w, "y", 0);
         int ww = MiniJson.intVal(w, "width", 260);
         int wh = MiniJson.intVal(w, "height", 140);
-        inspectorPanel.add(inspFieldLabel(I18n.t(ar, "الإحداثيات والأبعاد", "Position & Size")));
+        addInspRow(inspFieldLabel(I18n.t(ar, "الإحداثيات والأبعاد", "Position & Size")), 2);
         JLabel coordLbl = GlassComponents.label(
                 theme, I18n.bidi(wx + ", " + wy + "  (" + ww + "×" + wh + ")"),
                 12f, false, theme.textSecondary());
         coordLbl.setFont(theme.mono(12f));
-        inspectorPanel.add(coordLbl);
-        inspectorPanel.add(Box.createVerticalStrut(14));
+        addInspRow(coordLbl, 14);
 
-        // Buttons
+        // Buttons: full-width primary on row 1, Center + Delete side-by-side on row 2
         GlassComponents.LiquidGlassButton applyTitleBtn = new GlassComponents.LiquidGlassButton(
                 theme, I18n.t(ar, "حفظ التعديلات", "Apply Changes"), GlassComponents.LiquidGlassButton.Style.PRIMARY);
         applyTitleBtn.addActionListener(e -> {
@@ -388,37 +386,51 @@ public final class WidgetsView extends JPanel {
             dispatchStateCall(MiniJson.obj("type", "deleteWidget", "id", id));
         });
 
-        JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 4));
-        btnRow.setOpaque(false);
-        btnRow.add(applyTitleBtn);
-        btnRow.add(centerBtn);
-        btnRow.add(deleteBtn);
-        inspectorPanel.add(btnRow);
+        addInspRow(applyTitleBtn, 8);
+        JPanel secondaryBtns = new JPanel(new GridLayout(1, 2, 8, 0));
+        secondaryBtns.setOpaque(false);
+        secondaryBtns.add(centerBtn);
+        secondaryBtns.add(deleteBtn);
+        addInspRow(secondaryBtns, 4);
+
+        addInspGlue();
         inspectorPanel.applyComponentOrientation(
                 ar ? ComponentOrientation.RIGHT_TO_LEFT : ComponentOrientation.LEFT_TO_RIGHT);
         inspectorPanel.revalidate();
         inspectorPanel.repaint();
     }
 
-    private void addInspHeader(String text) {
-        JLabel l = GlassComponents.label(theme, text, 16f, true, theme.textPrimary());
-        l.setAlignmentX(Component.LEFT_ALIGNMENT);
-        inspectorPanel.add(l);
+    private void addInspRow(JComponent c, int bottomGap) {
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridx = 0;
+        gc.gridy = inspRow++;
+        gc.weightx = 1.0;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.anchor = GridBagConstraints.PAGE_START;
+        gc.insets = new Insets(0, 0, bottomGap, 0);
+        inspectorPanel.add(c, gc);
+    }
+
+    private void addInspGlue() {
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridx = 0;
+        gc.gridy = inspRow++;
+        gc.weightx = 1.0;
+        gc.weighty = 1.0;
+        gc.fill = GridBagConstraints.BOTH;
+        inspectorPanel.add(Box.createGlue(), gc);
     }
 
     private JLabel inspFieldLabel(String text) {
         JLabel l = GlassComponents.label(theme, text, 12f, true, theme.textSecondary());
-        l.setAlignmentX(Component.LEFT_ALIGNMENT);
-        l.setBorder(new EmptyBorder(0, 0, 4, 0));
+        l.setBorder(new EmptyBorder(0, 0, 2, 0));
         return l;
     }
 
     private JPanel toggleRow(String text, boolean val, Consumer<Boolean> cb) {
         JPanel p = new JPanel(new BorderLayout(8, 0));
         p.setOpaque(false);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
-        p.setAlignmentX(Component.LEFT_ALIGNMENT);
-        p.add(GlassComponents.label(theme, text, 13f, false, theme.textPrimary()), BorderLayout.CENTER);
+        p.add(GlassComponents.label(theme, text, 12.5f, false, theme.textPrimary()), BorderLayout.CENTER);
         p.add(new GlassComponents.NeonToggleSwitch(theme, val, cb), BorderLayout.LINE_END);
         return p;
     }

@@ -202,6 +202,7 @@ mod win_app {
             s.theme = ThemeMode::Dark;
             s.active_tab = "widgets".into();
             s.widgets = widgets::default_widgets(s.language.is_ar());
+            let _ = s.save_atomic(&state_path);
             s
         } else {
             AppState::load_or_default(&state_path)
@@ -1218,7 +1219,7 @@ mod win_app {
             "pecoLogTail" => {
                 let log_path = peco_arc.lock().unwrap().log_dir().join("pecofence.log");
                 let mut out = Json::object();
-                out.set("tail", Json::String(tail_file(&log_path, 15)));
+                out.set("tail", Json::String(tail_file(&log_path, 30)));
                 ok_data(out)
             }
             "captureWindow" => {
