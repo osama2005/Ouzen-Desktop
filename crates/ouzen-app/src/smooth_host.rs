@@ -1,13 +1,20 @@
-//! Native lifecycle controller for bundled fursonek/smooth v0.6.0 (GPL-3.0, separate
-//! executable under SmoothEngine\\smooth.exe). Never modifies Windows system files.
+//! Native lifecycle and config controller for bundled fursonek/smooth v0.6.0
+//! (GPL-3.0, separate executable under SmoothEngine\smooth.exe).
+//!
+//! All Smooth settings are managed inside Ouzen's native UI via
+//! `ouzen_core::smooth_config`, always forcing `general.welcomed = true` and
+//! silently reloading Smooth when configuration changes are saved.
 
 #[cfg(windows)]
 mod imp {
+    use ouzen_core::json::Json;
     use ouzen_core::smooth::{smooth_mutex_name, SmoothStatus, SMOOTH_MIN_WIN11_BUILD};
+    use ouzen_core::smooth_config;
     use std::env;
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED};
     use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_ACCESS_RIGHTS};
@@ -76,39 +83,19 @@ mod imp {
             }
         }
 
-        pub fn start_try(&mut self, ar: bool) -> Result<String, String> {
-            self.spawn_smooth(&["--try"], true, ar)
+        pub fn get_config(&self) -> Json {
+            smooth_config::read_config(None)
         }
 
-        pub fn start_full(&mut self, ar: bool) -> Result<String, String> {
-            self.spawn_smooth(&[], false, ar)
-        }
-
-        pub fn open_settings(&mut self, ar: bool) -> Result<String, String> {
-            if !self.available() {
-                return Err(if ar {
-                    "ملف SmoothEngine\\smooth.exe غير موجود."
-                } else {
-                    "SmoothEngine\\smooth.exe is missing."
-                }
-                .into());
+        pub fn set_enabled(
+            &mut self,
+            enable: bool,
+            safe_mode: bool,
+            ar: bool,
+        ) -> Result<String, String> {
+            if !enable {
+                return self.stop(ar);
             }
-            Command::new(&self.exe_path)
-                .creation_flags(CREATE_NO_WINDOW)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("Failed to open Smooth settings: {e}"))?;
-            Ok(if ar {
-                "تم إرسال أمر فتح إعدادات Smooth."
-            } else {
-                "Opened Smooth settings."
-            }
-            .into())
-        }
-
-        fn spawn_smooth(&mut self, args: &[&str], trial: bool, ar: bool) -> Result<String, String> {
             if !self.available() {
                 return Err(if ar {
                     "ملفات محرك Smooth غير مكتملة."
@@ -125,6 +112,48 @@ mod imp {
                 }
                 .into());
             }
+            // Enforce general.welcomed = true before starting so Smooth never opens its own wizard.
+            let _ = smooth_config::ensure_welcomed(None);
+            let args: &[&str] = if safe_mode { &["--try"] } else { &[] };
+            self.spawn_smooth(args, safe_mode, ar)
+        }
+
+        /// Smooth reads config.toml only at startup and saves on exit, so we stop
+        /// it cleanly, write the updated TOML atomically (with welcomed=true),
+        /// and silently restart it in the same mode if it was running.
+        pub fn apply_config_and_reload(
+            &mut self,
+            updates: &Json,
+            ar: bool,
+        ) -> Result<Json, String> {
+            let was_running = self.running();
+            let was_trial = self.trial_mode;
+            if was_running && self.available() {
+                let _ = self.stop_and_wait(Duration::from_secs(6));
+            }
+            let saved = smooth_config::save_config(updates, None)?;
+            if was_running && self.available() {
+                std::thread::sleep(Duration::from_millis(150));
+                let args: &[&str] = if was_trial { &["--try"] } else { &[] };
+                let _ = self.spawn_smooth(args, was_trial, ar);
+                self.last_message = if ar {
+                    "تم حفظ إعدادات Smooth وإعادة تشغيله بصمت."
+                } else {
+                    "Saved Smooth settings and reloaded silently."
+                }
+                .to_string();
+            } else {
+                self.last_message = if ar {
+                    "تم حفظ إعدادات Smooth بنجاح."
+                } else {
+                    "Smooth configuration saved."
+                }
+                .to_string();
+            }
+            Ok(saved)
+        }
+
+        fn spawn_smooth(&mut self, args: &[&str], trial: bool, ar: bool) -> Result<String, String> {
             Command::new(&self.exe_path)
                 .args(args)
                 .creation_flags(CREATE_NO_WINDOW)
@@ -136,24 +165,21 @@ mod imp {
             self.trial_mode = trial;
             let msg = if trial {
                 if ar {
-                    "تم تشغيل Smooth في الوضع التجريبي الآمن."
+                    "تم تشغيل Smooth بالوضع التجريبي الآمن."
                 } else {
-                    "Started Smooth in safe side-by-side Try mode."
+                    "Started Smooth in safe side-by-side mode."
                 }
             } else if ar {
-                "تم تشغيل Smooth بالكامل."
+                "تم تفعيل Smooth."
             } else {
-                "Started Smooth."
+                "Smooth enabled."
             }
             .to_string();
             self.last_message = msg.clone();
             Ok(msg)
         }
 
-        pub fn stop(&mut self, ar: bool) -> Result<String, String> {
-            if !self.available() {
-                return Err("Smooth executable missing".into());
-            }
+        fn stop_and_wait(&mut self, timeout: Duration) -> bool {
             let _ = Command::new(&self.exe_path)
                 .arg("--quit")
                 .creation_flags(CREATE_NO_WINDOW)
@@ -161,11 +187,29 @@ mod imp {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
+            let deadline = Instant::now() + timeout;
+            while self.running() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            !self.running()
+        }
+
+        pub fn stop(&mut self, ar: bool) -> Result<String, String> {
+            if !self.available() {
+                return Err("Smooth executable missing".into());
+            }
+            let stopped = self.stop_and_wait(Duration::from_secs(5));
             self.trial_mode = false;
-            let msg = if ar {
-                "تم إيقاف Smooth."
+            let msg = if stopped {
+                if ar {
+                    "تم إيقاف Smooth."
+                } else {
+                    "Smooth stopped."
+                }
+            } else if ar {
+                "تم إرسال أمر إيقاف Smooth."
             } else {
-                "Smooth stopped."
+                "Sent Smooth stop command."
             }
             .to_string();
             self.last_message = msg.clone();

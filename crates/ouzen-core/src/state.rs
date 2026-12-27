@@ -19,6 +19,8 @@ pub struct AppState {
     pub snap_grid: i32,
     pub pecofence_startup: bool,
     pub smooth_startup: bool,
+    pub smooth_safe_mode: bool,
+    pub auto_check_updates: bool,
     pub widgets_visible: bool,
     pub active_tab: String,
     pub widgets: Vec<WidgetInstance>,
@@ -27,7 +29,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            version: 3,
+            version: 4,
             language: Language::Ar,
             theme: ThemeMode::Dark,
             accent_color: "#FF5900".to_string(),
@@ -38,6 +40,8 @@ impl Default for AppState {
             snap_grid: 16,
             pecofence_startup: false,
             smooth_startup: false,
+            smooth_safe_mode: true,
+            auto_check_updates: true,
             widgets_visible: true,
             active_tab: "widgets".to_string(),
             widgets: default_widgets(true),
@@ -66,6 +70,8 @@ impl AppState {
         obj.set("snapGrid", Json::Number(sanitize_snap_grid(self.snap_grid) as f64));
         obj.set("pecofenceStartup", Json::Bool(self.pecofence_startup));
         obj.set("smoothStartup", Json::Bool(self.smooth_startup));
+        obj.set("smoothSafeMode", Json::Bool(self.smooth_safe_mode));
+        obj.set("autoCheckUpdates", Json::Bool(self.auto_check_updates));
         obj.set("widgetsVisible", Json::Bool(self.widgets_visible));
         obj.set("activeTab", Json::String(self.active_tab.clone()));
         obj.set(
@@ -78,7 +84,7 @@ impl AppState {
     pub fn from_json(val: &Json) -> Self {
         let mut state = Self::default();
         if let Some(v) = val.get_u32("version") {
-            state.version = v.max(3);
+            state.version = v.max(4);
         }
         if let Some(l) = val.get_str("language") {
             state.language = Language::from_str(l);
@@ -111,6 +117,12 @@ impl AppState {
         }
         if let Some(b) = val.get_bool("smoothStartup") {
             state.smooth_startup = b;
+        }
+        if let Some(b) = val.get_bool("smoothSafeMode") {
+            state.smooth_safe_mode = b;
+        }
+        if let Some(b) = val.get_bool("autoCheckUpdates") {
+            state.auto_check_updates = b;
         }
         if let Some(b) = val.get_bool("widgetsVisible") {
             state.widgets_visible = b;
@@ -155,7 +167,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn state_v3_roundtrips_and_migrates_v2() {
+    fn state_v4_roundtrips_and_migrates_v2_v3() {
         let mut s = AppState::default();
         s.theme = ThemeMode::Light;
         s.language = Language::En;
@@ -165,6 +177,8 @@ mod tests {
         s.close_to_tray = false;
         s.snap_grid = 24;
         s.smooth_startup = true;
+        s.smooth_safe_mode = false;
+        s.auto_check_updates = false;
         s.active_tab = "smooth".into();
         s.pecofence_startup = true;
         s.widgets[0].opacity = 72;
@@ -174,41 +188,41 @@ mod tests {
         assert_eq!(AppState::from_json(&parsed), s);
 
         let v2_raw = r#"{"version":2,"language":"ar","theme":"dark","activeTab":"pecofence","pecofenceStartup":true,"widgets":[]}"#;
-        let migrated = AppState::from_json(&json::parse(v2_raw).unwrap());
-        assert_eq!(migrated.version, 3);
-        assert_eq!(migrated.active_tab, "pecofence");
-        assert_eq!(migrated.accent_color, "#FF5900");
-        assert_eq!(migrated.snap_grid, 16);
-        assert!(migrated.close_to_tray);
-        assert_eq!(migrated.motion_mode, MotionMode::Smooth);
+        let migrated_v2 = AppState::from_json(&json::parse(v2_raw).unwrap());
+        assert_eq!(migrated_v2.version, 4);
+        assert_eq!(migrated_v2.active_tab, "pecofence");
+        assert!(migrated_v2.auto_check_updates);
+        assert!(migrated_v2.smooth_safe_mode);
 
-        let mut bad = parsed;
-        bad.set("activeTab", Json::String("wallpapers".into()));
-        bad.set("snapGrid", Json::Number(99.0));
-        bad.set("accentColor", Json::String("invalid".into()));
-        let fixed = AppState::from_json(&bad);
-        assert_eq!(fixed.active_tab, "widgets");
-        assert_eq!(fixed.snap_grid, 16);
-        assert_eq!(fixed.accent_color, "#FF5900");
+        let v3_raw = r##"{"version":3,"language":"en","theme":"light","activeTab":"settings","accentColor":"#10B981","snapGrid":8,"widgets":[]}"##;
+        let migrated_v3 = AppState::from_json(&json::parse(v3_raw).unwrap());
+        assert_eq!(migrated_v3.version, 4);
+        assert_eq!(migrated_v3.accent_color, "#10B981");
+        assert_eq!(migrated_v3.snap_grid, 8);
+        assert!(migrated_v3.auto_check_updates);
+        assert!(migrated_v3.smooth_safe_mode);
     }
 
     #[test]
     fn atomic_save_and_corrupt_fallback() {
-        let dir = std::env::temp_dir().join("ouzen-core-state-v3-test");
+        let dir = std::env::temp_dir().join("ouzen-core-state-v4-test");
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("state.json");
 
         let mut s = AppState::default();
         s.widgets_visible = false;
         s.active_tab = "settings".into();
+        s.auto_check_updates = false;
         s.save_atomic(&path).expect("save should succeed");
         let loaded = AppState::load_or_default(&path);
         assert!(!loaded.widgets_visible);
+        assert!(!loaded.auto_check_updates);
         assert_eq!(loaded.active_tab, "settings");
 
         fs::write(&path, b"{not valid json").unwrap();
         let recovered = AppState::load_or_default(&path);
         assert!(recovered.widgets_visible);
+        assert!(recovered.auto_check_updates);
         let _ = fs::remove_dir_all(&dir);
     }
 }

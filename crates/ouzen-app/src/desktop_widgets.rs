@@ -81,6 +81,10 @@ mod imp {
         pub fn send(&self, cmd: WidgetCommand) {
             let _ = self.tx.send(cmd);
         }
+
+        pub fn split(self) -> (Sender<WidgetCommand>, Receiver<WidgetEvent>) {
+            (self.tx, self.rx)
+        }
     }
 
     struct WidgetWin {

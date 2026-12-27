@@ -1,8 +1,8 @@
-THIRD-PARTY NOTICES — Ouzen Desktop v3.0.0
+THIRD-PARTY NOTICES — Ouzen Desktop v4.0.0
 =========================================
 
-Ouzen Desktop v3.0.0 is built with Rust and Python 3.12 and bundles or links
-against the following third-party components and fonts. Their respective
+Ouzen Desktop v4.0.0 is built strictly with Rust and Java 21 and bundles or
+links against the following third-party components and fonts. Their respective
 licenses apply.
 
 1. PecoFence (Embedded Desktop Organization Engine)
@@ -22,24 +22,25 @@ licenses apply.
    License: GNU General Public License v3.0 (SmoothEngine/LICENSE)
    Integration notes: SmoothEngine/OUZEN-INTEGRATION.md
 
-3. Python 3.12.10 Embeddable Distribution
-   Location: PythonEngine/
-   Source: https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
-   License: Python Software Foundation License v2 (PythonEngine/LICENSE.txt)
+3. Eclipse Temurin / OpenJDK 21 Runtime Image (jlink)
+   Location: JavaRuntime/
+   Modules: java.base, java.desktop, java.logging, java.net.http, jdk.crypto.ec
+   Source: https://adoptium.net/temurin/releases/?version=21
+   License: GNU General Public License v2.0 with the Classpath Exception (GPLv2+CE)
 
 4. Harmattan Arabic Typeface
    Location: Assets/Fonts/Harmattan-Regular.ttf, Harmattan-Bold.ttf
    License: SIL Open Font License 1.1 (Assets/Fonts/OFL.txt)
 
-5. Rust Crates (Windows GUI Application)
-   - tao (Apache-2.0 / MIT): https://github.com/tauri-apps/tao
-   - wry (Apache-2.0 / MIT): https://github.com/tauri-apps/wry
+5. Rust Crates (Pure-Rust Host, Installer & Builder)
    - tray-icon (Apache-2.0 / MIT): https://github.com/tauri-apps/tray-icon
    - windows (Apache-2.0 / MIT): https://github.com/microsoft/windows-rs
    - png (Apache-2.0 / MIT): https://github.com/image-rs/image-png
    - winres (MIT): https://github.com/mxre/winres
+   - zip (MIT): https://github.com/zip-rs/zip2
+   - sha2 (Apache-2.0 / MIT): https://github.com/RustCrypto/hashes
 
-6. Microsoft Edge WebView2 Runtime / Loader
+6. Microsoft Edge WebView2 Runtime / Loader (used only inside PecoFence)
    Provided by Windows / Microsoft Edge WebView2 Runtime.
    See OrganizerEngine/LICENSE-WebView2Loader.txt for loader terms.
 
