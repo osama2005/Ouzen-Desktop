@@ -203,6 +203,7 @@ pub fn run_java_ui(
 
     let create_vm = load_create_java_vm(jvm_path)?;
 
+    #[allow(unused_mut)]
     let mut option_strings = vec![
         format!("-Djava.class.path={}", jar_path.to_string_lossy()),
         "-Dsun.java2d.d3d=false".to_string(),

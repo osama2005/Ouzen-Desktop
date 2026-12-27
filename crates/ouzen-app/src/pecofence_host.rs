@@ -26,7 +26,7 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, FindWindowExW, FindWindowW, GetClientRect,
         GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW,
-        SetWindowPos, ShowWindow, ShowWindowAsync, HWND_TOP, SEND_MESSAGE_TIMEOUT_FLAGS,
+        SetWindowPos, ShowWindowAsync, HWND_TOP, SEND_MESSAGE_TIMEOUT_FLAGS,
         SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINDOW_EX_STYLE,
         WINDOW_STYLE, WM_CLOSE, WM_COPYDATA, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
     };
@@ -68,6 +68,10 @@ mod imp {
         activation_success: bool,
         activation_done_for_pid: u32,
     }
+
+    // SAFETY: PecoFenceHost is always accessed behind a Mutex; inline_host is created and
+    // destroyed exclusively on the background Win32 thread, and hide_inline uses ShowWindowAsync.
+    unsafe impl Send for PecoFenceHost {}
 
     impl PecoFenceHost {
         pub fn new() -> Self {
