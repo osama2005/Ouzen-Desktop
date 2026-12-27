@@ -58,7 +58,7 @@ pub fn extract_payload(exe_path: &Path, dest_dir: &Path) -> Result<(Vec<String>,
         let mut entry = archive
             .by_index(i)
             .map_err(|e| format!("zip entry {i} error: {e}"))?;
-        let Some(rel_path) = entry.enclosed_name().map(Path::to_path_buf) else {
+        let Some(rel_path) = entry.enclosed_name() else {
             return Err("Rejected unsafe path inside installer archive".into());
         };
         let out_path = dest_dir.join(&rel_path);
