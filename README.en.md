@@ -1,20 +1,25 @@
 # Ouzen Desktop · Pure Rust + Java 21 Edition
 
-**Version 4.0.0 | Windows 10/11 (64-bit) · Pure Rust + Java 21**
+**Version 4.1.0 | Windows 10/11 (64-bit) · Pure Rust + Java 21**
 
-Clean, native, and self-contained. Rebuilt with **Rust** for the core engine, Windows integration, SFX installer (`ouzen-setup`), and build orchestrator (`ouzen-builder`), plus **Java 21 (Swing + Java2D via JNI + `jlink`)** for the desktop UI — with **all HTML, CSS, JS, Python, PowerShell, and NSIS files removed** from the repository and shipped bundle. Unified under a glowing **Tubelight Navbar** with 4 sections: **Widgets**, **Smooth**, **PecoFence**, and **Settings**.
+Clean, native, and self-contained. Built with **Rust** for the core engine, Windows integration, SFX installer (`ouzen-setup`), and build orchestrator (`ouzen-builder`), plus **Java 21 (Swing + Java2D via JNI + `jlink`)** for the desktop UI — with **zero HTML, CSS, JS, Python, PowerShell, or NSIS files** in the repository or shipped bundle. Unified under a glowing **Tubelight Navbar** with 4 sections: **Widgets**, **Smooth**, **PecoFence**, and **Settings**.
 
-[Windows release v4.0.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.0.0) · [العربية](README.ar.md)
+[Windows release v4.1.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.1.0) · [العربية](README.ar.md)
 
-![Ouzen Desktop v4.0.0](docs/screens/v4.0.0/Widgets-Dark-EN.png)
+![Ouzen Desktop v4.1.0](docs/screens/v4.1.0/Widgets-Dark-EN.png)
 
-## What's new in 4.0.0
+## What's new in 4.1.0
 
-- **Pure Rust + Java 21 Stack Only**: Removed WebView (`tao`/`wry`/HTML/CSS/JS), Python, PowerShell, and NSIS entirely. Powered by zero-dependency `ouzen-core`, native `ouzen-app` (Win32 + JNI), pure-Rust `ouzen-setup` (`OUZSET40` SFX installer/uninstaller), pure-Rust `ouzen-builder`, and a `jlink`-bundled **Java 21** UI (`JavaRuntime/` + `OuzenUI.jar`).
-- **GitHub Auto-Update Detection & Verified Upgrades**: Checks `osama2005/Ouzen-Desktop` latest releases via `java.net.http.HttpClient`, displays a header badge, dismissible banner, and highlighted Settings card with release notes, downloads the installer, verifies its **SHA-256** checksum (rejecting tampered payloads), and launches the silent upgrader.
-- **Restyled PecoFence Embedded Settings**: Updated `ThirdParty/PecoFence/embedded.patch` (SHA-256: `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`) to replace legacy `#E8FF39` lime monitor SVGs and flat styling with a cohesive **Brex Obsidian + Neon + Liquid Glass** theme and hexagonal prism emblem. Verified live on `Windows Server 2025`: engine `READY` in `818ms`, inline attach in `259ms`, bundled Harmattan fonts (`400`/`600`) loaded, and restyled HTML drawn (`#000710` / `#FF5900` / RTL).
-- **Integrated Smooth Settings Inside Ouzen (No External Window)**: Removes external Smooth window launchers in favor of a master ON/OFF switch, Safe (`--try`) toggle, startup toggle, live miniature bar preview, and a full 4-category native editor for `%LOCALAPPDATA%\Smooth\config.toml` that forces `general.welcomed = true` and reloads Smooth silently on save.
-- **Bilingual RTL/LTR & Light/Dark Polish**: Clamps window bounds to the desktop work area (`1008×704` on `1024×768`), replaces `BoxLayout` with width-tracking `ScrollablePanel` + `GridBagLayout` for full-width RTL/LTR cards and inspector rows, fixes `JComboBox` rendering with vector chevron arrows, removes `bidi` tofu boxes in Windows `Consolas`, prevents `DestroyJavaVM` exit hangs, and matches title-bar icons to Light mode.
+- **Root-cause fixes for immediate launch-and-exit on Windows PCs**:
+  - **UCRT `_putenv_s` Java env-var sanitization**: Rust's `std::env::remove_var` only clears the Win32 PEB, leaving UCRT's cached `_environ` table intact. Global `_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `CLASSPATH`, and `JAVA_HOME` values caused OpenJDK `jvm.dll` to fail `JNI_CreateJavaVM` with `JNI_EINVAL (-6)`. Both layers are now cleared in `crates/ouzen-app/src/jni_host.rs`.
+  - **Non-ASCII / Arabic path support**: Added `<activeCodePage>UTF-8</activeCodePage>` to `desktop.manifest` and switched to pure-ASCII relative `-Djava.class.path=OuzenUI.jar` after `set_current_dir(app_dir)` with a `GetShortPathNameW` 8.3 fallback.
+  - **Bundled DLL / CRT search precedence**: Prepends `JavaRuntime\bin` and `JavaRuntime\bin\server` to `PATH`, calls `SetDllDirectoryW`, preloads `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, and `jli.dll`, and loads `jvm.dll` with `LOAD_WITH_ALTERED_SEARCH_PATH`.
+  - **Actionable diagnostics instead of silent exits**: Added a Hotspot `vfprintf` hook (`__stdio_common_vsprintf`), JNI exception `toString()` extraction, `Throwable` catching in `OuzenApp`, a rotating 256 KB `%LOCALAPPDATA%\OuzenDesktop\launcher.log`, panic hook, and bilingual `MessageBoxW` dialogs.
+  - **Single-instance wake event (`Local\OuzenDesktop.Rust.4.Wake`)**: Re-launching while hidden in the tray wakes the running instance reliably without racing Swing; plus `catch_unwind`/GDI null guards in desktop widgets, file-lock retries (15 × 250ms), and `--dir=` propagation in `ouzen-setup`.
+- **Proactive GitHub update check & interactive `UpdatePromptDialog` modal**:
+  - Bundles **`jdk.crypto.mscapi`** in `JavaRuntime/` for live HTTPS/TLS verification straight from `jlink`, plus a **`403`/`429` → `302`** GitHub web redirect fallback when the REST API is rate-limited.
+  - Checks on startup and every **6 hours**, proactively presenting a **Brex Obsidian + Subtle Neon + Liquid Glass** `UpdatePromptDialog` modal whenever the installed version is outdated — with version/size badges, vector-painted directional arrow (`versionArrow`, zero tofu glyphs in AR/EN), scrollable release notes, live SHA-256 download progress, and one-click silent in-place upgrade.
+  - Defers popup display until restore (`pendingPromptOnShow`) when hidden in the system tray.
 
 ## Sections
 
@@ -27,22 +32,22 @@ Clean, native, and self-contained. Rebuilt with **Rust** for the core engine, Wi
 
 ## Actual screenshots
 
-[Full Arabic and English gallery — 15 actual captures from 4.0.0](docs/screens/v4.0.0/README.md).
+[Full Arabic and English gallery — 17 actual captures from 4.1.0](docs/screens/v4.1.0/README.md).
 
-| Widgets Gallery (Dark) | Live Restyled PecoFence Inline Settings (AR) |
+| Proactive Update Prompt Modal (EN) | Widgets Gallery (Dark) |
 |---|---|
-| ![Widgets Dark](docs/screens/v4.0.0/Widgets-Dark-EN.png) | ![PecoFence Active](docs/screens/v4.0.0/PecoFence-Active-AR.png) |
-| **Integrated Smooth Settings** | **GitHub Auto-Updates & Diagnostics** |
-| ![Smooth Dark](docs/screens/v4.0.0/Smooth-Dark-EN.png) | ![Settings Updates](docs/screens/v4.0.0/Settings-Updates-Dark-EN.png) |
+| ![Update Prompt Modal](docs/screens/v4.1.0/Update-Prompt-Dark-EN.png) | ![Widgets Dark](docs/screens/v4.1.0/Widgets-Dark-EN.png) |
+| **Live Restyled PecoFence Inline Settings (AR)** | **Integrated Smooth Settings** |
+| ![PecoFence Active](docs/screens/v4.1.0/PecoFence-Active-AR.png) | ![Smooth Dark](docs/screens/v4.1.0/Smooth-Dark-EN.png) |
 
 ## Installation
 
-- [EXE installer](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-x64-Setup.exe)
-- [Portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-x64-Portable.zip)
-- [Source ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-Source.zip)
-- [SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/SHA256SUMS.txt)
+- [EXE installer](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/OuzenDesktop-4.1.0-x64-Setup.exe)
+- [Portable ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/OuzenDesktop-4.1.0-x64-Portable.zip)
+- [Source ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/OuzenDesktop-4.1.0-Source.zip)
+- [SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/SHA256SUMS.txt)
 
-If upgrading from `v3.0.0`, exit the previous version from the system tray first; `state.json` migrates cleanly to `v4`.
+When upgrading from `v4.0.0`, exit the previous version from the tray or run the `v4.1.0` installer directly; `state.json` settings are preserved.
 
 ## Building from source (Rust + Java 21 only)
 
@@ -53,18 +58,19 @@ cargo run --release -p ouzen-builder
 
 ## Verification
 
-Version `4.0.0` was built on hosted `Windows Server 2025` via GitHub Actions (run `52119977771`, Build 26100), passing:
-- **25 unit tests** in `ouzen-core` (state `v2/v3 -> v4` migration, Smooth `config.toml` + `welcomed = true`, backups, diagnostics, GitHub update semver & SHA-256 parsing, astronomical Prayer Times, Brex theme payloads) + **1 test** in `ouzen-setup`.
-- **3 Java 21 test groups** in `OuzenUiTests` (Arabic `MiniJson`, `UpdateService` against a local `HttpServer` verifying valid SHA-256 and rejecting tampered bytes, and headless Java2D rendering of all views in AR/EN).
-- Pinned **PecoFence** build & workspace tests with the restyled Brex patch (`1,182` passed, `0` failed, `2` ignored, `embedded.patch` SHA-256 `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`).
-- Unmodified pinned **`fursonek/smooth v0.6.0`** (`GPL-3.0`) staged as `SmoothEngine\smooth.exe` with verified x64 PE.
-- Strict zero-forbidden-extension audit (`.html`/`.css`/`.js`/`.py`/`.ps1`/`.nsi`/`.bat`/`.sh`) on both repository and staged bundle.
-- Silent installer & uninstaller smoke test (`INSTALL_UNINSTALL_SMOKE_OK`).
-- Live `OUZEN_CHECK_UI=1` bilingual checks: Rust diagnostics (`javaBundled=true`, `jarPresent=true`), backups, Smooth config save (`welcomed=true`), mock `v4.1.0` update detection, live `pecofence.exe` smoke (`READY` in `818ms`, `inlineAttached=true` in `259ms`, restyled browser skin drawn `#000710` / `#FF5900` / `Harmattan` / RTL in `6517ms`), and **15 actual screenshots** (`1008×704`).
+Version `4.1.0` was built on hosted `Windows Server 2025 Datacenter` via GitHub Actions (run `52494702178`, Build `26100.34034`), passing:
+- **25 unit tests** in `ouzen-core` + **2 tests** in `ouzen-setup` (including quoted `--dir=` parsing).
+- **3 Java 21 test groups** in `OuzenUiTests` (Arabic `MiniJson`, `UpdateService` with `403 -> 302` fallback + SHA-256 verification & tamper rejection, and headless Java2D rendering of all views + `UpdatePromptDialog` in AR/EN).
+- Pinned **PecoFence** build & workspace tests (`1,182` passed, `0` failed, `2` ignored, untouched `embedded.patch` SHA-256 `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`).
+- Unmodified pinned **`fursonek/smooth v0.6.0`** (`GPL-3.0`) staged as `SmoothEngine\smooth.exe`.
+- Strict zero-forbidden-extension audit (`.html`/`.css`/`.js`/`.py`/`.ps1`/`.nsi`/`.bat`/`.cmd`/`.sh`).
+- Live HTTPS/TLS check via bundled `jlink` `JavaRuntime` (`HTTPS_STATUS=200`, `HTTPS_TAG=v4.0.0`, `HTTPS_TLS_OK`).
+- Real non-`OUZEN_CHECK_UI` smoke test (`REAL_LAUNCH_AND_WAKE_SMOKE_OK`): silent install into Arabic path (`smoke-أوزن-410`), launch from `C:\Windows\System32` with hostile `_JAVA_OPTIONS`/`JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`, stay-alive visible window (`pid=7204`), tray hide, second-instance exit 0 waking first instance via named event, clean `launcher.log`, and silent uninstall.
+- Live `OUZEN_CHECK_UI=1` bilingual checks: `PecoFence READY` in `766ms`, `inlineAttached=true` in `252ms`, restyled browser skin drawn (`#000710` / `#FF5900` / `Harmattan` / RTL) in `7544ms`, mock `v4.2.0` update detection, and **17 actual screenshots** (`1008×704`).
 
-Not tested on the hosted VM: interactive upgrade from `v3.0.0`, Smooth replacing a physical user's Explorer taskbar, multi-monitor hardware, and hardware FPS/power benchmarks.
+Not tested on the hosted VM: interactive upgrade from `v4.0.0` on a physical PC, Smooth replacing a real user's Explorer taskbar, multi-monitor hardware, GPU driver variations, and hardware FPS/power benchmarks.
 
-- `OuzenDesktop-4.0.0-x64-Setup.exe` SHA-256: `FEB5A6C12C6B41D988A59D1DD68C5122AE2E9FF3D7A246B682C625DD3936CA89`
-- `OuzenDesktop-4.0.0-x64-Portable.zip` SHA-256: `66B625812CEC1A9490AA730C5F4702895B60A0FD22113CD31338ED16F5C73B4E`
+- `OuzenDesktop-4.1.0-x64-Setup.exe` (`45,981,372` bytes) SHA-256: `B995F70DD6AB2E88D62A8D531C9D5DEB8C1F325AA755ACD59C2826CE892DC549`
+- `OuzenDesktop-4.1.0-x64-Portable.zip` (`45,425,324` bytes) SHA-256: `E66199F88892664010149D9637FE8EC4D96255E4B0EC6EF1857742D6335E9089`
 
 Project by Osama Mohammad Al-Haj.
