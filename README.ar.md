@@ -1,20 +1,25 @@
 # Ouzen Desktop · أوزن ديسكتوب
 
-**Ouzen Desktop 4.0.0 | ويندوز 10/11 (64 بت) · Rust + Java 21 الخالص**
+**Ouzen Desktop 4.1.0 | ويندوز 10/11 (64 بت) · Rust + Java 21 الخالص**
 
-سطح مكتبك بسلاسة ونقاء كامل — أُعيد بناؤه بالكامل بلغة **Rust** للنواة والتكامل الأصلي مع ويندوز والمثبّت وباني الإصدارات، و**Java 21 (Swing + Java2D عبر JNI + `jlink`)** للواجهة الرسومية، مع **إزالة جميع ملفات HTML / CSS / JS / Python / PowerShell / NSIS** من المستودع والحزمة. يضم 4 أقسام متكاملة تحت شريط **Tubelight Navbar** المضيء: **الويدجت**، **سموث (Smooth)**، **بيكو فنس**، و**الإعدادات**.
+سطح مكتبك بسلاسة ونقاء كامل — مبني بالكامل بلغة **Rust** للنواة والتكامل الأصلي مع ويندوز والمثبّت وباني الإصدارات، و**Java 21 (Swing + Java2D عبر JNI + `jlink`)** للواجهة الرسومية، مع **عدم وجود أي ملفات HTML / CSS / JS / Python / PowerShell / NSIS** في المستودع والحزمة. يضم 4 أقسام متكاملة تحت شريط **Tubelight Navbar** المضيء: **الويدجت**، **سموث (Smooth)**، **بيكو فنس**، و**الإعدادات**.
 
-[تحميل نسخة ويندوز v4.0.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.0.0) · [English](README.en.md)
+[تحميل نسخة ويندوز v4.1.0](https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.1.0) · [English](README.en.md)
 
-![واجهة أوزن ديسكتوب v4.0.0](docs/screens/v4.0.0/Widgets-Dark-AR.png)
+![واجهة أوزن ديسكتوب v4.1.0](docs/screens/v4.1.0/Widgets-Dark-AR.png)
 
-## ما الجديد في 4.0.0؟
+## ما الجديد في 4.1.0؟
 
-- **معمارية خالصة Rust + Java 21 فقط**: استُبدلت واجهة WebView (`tao`/`wry`/HTML/CSS/JS) وبيئة Python وسكربتات PowerShell ومثبّت NSIS بالكامل بمساحة عمل Rust خالصة (`ouzen-core` بدون اعتماديات خارجية، `ouzen-app`، مثبّت ومزيل تثبيت `ouzen-setup` بصيغة `OUZSET40`، وباني `ouzen-builder`) مع واجهة **Java 21** أصلية مدمجة عبر `jlink` (`JavaRuntime/`) وجسر JNI مباشر.
-- **رصد التحديثات التلقائية من GitHub**: يتحقق التطبيق عند التشغيل أو بالطلب عبر `java.net.http.HttpClient` من آخر إصدار في `osama2005/Ouzen-Desktop`، ويعرض شارة علوية ولافتة تنبيه وبطاقة مخصصة في الإعدادات مع ملاحظات الإصدار، وينزّل المثبّت ويتحقق من بصمة **SHA-256** ويرفض أي ملف تالف قبل إطلاق الترقية الصامتة.
-- **تجديد كامل لمظهر إعدادات بيكو فنس المدمجة**: حُدّث باتش `ThirdParty/PecoFence/embedded.patch` (بصمة SHA-256: `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`) لاستبدال الألوان الخضراء القديمة (`#E8FF39`) والتصميم المسطّح بتصميم **Brex Obsidian + Neon + Liquid Glass** متناسق مع أوزن وشعار المنشور السداسي وخط **Harmattan** العربي. رُصد فعليًا على `Windows Server 2025`: جاهزية المحرك خلال `818ms`، ارتباط النافذة المدمجة خلال `259ms`، تحميل الخطين (`400`/`600`) ورسم المظهر الموحّد الفعلي (`#000710` / `#FF5900` / RTL).
-- **إعدادات Smooth كاملة داخل أوزن (بدون نافذة خارجية)**: لا يحتوي القسم على أي زر يفتح نافذة Smooth الخارجية؛ بدلاً من ذلك يوفّر مفتاح تشغيل/إيقاف رئيسيًا، ومفتاح الوضع الآمن (`--try`)، ومفتاح البدء مع ويندوز، ومعاينة حيّة للشريط، ومحرّرًا أصليًا كاملًا لملف `%LOCALAPPDATA%\Smooth\config.toml` مقسّمًا إلى 4 فئات مع فرض `general.welcomed = true` وإعادة التحميل الصامت عند الحفظ.
-- **تحسينات عرض شاملة (RTL/LTR ووضع فاتح/داكن)**: ملاءمة تلقائية لأبعاد شاشة العمل (مثل `1024×768`) بدون أي قصّ، استبدال `BoxLayout` بـ `GridBagLayout` داخل `ScrollablePanel` لتمدّد البطاقات والنماذج بعرض 100% في العربية والإنجليزية، إصلاح رسم القوائم المنسدلة `JComboBox` بأسهم متجهية، إخفاء مربعات `bidi` في خطوط `Consolas`، إزالة تعليق `DestroyJavaVM` عند الإغلاق، ومطابقة ألوان أيقونات شريط العنوان في الوضع الفاتح.
+- **إصلاح جذري لمشكلة التشغيل والإغلاق الفوري على أجهزة ويندوز**:
+  - **تطهير متغيرات Java العامة في UCRT (`_putenv_s`)**: تبيّن أن `std::env::remove_var` يمسح جدول Win32 PEB فقط ولا يمسح نسخة `_environ` المخبّأة في `ucrtbase.dll`، ما كان يسبّب فشل `JNI_CreateJavaVM` برمز `-6` (`JNI_EINVAL`) إذا احتوى جهاز المستخدم على `_JAVA_OPTIONS` أو `JAVA_TOOL_OPTIONS` أو `JDK_JAVA_OPTIONS`. يتم الآن تطهيرها في الاثنين (`crates/ouzen-app/src/jni_host.rs`).
+  - **دعم كامل للمسارات العربية واليونيكود**: إضافة `<activeCodePage>UTF-8</activeCodePage>` في `desktop.manifest`، واستخدام مسار نسبي نقي `-Djava.class.path=OuzenUI.jar` بعد `set_current_dir` مع بديل أسماء 8.3 القصيرة (`GetShortPathNameW`).
+  - **أولوية تحميل مكتبات CRT/JVM المدمجة**: إضافة `JavaRuntime\bin` و`JavaRuntime\bin\server` إلى `PATH` مع `SetDllDirectoryW`، وتحميل `vcruntime140.dll` و`vcruntime140_1.dll` و`msvcp140.dll` و`jli.dll` مسبقًا ثم `jvm.dll` بـ `LOAD_WITH_ALTERED_SEARCH_PATH`.
+  - **تشخيص واضح بدل الإغلاق الصامت**: التقاط رسائل Hotspot عبر خطّاف `vfprintf` (`__stdio_common_vsprintf`)، واستخراج تفاصيل استثناءات JNI (`toString()`)، والتقاط `Throwable` داخل `OuzenApp`، مع سجل دوّار `%LOCALAPPDATA%\OuzenDesktop\launcher.log` (256 KB) وخطّاف `panic` ونوافذ `MessageBoxW` ثنائية اللغة.
+  - **حدث إيقاظ للنسخة الوحيدة (`Local\OuzenDesktop.Rust.4.Wake`)**: تشغيل البرنامج مجددًا أثناء اختفائه في صينية النظام يوقظ النافذة الأصلية بسلاسة دون تسابق مع Swing، بالإضافة إلى حمايات GDI/`catch_unwind` في ويدجت سطح المكتب، وإعادة محاولة قفل الملفات (15 × 250ms) وتمرير `--dir=` في `ouzen-setup`.
+- **فحص تحديثات GitHub الاستباقي ونافذة `UpdatePromptDialog` التفاعلية**:
+  - تضمين وحدة **`jdk.crypto.mscapi`** في `JavaRuntime/` لتمكين اتصال HTTPS/TLS الموثوق مع GitHub مباشرةً من بيئة `jlink`، وإضافة مسار بديل **`403`/`429` → `302`** عبر إعادة توجيه صفحة GitHub عند تقييد واجهة API.
+  - فحص تلقائي عند التشغيل وكل **6 ساعات**، مع إظهار **نافذة حوار تفاعلية استباقية** (`UpdatePromptDialog`) بتصميم **Brex Obsidian + Subtle Neon + Liquid Glass** تطلب من المستخدم التحديث متى كانت نسخته أقدم، وتضم شارات مقارنة الإصدار والحجم، وملاحظات الإصدار، وسهم اتجاه متجهي (`versionArrow`) يعمل بوضوح في RTL وLTR بدون أخطاء خطوط، وشريط تقدّم حيّ مع التحقق الصارم من **SHA-256** والترقية الصامتة بنقرة واحدة.
+  - إذا كانت النافذة مخفية في صينية النظام عند اكتشاف التحديث، تُعرض النافذة فور استعادة البرنامج (`pendingPromptOnShow`).
 
 ## الأقسام
 
@@ -27,22 +32,22 @@
 
 ## لقطات البرنامج الفعلية
 
-[المعرض الكامل بالعربية والإنجليزية — 15 لقطة فعلية من الإصدار 4.0.0](docs/screens/v4.0.0/README.md).
+[المعرض الكامل بالعربية والإنجليزية — 17 لقطة فعلية من الإصدار 4.1.0](docs/screens/v4.1.0/README.md).
 
-| معرض الويدجت (ليلي) | إعدادات بيكو فنس الحقيقية المدمجة |
+| نافذة التحديث الاستباقية (AR) | معرض الويدجت (ليلي) |
 |---|---|
-| ![معرض الويدجت داكن](docs/screens/v4.0.0/Widgets-Dark-AR.png) | ![إعدادات بيكو فنس المدمجة](docs/screens/v4.0.0/PecoFence-Active-AR.png) |
-| **إعدادات Smooth المدمجة** | **تحديثات GitHub والتشخيص** |
-| ![إعدادات Smooth](docs/screens/v4.0.0/Smooth-Dark-AR.png) | ![تحديثات GitHub](docs/screens/v4.0.0/Settings-Updates-Dark-AR.png) |
+| ![نافذة التحديث التفاعلية](docs/screens/v4.1.0/Update-Prompt-Dark-AR.png) | ![معرض الويدجت داكن](docs/screens/v4.1.0/Widgets-Dark-AR.png) |
+| **إعدادات بيكو فنس الحقيقية المدمجة** | **إعدادات Smooth المدمجة** |
+| ![إعدادات بيكو فنس المدمجة](docs/screens/v4.1.0/PecoFence-Active-AR.png) | ![إعدادات Smooth](docs/screens/v4.1.0/Smooth-Dark-AR.png) |
 
 ## التنزيل والتثبيت
 
-- [ملف التثبيت EXE](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-x64-Setup.exe)
-- [النسخة المحمولة ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-x64-Portable.zip)
-- [الكود المصدري ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/OuzenDesktop-4.0.0-Source.zip)
-- [بصمات التحقق SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.0.0/SHA256SUMS.txt)
+- [ملف التثبيت EXE](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/OuzenDesktop-4.1.0-x64-Setup.exe)
+- [النسخة المحمولة ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/OuzenDesktop-4.1.0-x64-Portable.zip)
+- [الكود المصدري ZIP](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/OuzenDesktop-4.1.0-Source.zip)
+- [بصمات التحقق SHA256SUMS.txt](https://github.com/osama2005/Ouzen-Desktop/releases/download/v4.1.0/SHA256SUMS.txt)
 
-عند الترقية من `v3.0.0` أغلق النسخة السابقة من صينية النظام أولًا ثم شغّل المثبّت؛ يُرحّل ملف `state.json` تلقائيًا إلى الإصدار `v4`.
+عند الترقية من `v4.0.0` أغلق النسخة السابقة من صينية النظام أو شغّل مثبّت `v4.1.0` مباشرةً مع الحفاظ على الإعدادات في `state.json`.
 
 ## البناء من المصدر (Rust + Java 21 فقط)
 
@@ -53,18 +58,19 @@ cargo run --release -p ouzen-builder
 
 ## التحقق
 
-بُني الإصدار `4.0.0` على `Windows Server 2025` المستضاف عبر GitHub Actions (تشغيل `52119977771`، Build 26100)، واجتاز:
-- **25 اختبار وحدة** في `ouzen-core` (ترحيل الحالة `v2/v3 -> v4`، إعدادات Smooth و`welcomed = true`، النسخ الاحتياطية، التشخيص، فحص تحديثات GitHub وبصمات SHA-256، أوقات الصلاة الفلكية، ومزامنة ألوان Brex) + **1 اختبار** في `ouzen-setup`.
-- **3 مجموعات اختبارات Java 21** في `OuzenUiTests` (`MiniJson` بالعربية، `UpdateService` عبر خادم HTTP محلي مع رفض ملف SHA-256 تالف، وتصيير Java2D لجميع الواجهات بوضعَي AR وEN).
-- بناء واختبار محرّك **PecoFence** بالباتش المحدّث (`1,182` اختبارًا ناجحًا، `0` فشل، `2` متجاهل) وبصمة `embedded.patch` (`E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`).
-- بناء ودمج **`fursonek/smooth v0.6.0`** (`GPL-3.0`) كملف تنفيذي مستقل غير معدّل `SmoothEngine\smooth.exe` مع التحقق من بنية x64 PE.
-- تدقيق صارم لعدم وجود أي امتدادات محظورة (`.html`/`.css`/`.js`/`.py`/`.ps1`/`.nsi`/`.bat`/`.sh`) في المستودع وفي الحزمة المجمّعة.
-- اختبار التثبيت وإلغاء التثبيت الصامت (`INSTALL_UNINSTALL_SMOKE_OK`).
-- اختبار واجهة حقيقي `OUZEN_CHECK_UI=1` بالعربية والإنجليزية: نجاح التشخيص والنسخ الاحتياطي وحفظ `Smooth` (`welcomed=true`) ورصد تحديث `v4.1.0` التجريبي وتشغيل فعلي لـ `pecofence.exe` (`READY` خلال `818ms`، ارتباط خلال `259ms`، رسم المظهر الموحّد الفعلي `background=#000710 accent=#FF5900 Harmattan RTL` خلال `6517ms`) والتقاط **15 لقطة فعلية** (`1008×704`).
+بُني الإصدار `4.1.0` على `Windows Server 2025 Datacenter` المستضاف عبر GitHub Actions (تشغيل `52494702178`، Build `26100.34034`)، واجتاز:
+- **25 اختبار وحدة** في `ouzen-core` + **2 اختبار** في `ouzen-setup` (بما يشمل تحليل `--dir=` مع علامات الاقتباس).
+- **3 مجموعات اختبارات Java 21** في `OuzenUiTests` (`MiniJson` بالعربية، `UpdateService` مع مسار `403 -> 302` والتحقق من SHA-256 ورفض البايتات التالفة، وتصيير Java2D لجميع الواجهات + `UpdatePromptDialog` بوضعَي AR وEN).
+- بناء واختبار محرّك **PecoFence** (`1,182` اختبارًا ناجحًا، `0` فشل، `2` متجاهل، وبصمة `embedded.patch` غير المعدّلة: `E5C6A99CA2BACA897297B8007AD20F99F46A488E29EEEDAAEBD874BF23005530`).
+- بناء ودمج **`fursonek/smooth v0.6.0`** (`GPL-3.0`) كملف تنفيذي مستقل `SmoothEngine\smooth.exe`.
+- تدقيق صارم لعدم وجود أي امتدادات محظورة (`.html`/`.css`/`.js`/`.py`/`.ps1`/`.nsi`/`.bat`/`.cmd`/`.sh`) في المستودع والحزمة.
+- اختبار HTTPS/TLS حقيقي من بيئة `jlink` المدمجة (`HTTPS_STATUS=200`, `HTTPS_TAG=v4.0.0`, `HTTPS_TLS_OK`).
+- اختبار التشغيل الحقيقي بدون `OUZEN_CHECK_UI=1` (`REAL_LAUNCH_AND_WAKE_SMOKE_OK`): تثبيت صامت في مسار عربي (`smoke-أوزن-410`)، تشغيل من `C:\Windows\System32` مع متغيرات `_JAVA_OPTIONS`/`JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS` ملوّثة، بقاء الواجهة ظاهرة (`pid=7204`)، إخفاء في الصينية، تشغيل نسخة ثانية وإيقاظ الأولى عبر الحدث المسمّى، سلامة `launcher.log`، وإزالة تثبيت صامتة نظيفة.
+- اختبار واجهة حقيقي `OUZEN_CHECK_UI=1` بالعربية والإنجليزية: `PecoFence READY` خلال `766ms`، ارتباط خلال `252ms`، رسم المظهر الموحّد الفعلي (`#000710` / `#FF5900` / `Harmattan` / RTL) خلال `7544ms`، رصد تحديث `v4.2.0` التجريبي، والتقاط **17 لقطة فعلية** (`1008×704`).
 
-لم يُختبر في البيئة المستضافة: الترقية التفاعلية من `v3.0.0`، استبدال `Smooth` الفعلي لشريط مهام Explorer على جهاز مستخدم حقيقي، الشاشات المتعددة، أو قياس FPS/الاستهلاك على عتاد فعلي.
+لم يُختبر في البيئة المستضافة: الترقية التفاعلية المباشرة من `v4.0.0` على جهاز مستخدم حقيقي، استبدال `Smooth` الفعلي لشريط مهام Explorer، الشاشات المتعددة، اختلاف تعريفات كروت الشاشة، أو قياس FPS/الاستهلاك على عتاد فعلي.
 
-- `OuzenDesktop-4.0.0-x64-Setup.exe` SHA-256: `FEB5A6C12C6B41D988A59D1DD68C5122AE2E9FF3D7A246B682C625DD3936CA89`
-- `OuzenDesktop-4.0.0-x64-Portable.zip` SHA-256: `66B625812CEC1A9490AA730C5F4702895B60A0FD22113CD31338ED16F5C73B4E`
+- `OuzenDesktop-4.1.0-x64-Setup.exe` (`45,981,372` بايت) SHA-256: `B995F70DD6AB2E88D62A8D531C9D5DEB8C1F325AA755ACD59C2826CE892DC549`
+- `OuzenDesktop-4.1.0-x64-Portable.zip` (`45,425,324` بايت) SHA-256: `E66199F88892664010149D9637FE8EC4D96255E4B0EC6EF1857742D6335E9089`
 
 **قام على المشروع أسامة محمد الحاج.**

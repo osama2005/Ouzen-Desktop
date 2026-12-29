@@ -1,5 +1,5 @@
 //! Pure-Rust build, test, patch, jlink, staging, verification, and packaging
-//! orchestrator for Ouzen Desktop v4.0.0 (replaces Build.ps1 and build/*).
+//! orchestrator for Ouzen Desktop v4.1.0 (replaces Build.ps1 and build/*).
 
 use ouzen_core::json::{self, Json};
 use sha2::{Digest, Sha256};
@@ -12,7 +12,7 @@ use std::process::Command;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-const APP_VERSION: &str = "4.0.0";
+const APP_VERSION: &str = "4.1.0";
 const SFX_MAGIC: &[u8; 8] = b"OUZSET40";
 
 const PECOFENCE_REPO: &str = "https://github.com/osama2005/PecoFence.git";
@@ -23,7 +23,8 @@ const PECOFENCE_PATCH_SHA256: &str =
 const SMOOTH_REPO: &str = "https://github.com/fursonek/smooth.git";
 const SMOOTH_COMMIT: &str = "f8599a83c7216d11eca02cb884f4af203839281f";
 
-const JLINK_MODULES: &str = "java.base,java.desktop,java.logging,java.net.http,jdk.crypto.ec";
+const JLINK_MODULES: &str =
+    "java.base,java.desktop,java.logging,java.net.http,jdk.crypto.ec,jdk.crypto.mscapi";
 const FORBIDDEN_EXTS: &[&str] = &[
     "html", "htm", "css", "js", "mjs", "cjs", "py", "pyc", "ps1", "psm1", "nsi", "nsh", "bat",
     "cmd", "sh",

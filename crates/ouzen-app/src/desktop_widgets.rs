@@ -74,7 +74,11 @@ mod imp {
         pub fn start() -> Self {
             let (cmd_tx, cmd_rx) = mpsc::channel();
             let (evt_tx, evt_rx) = mpsc::channel();
-            thread::spawn(move || run_widget_thread(cmd_rx, evt_tx));
+            thread::spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run_widget_thread(cmd_rx, evt_tx);
+                }));
+            });
             Self { tx: cmd_tx, rx: evt_rx }
         }
 
@@ -326,6 +330,9 @@ mod imp {
         let (cw, ch) = w.scaled_size();
         let tw = cw + GLOW_PAD * 2;
         let th = ch + GLOW_PAD * 2;
+        if cw <= 0 || ch <= 0 || tw <= 0 || th <= 0 {
+            return;
+        }
         let mut buf = vec![0u8; (tw * th * 4) as usize]; // premultiplied BGRA
 
         let dark = !state.theme.is_light();
@@ -475,6 +482,9 @@ mod imp {
         // Render text onto scratch DC and luminance-alpha composite onto `buf`
         unsafe {
             let screen_dc = GetDC(HWND::default());
+            if screen_dc.0.is_null() {
+                return;
+            }
             let text_dc = CreateCompatibleDC(screen_dc);
             let bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -490,6 +500,7 @@ mod imp {
             };
             let mut text_bits: *mut c_void = std::ptr::null_mut();
             if let Ok(text_bmp) = CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut text_bits, None, 0) {
+                if !text_bits.is_null() {
                 let old_bmp = SelectObject(text_dc, HGDIOBJ(text_bmp.0));
                 let _ = SetBkMode(text_dc, TRANSPARENT);
                 let _ = SetTextColor(text_dc, COLORREF(0x00FF_FFFF));
@@ -651,6 +662,7 @@ mod imp {
                 }
 
                 SelectObject(text_dc, old_bmp);
+                }
                 let _ = DeleteObject(HGDIOBJ(text_bmp.0));
             }
 
@@ -658,6 +670,7 @@ mod imp {
             let out_dc = CreateCompatibleDC(screen_dc);
             let mut out_bits: *mut c_void = std::ptr::null_mut();
             if let Ok(out_bmp) = CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut out_bits, None, 0) {
+                if !out_bits.is_null() {
                 let dst = std::slice::from_raw_parts_mut(out_bits as *mut u8, buf.len());
                 dst.copy_from_slice(&buf);
                 let old_out = SelectObject(out_dc, HGDIOBJ(out_bmp.0));
@@ -692,6 +705,7 @@ mod imp {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
                 SelectObject(out_dc, old_out);
+                }
                 let _ = DeleteObject(HGDIOBJ(out_bmp.0));
             }
             let _ = DeleteDC(text_dc);
@@ -790,7 +804,7 @@ mod imp {
             return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
 
-        if msg == WM_WINDOWPOSCHANGING {
+        if msg == WM_WINDOWPOSCHANGING && lparam.0 != 0 {
             let wp = &mut *(lparam.0 as *mut WINDOWPOS);
             wp.hwndInsertAfter = HWND_BOTTOM;
             return LRESULT(0);

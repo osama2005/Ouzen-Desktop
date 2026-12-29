@@ -46,15 +46,21 @@ public final class MainFrame extends JFrame {
     private final JLabel toastLbl;
     private Timer toastTimer;
     private Timer pollTimer;
+    private Timer periodicUpdateTimer;
 
     private boolean closeToTray = true;
     private boolean widgetsVisible = true;
     private boolean autoCheckUpdates = true;
     private boolean maximizedState = false;
     private Rectangle normalBounds;
-    private String appVersion = "4.0.0";
+    private String appVersion = "4.1.0";
+    private String dataDir = "";
     private String updateApiUrl = "";
     private UpdateService.CheckResult latestUpdate;
+    private String promptedUpdateVersion = "";
+    private boolean pendingPromptOnShow = false;
+    private boolean checkUiMode = false;
+    private UpdatePromptDialog activeUpdateDialog;
     private boolean bannerDismissed = false;
     private boolean exited = false;
 
@@ -95,7 +101,7 @@ public final class MainFrame extends JFrame {
         brandText.setOpaque(false);
         brandText.setLayout(new BoxLayout(brandText, BoxLayout.Y_AXIS));
         brandTitle = GlassComponents.label(theme, "أوزن ديسكتوب", 15f, true, theme.textPrimary());
-        brandSub = GlassComponents.label(theme, "v4.0.0 • Rust + Java 21", 10f, false, theme.textMuted());
+        brandSub = GlassComponents.label(theme, "v4.1.0 • Rust + Java 21", 10f, false, theme.textMuted());
         brandText.add(brandTitle);
         brandText.add(brandSub);
         brandBox.add(logoLbl);
@@ -112,7 +118,13 @@ public final class MainFrame extends JFrame {
         updateBadgeBtn = new GlassComponents.LiquidGlassButton(theme, "", GlassComponents.LiquidGlassButton.Style.PRIMARY);
         updateBadgeBtn.setVisible(false);
         updateBadgeBtn.setIcon(GlassComponents.icon("bell", 13, Color.WHITE));
-        updateBadgeBtn.addActionListener(e -> switchTab("settings"));
+        updateBadgeBtn.addActionListener(e -> {
+            if (latestUpdate != null && latestUpdate.updateAvailable()) {
+                openUpdatePrompt(latestUpdate, true);
+            } else {
+                switchTab("settings");
+            }
+        });
 
         themeBtn = iconBtn("sun", e -> handleStateResponse(NativeBridge.call("toggleTheme")));
         langBtn = iconBtn("globe", e -> handleStateResponse(NativeBridge.call("toggleLanguage")));
@@ -148,7 +160,13 @@ public final class MainFrame extends JFrame {
         updateBanner.setVisible(false);
         bannerText = GlassComponents.label(theme, "", 13f, true, theme.textPrimary());
         bannerBtn = new GlassComponents.LiquidGlassButton(theme, "", GlassComponents.LiquidGlassButton.Style.PRIMARY);
-        bannerBtn.addActionListener(e -> switchTab("settings"));
+        bannerBtn.addActionListener(e -> {
+            if (latestUpdate != null && latestUpdate.updateAvailable()) {
+                openUpdatePrompt(latestUpdate, true);
+            } else {
+                switchTab("settings");
+            }
+        });
         GlassComponents.LiquidGlassButton dismissBtn = iconBtn("close", e -> {
             bannerDismissed = true;
             updateBanner.setVisible(false);
@@ -223,6 +241,7 @@ public final class MainFrame extends JFrame {
             @Override public void windowDeiconified(WindowEvent e) {
                 NativeBridge.call(MiniJson.obj("type", "windowMinimized", "minimized", false));
                 pecoView.reportBounds();
+                maybeFlushPendingPrompt();
             }
             @Override public void windowClosing(WindowEvent e) { handleCloseButton(); }
         });
@@ -230,6 +249,14 @@ public final class MainFrame extends JFrame {
         // Poll events pushed by the Rust background thread
         pollTimer = new Timer(100, e -> drainHostEvents());
         pollTimer.start();
+
+        // Periodically re-check GitHub Releases every 6 hours during live sessions
+        periodicUpdateTimer = new Timer(6 * 60 * 60 * 1000, e -> {
+            if (!checkUiMode && autoCheckUpdates) {
+                settingsView.triggerUpdateCheckAsync(false);
+            }
+        });
+        periodicUpdateTimer.setRepeats(true);
     }
 
     public WidgetsView widgetsView() { return widgetsView; }
@@ -240,14 +267,18 @@ public final class MainFrame extends JFrame {
     public UpdateService.CheckResult latestUpdate() { return latestUpdate; }
 
     public void initialHydrate(boolean autoCheckOnStart) {
+        this.checkUiMode = !autoCheckOnStart;
         Map<String, Object> r = NativeBridge.call("hydrate");
         if (MiniJson.bool(r, "ok", false) && MiniJson.getObj(r, "data") != null) {
             applyHydrate(MiniJson.getObj(r, "data"));
         }
         smoothView.loadConfigFromHost();
         settingsView.refreshDiagnosticsAndBackups();
-        if (autoCheckOnStart && autoCheckUpdates) {
-            settingsView.triggerUpdateCheckAsync();
+        if (autoCheckOnStart) {
+            periodicUpdateTimer.start();
+            if (autoCheckUpdates) {
+                settingsView.triggerUpdateCheckAsync(false);
+            }
         }
     }
 
@@ -281,6 +312,7 @@ public final class MainFrame extends JFrame {
     public void applyHydrate(Map<String, Object> data) {
         if (data == null) return;
         appVersion = MiniJson.str(data, "appVersion", appVersion);
+        dataDir = MiniJson.str(data, "dataDir", dataDir);
         Map<String, Object> st = MiniJson.getObj(data, "state");
         boolean prevAr = theme.arabic;
         boolean prevDark = theme.dark;
@@ -323,7 +355,7 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    private void onUpdateChecked(UpdateService.CheckResult res) {
+    private void onUpdateChecked(UpdateService.CheckResult res, boolean fromManualCheck) {
         this.latestUpdate = res;
         boolean avail = res != null && res.ok() && res.updateAvailable();
         updateBadgeBtn.setVisible(avail);
@@ -332,14 +364,64 @@ public final class MainFrame extends JFrame {
             bannerText.setText(I18n.t(theme.arabic,
                     "تحديث جديد متوفر: " + I18n.bidi("v" + res.latestVersion()) + " (الحالي " + I18n.bidi("v" + appVersion) + ")",
                     "Update available: v" + res.latestVersion() + " (current v" + appVersion + ")"));
-            bannerBtn.setText(I18n.t(theme.arabic, "عرض وتثبيت", "View & Install"));
+            bannerBtn.setText(I18n.t(theme.arabic, "تحديث الآن", "Update Now"));
             if (!bannerDismissed) updateBanner.setVisible(true);
+
+            // Proactively ask the user to update when an outdated version is detected
+            if (!checkUiMode && (fromManualCheck || !res.latestVersion().equals(promptedUpdateVersion))) {
+                boolean shown = isVisible() && (getExtendedState() & Frame.ICONIFIED) == 0;
+                if (shown) {
+                    promptedUpdateVersion = res.latestVersion();
+                    pendingPromptOnShow = false;
+                    SwingUtilities.invokeLater(() -> openUpdatePrompt(res, true));
+                } else {
+                    pendingPromptOnShow = true;
+                }
+            }
         } else {
             updateBanner.setVisible(false);
+            pendingPromptOnShow = false;
         }
         refreshChrome();
         revalidate();
         repaint();
+    }
+
+    private void maybeFlushPendingPrompt() {
+        if (!checkUiMode && pendingPromptOnShow && latestUpdate != null && latestUpdate.updateAvailable()) {
+            pendingPromptOnShow = false;
+            promptedUpdateVersion = latestUpdate.latestVersion();
+            UpdateService.CheckResult snap = latestUpdate;
+            SwingUtilities.invokeLater(() -> openUpdatePrompt(snap, true));
+        }
+    }
+
+    private void openUpdatePrompt(UpdateService.CheckResult res, boolean modal) {
+        if (res == null || !res.ok() || !res.updateAvailable()) return;
+        if (activeUpdateDialog != null && activeUpdateDialog.isShowing()) {
+            activeUpdateDialog.toFront();
+            return;
+        }
+        UpdatePromptDialog dlg = new UpdatePromptDialog(this, theme, updateService, res, dataDir, modal);
+        activeUpdateDialog = dlg;
+        dlg.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosed(WindowEvent e) {
+                if (activeUpdateDialog == dlg) activeUpdateDialog = null;
+            }
+        });
+        dlg.setVisible(true);
+    }
+
+    /** Non-modal preview helper used exclusively by CI screenshot verification. */
+    public void showUpdatePromptForCheck(UpdateService.CheckResult res) {
+        openUpdatePrompt(res, false);
+    }
+
+    public void closeUpdatePrompt() {
+        if (activeUpdateDialog != null) {
+            activeUpdateDialog.dispose();
+            activeUpdateDialog = null;
+        }
     }
 
     private void refreshChrome() {
@@ -391,10 +473,13 @@ public final class MainFrame extends JFrame {
                 case "showWindow" -> {
                     setVisible(true);
                     setState(Frame.NORMAL);
+                    setAlwaysOnTop(true);
                     toFront();
                     requestFocus();
+                    setAlwaysOnTop(false);
                     NativeBridge.call(MiniJson.obj("type", "windowMinimized", "minimized", false));
                     pecoView.reportBounds();
+                    maybeFlushPendingPrompt();
                 }
                 case "exit" -> exitNow();
                 default -> {}
@@ -440,7 +525,9 @@ public final class MainFrame extends JFrame {
         if (exited) return;
         exited = true;
         if (pollTimer != null) pollTimer.stop();
+        if (periodicUpdateTimer != null) periodicUpdateTimer.stop();
         if (toastTimer != null) toastTimer.stop();
+        closeUpdatePrompt();
         dispose();
         if (onExitComplete != null) onExitComplete.run();
     }

@@ -1,6 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-//! Pure-Rust self-extracting installer & uninstaller for Ouzen Desktop v4.0.0.
+//! Pure-Rust self-extracting installer & uninstaller for Ouzen Desktop v4.1.0.
 //! Replaces NSIS Setup.nsi with zero external scripting languages.
 //!
 //! SFX trailer layout: `[stub.exe][payload.zip][payload_len: u64 LE][b"OUZSET40"]`.
@@ -10,8 +10,38 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 pub const SFX_MAGIC: &[u8; 8] = b"OUZSET40";
-pub const APP_VERSION: &str = "4.0.0";
+pub const APP_VERSION: &str = "4.1.0";
 pub const MANIFEST_NAME: &str = "install-manifest.json";
+
+/// Parse `--dir=` argument trimming optional surrounding quotes.
+pub fn parse_dir_arg(args: &[String]) -> Option<PathBuf> {
+    args.iter()
+        .find_map(|a| a.strip_prefix("--dir="))
+        .map(|s| s.trim_matches('"'))
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Create/overwrite a file with retries for transient Windows sharing/permission locks
+/// during silent in-place upgrades.
+pub fn create_file_with_retry(path: &Path) -> io::Result<File> {
+    let mut last_err = None;
+    for attempt in 0..15 {
+        match File::create(path) {
+            Ok(f) => return Ok(f),
+            Err(e) => {
+                let retryable = e.kind() == io::ErrorKind::PermissionDenied
+                    || matches!(e.raw_os_error(), Some(5) | Some(32));
+                last_err = Some(e);
+                if !retryable || attempt == 14 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "create file failed")))
+}
 
 /// Locate the embedded ZIP payload offset and length from an SFX file.
 pub fn read_sfx_trailer(exe_path: &Path) -> Result<(u64, u64), String> {
@@ -69,7 +99,7 @@ pub fn extract_payload(exe_path: &Path, dest_dir: &Path) -> Result<(Vec<String>,
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("mkdir parent failed: {e}"))?;
         }
-        let mut out_file = File::create(&out_path)
+        let mut out_file = create_file_with_retry(&out_path)
             .map_err(|e| format!("create {} failed: {e}", out_path.display()))?;
         io::copy(&mut entry, &mut out_file)
             .map_err(|e| format!("extract {} failed: {e}", out_path.display()))?;
@@ -200,11 +230,7 @@ mod win_setup {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("Programs")
             .join("OuzenDesktop");
-        let install_dir = args
-            .iter()
-            .find_map(|a| a.strip_prefix("--dir="))
-            .map(PathBuf::from)
-            .unwrap_or(default_dir);
+        let install_dir = parse_dir_arg(&args).unwrap_or(default_dir);
 
         if uninstall {
             run_uninstall(&install_dir, silent);
@@ -240,6 +266,7 @@ mod win_setup {
                 let app_exe = install_dir.join("OuzenDesktop.exe");
                 if upgrade {
                     let _ = Command::new(&app_exe)
+                        .current_dir(&install_dir)
                         .creation_flags(CREATE_NO_WINDOW)
                         .spawn();
                 } else if !silent {
@@ -249,7 +276,9 @@ mod win_setup {
                     if msg_box(&done, "Ouzen Desktop Setup", MB_YESNO.0 | MB_ICONINFORMATION.0)
                         == IDYES
                     {
-                        let _ = Command::new(&app_exe).spawn();
+                        let _ = Command::new(&app_exe)
+                            .current_dir(&install_dir)
+                            .spawn();
                     }
                 }
             }
@@ -313,6 +342,7 @@ mod win_setup {
 
     fn wait_for_app_exit(timeout: Duration) {
         let deadline = Instant::now() + timeout;
+        let mut saw_alive = false;
         while Instant::now() < deadline {
             let alive = unsafe {
                 match OpenMutexW(
@@ -330,7 +360,12 @@ mod win_setup {
             if !alive {
                 break;
             }
+            saw_alive = true;
             std::thread::sleep(Duration::from_millis(200));
+        }
+        if saw_alive {
+            // Allow OS to finish unloading executable and jvm.dll handles before extraction.
+            std::thread::sleep(Duration::from_millis(450));
         }
     }
 
@@ -477,6 +512,31 @@ mod tests {
         write_manifest(&dir, &files).unwrap();
         let read = read_manifest_files(&dir);
         assert_eq!(read, files);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_quoted_dir_arg_and_creates_file_with_retry() {
+        let args = vec![
+            "--upgrade".to_string(),
+            "--dir=\"C:\\Users\\أسامة\\AppData\\Local\\Programs\\OuzenDesktop\"".to_string(),
+        ];
+        assert_eq!(
+            parse_dir_arg(&args),
+            Some(PathBuf::from("C:\\Users\\أسامة\\AppData\\Local\\Programs\\OuzenDesktop"))
+        );
+        let empty = vec!["--dir=\"\"".to_string()];
+        assert_eq!(parse_dir_arg(&empty), None);
+
+        let dir = std::env::temp_dir().join("ouzen-setup-retry-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("test.bin");
+        {
+            let mut f = create_file_with_retry(&target).unwrap();
+            f.write_all(b"ouzen").unwrap();
+        }
+        assert_eq!(fs::read(&target).unwrap(), b"ouzen");
         let _ = fs::remove_dir_all(&dir);
     }
 }

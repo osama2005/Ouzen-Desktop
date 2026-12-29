@@ -10,6 +10,6 @@ pub mod theme;
 pub mod update;
 pub mod widgets;
 
-pub const APP_VERSION: &str = "4.0.0";
+pub const APP_VERSION: &str = "4.1.0";
 pub const APP_NAME: &str = "Ouzen Desktop";
 pub const GITHUB_REPO: &str = "osama2005/Ouzen-Desktop";

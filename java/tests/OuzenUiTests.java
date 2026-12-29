@@ -64,15 +64,15 @@ public final class OuzenUiTests {
 
         server.createContext("/latest", ex -> {
             String body = MiniJson.stringify(MiniJson.obj(
-                    "tag_name", "v4.1.0",
-                    "name", "Ouzen Desktop v4.1.0",
+                    "tag_name", "v4.2.0",
+                    "name", "Ouzen Desktop v4.2.0",
                     "body", "Test release notes",
                     "html_url", base + "/release",
                     "published_at", "2027-01-01T00:00:00Z",
                     "draft", false,
                     "prerelease", false,
                     "assets", MiniJson.arr(
-                            MiniJson.obj("name", "OuzenDesktop-4.1.0-x64-Setup.exe", "size", goodPayload.length, "browser_download_url", base + "/good.exe"),
+                            MiniJson.obj("name", "OuzenDesktop-4.2.0-x64-Setup.exe", "size", goodPayload.length, "browser_download_url", base + "/good.exe"),
                             MiniJson.obj("name", "SHA256SUMS.txt", "size", 100, "browser_download_url", base + "/sums.txt")
                     )
             ));
@@ -80,8 +80,18 @@ public final class OuzenUiTests {
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
         });
+        server.createContext("/rate-limited", ex -> {
+            byte[] bytes = "{\"message\":\"rate limit exceeded\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(403, bytes.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+        });
+        server.createContext("/redirect-latest", ex -> {
+            ex.getResponseHeaders().add("Location", "https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.2.0");
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+        });
         server.createContext("/sums.txt", ex -> {
-            byte[] bytes = (goodHash + "  OuzenDesktop-4.1.0-x64-Setup.exe\n").getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = (goodHash + "  OuzenDesktop-4.2.0-x64-Setup.exe\n").getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
         });
@@ -102,8 +112,8 @@ public final class OuzenUiTests {
                 String t = MiniJson.str(req, "type", "");
                 if ("parseUpdateRelease".equals(t)) {
                     Map<String, Object> rel = MiniJson.parseObject(MiniJson.str(req, "body", "{}"));
-                    String cur = MiniJson.str(req, "currentVersion", "4.0.0");
-                    String tag = MiniJson.str(rel, "tag_name", "v4.0.0").replaceFirst("^[vV]", "");
+                    String cur = MiniJson.str(req, "currentVersion", "4.1.0");
+                    String tag = MiniJson.str(rel, "tag_name", "v4.1.0").replaceFirst("^[vV]", "");
                     boolean newer = tag.compareTo(cur) > 0;
                     String setupName = "";
                     String setupUrl = "";
@@ -141,32 +151,40 @@ public final class OuzenUiTests {
             }, () -> "[]");
 
             UpdateService svc = new UpdateService();
-            UpdateService.CheckResult newer = svc.checkLatest("4.0.0", base + "/latest");
-            assertTrue(newer.ok() && newer.updateAvailable(), "should detect v4.1.0");
-            assertTrue("4.1.0".equals(newer.latestVersion()), "latest version string");
+            UpdateService.CheckResult newer = svc.checkLatest("4.1.0", base + "/latest");
+            assertTrue(newer.ok() && newer.updateAvailable(), "should detect v4.2.0");
+            assertTrue("4.2.0".equals(newer.latestVersion()), "latest version string");
 
-            UpdateService.CheckResult same = svc.checkLatest("4.1.0", base + "/latest");
+            UpdateService.CheckResult same = svc.checkLatest("4.2.0", base + "/latest");
             assertTrue(same.ok() && !same.updateAvailable(), "should not report update when equal");
+
+            UpdateService.CheckResult redir = svc.checkLatest("4.1.0", base + "/rate-limited", base + "/redirect-latest");
+            assertTrue(redir.ok() && redir.updateAvailable() && "4.2.0".equals(redir.latestVersion()),
+                    "HTTP 403 must fall back to 302 redirect latest check");
 
             Path tmpDir = Files.createTempDirectory("ouzen-upd-test");
             UpdateService.DownloadResult okDl = svc.downloadAndVerify(newer, tmpDir, null);
             assertTrue(okDl.ok() && okDl.checksumVerified(), "valid SHA-256 download must succeed");
 
             UpdateService.CheckResult tampered = new UpdateService.CheckResult(
-                    true, "", "4.0.0", "4.1.0", true, "t", "t", base, "",
-                    "OuzenDesktop-4.1.0-x64-Setup.exe", base + "/bad.exe", badPayload.length, base + "/sums.txt");
+                    true, "", "4.1.0", "4.2.0", true, "t", "t", base, "",
+                    "OuzenDesktop-4.2.0-x64-Setup.exe", base + "/bad.exe", badPayload.length, base + "/sums.txt");
             UpdateService.DownloadResult badDl = svc.downloadAndVerify(tampered, tmpDir, null);
             assertTrue(!badDl.ok() && badDl.error().contains("SHA-256"), "tampered SHA-256 must be rejected");
-            Files.deleteIfExists(tmpDir.resolve("OuzenDesktop-4.1.0-x64-Setup.exe"));
+            Files.deleteIfExists(tmpDir.resolve("OuzenDesktop-4.2.0-x64-Setup.exe"));
             Files.deleteIfExists(tmpDir);
         } finally {
             server.stop(0);
         }
         passed++;
-        System.out.println("  [PASS] UpdateService HTTP detection, valid SHA-256, and tamper rejection");
+        System.out.println("  [PASS] UpdateService HTTP detection, 403->302 fallback, valid SHA-256, and tamper rejection");
     }
 
     private static void testHeadlessRendering() {
+        UpdateService.CheckResult sampleRel = new UpdateService.CheckResult(
+                true, "", "4.1.0", "4.2.0", true, "Ouzen Desktop v4.2.0",
+                "Crash fixes and proactive update prompt.", "https://github.com/osama2005/Ouzen-Desktop/releases/tag/v4.2.0",
+                "", "OuzenDesktop-4.2.0-x64-Setup.exe", "https://example.com/setup.exe", 46_000_000L, "");
         for (boolean ar : new boolean[]{true, false}) {
             Theme th = new Theme();
             th.dark = true;
@@ -184,11 +202,14 @@ public final class OuzenUiTests {
             assertNonBlank(pv, 1180, 680, "PecoFenceView-" + (ar ? "AR" : "EN"));
 
             UpdateService svc = new UpdateService();
-            SettingsView setv = new SettingsView(th, svc, m -> {}, r -> {}, s -> {});
+            SettingsView setv = new SettingsView(th, svc, m -> {}, (r, manual) -> {}, s -> {});
             assertNonBlank(setv, 1180, 680, "SettingsView-" + (ar ? "AR" : "EN"));
+
+            JPanel updPreview = UpdatePromptDialog.buildPreviewPanel(th, sampleRel);
+            assertNonBlank(updPreview, 540, 380, "UpdatePromptDialog-" + (ar ? "AR" : "EN"));
         }
         passed++;
-        System.out.println("  [PASS] Headless Java2D rendering of all views in AR & EN");
+        System.out.println("  [PASS] Headless Java2D rendering of all views + UpdatePromptDialog in AR & EN");
     }
 
     private static void assertNonBlank(JComponent comp, int w, int h, String label) {
