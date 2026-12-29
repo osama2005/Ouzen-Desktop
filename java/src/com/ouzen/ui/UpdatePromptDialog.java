@@ -132,8 +132,7 @@ public final class UpdatePromptDialog extends JDialog {
         JPanel verBar = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 2));
         verBar.setOpaque(false);
         verBar.add(GlassComponents.badge(theme, I18n.bidi("v" + release.currentVersion()), theme.textMuted()));
-        JLabel arrow = GlassComponents.label(theme, ar ? "←" : "→", 15f, true, theme.accent);
-        verBar.add(arrow);
+        verBar.add(versionArrow(ar, theme.accent));
         verBar.add(GlassComponents.badge(theme, I18n.bidi("v" + release.latestVersion()), theme.accent));
         if (release.setupSize() > 0) {
             verBar.add(GlassComponents.badge(theme, I18n.bidi(I18n.formatBytes(release.setupSize())), theme.success()));
@@ -262,7 +261,7 @@ public final class UpdatePromptDialog extends JDialog {
         JPanel verBar = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 2));
         verBar.setOpaque(false);
         verBar.add(GlassComponents.badge(theme, I18n.bidi("v" + release.currentVersion()), theme.textMuted()));
-        verBar.add(GlassComponents.label(theme, ar ? "←" : "→", 15f, true, theme.accent));
+        verBar.add(versionArrow(ar, theme.accent));
         verBar.add(GlassComponents.badge(theme, I18n.bidi("v" + release.latestVersion()), theme.accent));
 
         JTextArea notes = new JTextArea(release.releaseNotes());
@@ -412,6 +411,32 @@ public final class UpdatePromptDialog extends JDialog {
         gc.anchor = GridBagConstraints.PAGE_START;
         gc.insets = new Insets(0, 0, bottomGap, 0);
         parent.add(c, gc);
+    }
+
+    private static JComponent versionArrow(boolean left, Color color) {
+        JComponent arrow = new JComponent() {
+            @Override public Dimension getPreferredSize() { return new Dimension(18, 16); }
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                Theme.enableQuality(g2);
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                int cy = getHeight() / 2;
+                int x1 = 3;
+                int x2 = getWidth() - 3;
+                g2.drawLine(x1, cy, x2, cy);
+                if (left) {
+                    g2.drawLine(x1, cy, x1 + 4, cy - 4);
+                    g2.drawLine(x1, cy, x1 + 4, cy + 4);
+                } else {
+                    g2.drawLine(x2, cy, x2 - 4, cy - 4);
+                    g2.drawLine(x2, cy, x2 - 4, cy + 4);
+                }
+                g2.dispose();
+            }
+        };
+        arrow.setOpaque(false);
+        return arrow;
     }
 
     private static final class MapCompat {
