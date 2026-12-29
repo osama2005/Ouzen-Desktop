@@ -14,6 +14,8 @@ pub type PollHandler = Box<dyn Fn() -> String + Send + Sync + 'static>;
 
 static INVOKE_HANDLER: OnceLock<Mutex<Option<InvokeHandler>>> = OnceLock::new();
 static POLL_HANDLER: OnceLock<Mutex<Option<PollHandler>>> = OnceLock::new();
+#[cfg(windows)]
+static JVM_MSG_BUF: OnceLock<Mutex<String>> = OnceLock::new();
 
 // Verified against OpenJDK 21 jni.h
 const JNI_VERSION_10: c_int = 0x000a_0000;
@@ -255,7 +257,8 @@ pub fn run_java_ui_ex(
         return Err(format!("UI JAR not found: {}", jar_path.display()));
     }
 
-    // Remove global Java environment variables so system JDK 8/17 flags cannot break JNI_CreateJavaVM.
+    // Remove global Java environment variables from both Win32 PEB and UCRT _environ
+    // so system JDK 8/17 flags cannot break JNI_CreateJavaVM.
     for key in [
         "_JAVA_OPTIONS",
         "JAVA_TOOL_OPTIONS",
@@ -263,7 +266,7 @@ pub fn run_java_ui_ex(
         "CLASSPATH",
         "JAVA_HOME",
     ] {
-        std::env::remove_var(key);
+        clear_env_everywhere(key);
     }
 
     *INVOKE_HANDLER
@@ -306,6 +309,19 @@ pub fn run_java_ui_ex(
         })
         .collect();
 
+    #[cfg(windows)]
+    let c_vfprintf = CString::new("vfprintf").unwrap();
+    #[cfg(windows)]
+    {
+        if let Ok(mut buf) = JVM_MSG_BUF.get_or_init(|| Mutex::new(String::new())).lock() {
+            buf.clear();
+        }
+        vm_options.push(JavaVmOption {
+            option_string: c_vfprintf.as_ptr() as *mut c_char,
+            extra_info: jvm_vfprintf_hook as *const () as *mut c_void,
+        });
+    }
+
     let mut init_args = JavaVmInitArgs {
         version: JNI_VERSION_10,
         n_options: vm_options.len() as c_int,
@@ -317,7 +333,21 @@ pub fn run_java_ui_ex(
     let mut env_raw: *mut c_void = std::ptr::null_mut();
     let status = unsafe { create_vm(&mut vm, &mut env_raw, &mut init_args as *mut _ as *mut c_void) };
     if status != JNI_OK || vm.is_null() || env_raw.is_null() {
-        return Err(format!("JNI_CreateJavaVM failed with code {status} (cp={cp_value})"));
+        #[cfg(windows)]
+        let jvm_msg = JVM_MSG_BUF
+            .get()
+            .and_then(|m| m.lock().ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        #[cfg(not(windows))]
+        let jvm_msg = String::new();
+        if jvm_msg.is_empty() {
+            return Err(format!("JNI_CreateJavaVM failed with code {status} (cp={cp_value})"));
+        } else {
+            return Err(format!(
+                "JNI_CreateJavaVM failed with code {status} (cp={cp_value}): {jvm_msg}"
+            ));
+        }
     }
     let env: JniEnv = env_raw as JniEnv;
 
@@ -330,6 +360,54 @@ pub fn run_java_ui_ex(
         }
     }
     result
+}
+
+fn clear_env_everywhere(key: &str) {
+    std::env::remove_var(key);
+    #[cfg(windows)]
+    {
+        extern "C" {
+            fn _putenv_s(varname: *const c_char, value: *const c_char) -> c_int;
+        }
+        if let Ok(ck) = CString::new(key) {
+            unsafe {
+                let _ = _putenv_s(ck.as_ptr(), b"\0".as_ptr() as *const c_char);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn jvm_vfprintf_hook(
+    _fp: *mut c_void,
+    fmt: *const c_char,
+    args: *mut c_void,
+) -> c_int {
+    extern "C" {
+        fn _vsnprintf(buf: *mut c_char, count: usize, fmt: *const c_char, args: *mut c_void) -> c_int;
+    }
+    if fmt.is_null() {
+        return 0;
+    }
+    let mut stack_buf = [0u8; 2048];
+    let n = _vsnprintf(
+        stack_buf.as_mut_ptr() as *mut c_char,
+        stack_buf.len() - 1,
+        fmt,
+        args,
+    );
+    if n > 0 {
+        let len = (n as usize).min(stack_buf.len() - 1);
+        let text = String::from_utf8_lossy(&stack_buf[..len]);
+        if let Some(lock) = JVM_MSG_BUF.get() {
+            if let Ok(mut buf) = lock.lock() {
+                if buf.len() < 4096 {
+                    buf.push_str(&text);
+                }
+            }
+        }
+    }
+    n
 }
 
 fn resolve_classpath(jar_path: &Path) -> String {
