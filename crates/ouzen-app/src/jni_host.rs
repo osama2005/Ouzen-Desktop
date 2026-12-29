@@ -384,16 +384,26 @@ unsafe extern "system" fn jvm_vfprintf_hook(
     args: *mut c_void,
 ) -> c_int {
     extern "C" {
-        fn _vsnprintf(buf: *mut c_char, count: usize, fmt: *const c_char, args: *mut c_void) -> c_int;
+        fn __stdio_common_vsprintf(
+            options: u64,
+            buffer: *mut c_char,
+            buffer_count: usize,
+            format: *const c_char,
+            locale: *mut c_void,
+            arg_list: *mut c_void,
+        ) -> c_int;
     }
     if fmt.is_null() {
         return 0;
     }
     let mut stack_buf = [0u8; 2048];
-    let n = _vsnprintf(
+    // _CRT_INTERNAL_PRINTF_LEGACY_VSPRINTF_NULL_TERMINATION | _CRT_INTERNAL_PRINTF_STANDARD_SNPRINTF_BEHAVIOR
+    let n = __stdio_common_vsprintf(
+        0x0003,
         stack_buf.as_mut_ptr() as *mut c_char,
         stack_buf.len() - 1,
         fmt,
+        std::ptr::null_mut(),
         args,
     );
     if n > 0 {
