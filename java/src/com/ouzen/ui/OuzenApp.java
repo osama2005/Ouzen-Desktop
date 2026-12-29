@@ -19,11 +19,15 @@ public final class OuzenApp {
         boolean checkUi = MiniJson.bool(opts, "checkUi", false);
         String checkLang = MiniJson.str(opts, "checkLang", "ar");
         boolean startMinimized = MiniJson.bool(opts, "startMinimized", false);
+        String dataDir = MiniJson.str(opts, "dataDir", "");
         String updateApiUrl = MiniJson.str(opts, "updateApiUrl", "");
+
+        Thread.setDefaultUncaughtExceptionHandler((t, ex) -> {
+            logTrace(dataDir, "[java_uncaught] thread=" + t.getName() + "\n" + stackTrace(ex));
+        });
 
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");
-        Theme.ensureAssetsLoaded();
 
         CountDownLatch exitLatch = new CountDownLatch(1);
         final MainFrame[] holder = new MainFrame[1];
@@ -31,6 +35,7 @@ public final class OuzenApp {
                 new java.util.concurrent.atomic.AtomicBoolean(false);
 
         try {
+            Theme.ensureAssetsLoaded();
             SwingUtilities.invokeAndWait(() -> {
                 MainFrame frame = new MainFrame(updateApiUrl, exitLatch::countDown);
                 holder[0] = frame;
@@ -41,13 +46,15 @@ public final class OuzenApp {
                     frame.requestFocus();
                 }
             });
-        } catch (Exception e) {
-            e.printStackTrace();
-            return;
+            logTrace(dataDir, "[ui_ready] MainFrame visible=" + (holder[0] != null && holder[0].isVisible()));
+        } catch (Throwable t) {
+            String trace = "[java_startup_error] " + stackTrace(t);
+            logTrace(dataDir, trace);
+            throw new RuntimeException("UI startup failed: " + t, t);
         }
 
         if (checkUi && holder[0] != null) {
-            Thread harness = new Thread(() -> runCheckHarness(holder[0], checkLang, harnessFailed), "ouzen-check-ui");
+            Thread harness = new Thread(() -> runCheckHarness(holder[0], checkLang, updateApiUrl, harnessFailed), "ouzen-check-ui");
             harness.setDaemon(true);
             harness.start();
         }
@@ -62,9 +69,32 @@ public final class OuzenApp {
         }
     }
 
+    private static String stackTrace(Throwable t) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        t.printStackTrace(new java.io.PrintWriter(sw));
+        return sw.toString();
+    }
+
+    private static void logTrace(String dataDir, String text) {
+        try {
+            NativeBridge.call(MiniJson.obj("type", "logJavaError", "text", text));
+        } catch (Throwable ignored) {}
+        if (dataDir != null && !dataDir.isBlank()) {
+            try {
+                java.nio.file.Path p = java.nio.file.Path.of(dataDir, "launcher.log");
+                java.nio.file.Files.createDirectories(p.getParent());
+                String line = "[" + (System.currentTimeMillis() / 1000L) + "] " + text + "\n";
+                java.nio.file.Files.writeString(
+                        p, line, java.nio.charset.StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     private static void runCheckHarness(
             MainFrame frame,
             String lang,
+            String updateApiUrl,
             java.util.concurrent.atomic.AtomicBoolean harnessFailed) {
         boolean ar = !"en".equalsIgnoreCase(lang);
         String tag = ar ? "AR" : "EN";
@@ -234,19 +264,27 @@ public final class OuzenApp {
                 }
             }
 
-            // 7. Settings + GitHub Auto-Update check (mock v4.1.0 when OUZEN_UPDATE_API_URL is set)
+            // 7. Settings + GitHub Auto-Update check (mock v4.2.0 when OUZEN_UPDATE_API_URL is set)
             edt(() -> {
                 frame.switchTab("settings");
                 frame.clearToast();
-                frame.settingsView().triggerUpdateCheckAsync();
+                frame.settingsView().triggerUpdateCheckAsync(false);
             });
             sleep(3000);
             UpdateService.CheckResult upd = frame.latestUpdate();
             if (upd != null) {
                 notes.add("UpdateCheck: ok=" + upd.ok() + " available=" + upd.updateAvailable()
                         + " latest=" + upd.latestVersion() + " err=" + upd.error());
+                if (updateApiUrl != null && !updateApiUrl.isBlank()
+                        && (!upd.ok() || !upd.updateAvailable() || !"4.2.0".equals(upd.latestVersion()))) {
+                    fails.add("Expected mock update v4.2.0 to be detected, got ok=" + upd.ok()
+                            + " avail=" + upd.updateAvailable() + " latest=" + upd.latestVersion() + " err=" + upd.error());
+                }
             } else {
                 notes.add("UpdateCheck: still pending or null");
+                if (updateApiUrl != null && !updateApiUrl.isBlank()) {
+                    fails.add("UpdateCheck returned null while mock OUZEN_UPDATE_API_URL was set");
+                }
             }
             edt(() -> {
                 frame.clearToast();
@@ -260,6 +298,25 @@ public final class OuzenApp {
             });
             sleep(450);
             capture("Settings-Updates-Dark-" + tag + ".png", shots, fails, false);
+
+            // 7b. Capture proactive UpdatePromptDialog modal
+            if (upd != null && upd.ok() && upd.updateAvailable()) {
+                final UpdateService.CheckResult updRef = upd;
+                edt(() -> {
+                    frame.clearToast();
+                    frame.setAlwaysOnTop(true);
+                    frame.toFront();
+                    frame.requestFocus();
+                    frame.showUpdatePromptForCheck(updRef);
+                });
+                sleep(750);
+                capture("Update-Prompt-Dark-" + tag + ".png", shots, fails, true);
+                edt(() -> {
+                    frame.closeUpdatePrompt();
+                    frame.setAlwaysOnTop(false);
+                });
+                sleep(250);
+            }
 
             // 8. Light theme Widgets Gallery (clean without update banner)
             edt(() -> {

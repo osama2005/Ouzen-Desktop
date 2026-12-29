@@ -53,24 +53,29 @@ mod win_app {
     };
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, RECT,
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, RECT, WAIT_OBJECT_0,
     };
     use windows::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
         KEY_SET_VALUE, REG_SZ,
     };
-    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::Win32::System::Threading::{
+        CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
+    };
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, FindWindowW, PeekMessageW, SetForegroundWindow, ShowWindow,
-        SystemParametersInfoW, TranslateMessage, MSG, PM_REMOVE, SPI_GETWORKAREA, SW_RESTORE,
-        SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        DispatchMessageW, FindWindowW, MessageBoxW, PeekMessageW, SetForegroundWindow, ShowWindow,
+        SystemParametersInfoW, TranslateMessage, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MSG,
+        PM_REMOVE, SPI_GETWORKAREA, SW_RESTORE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
 
     const ASSET_LOGO: &[u8] = include_bytes!("../../../Assets/Ouzen.png");
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const WAKE_EVENT_NAME: PCWSTR = w!("Local\\OuzenDesktop.Rust.4.Wake");
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    static IS_CHECK_UI: AtomicBool = AtomicBool::new(false);
+    static LOG_PATH_GLOBAL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
     struct AppCore {
         state: AppState,
@@ -153,31 +158,10 @@ mod win_app {
         let check_ui = env::var("OUZEN_CHECK_UI").as_deref() == Ok("1")
             && env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
             && env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted");
+        IS_CHECK_UI.store(check_ui, Ordering::Relaxed);
         let check_lang = env::var("OUZEN_CHECK_LANG").unwrap_or_else(|_| "ar".into());
         let check_out = env::var("OUZEN_CHECK_OUT").ok().map(PathBuf::from);
         let update_api_url = env::var("OUZEN_UPDATE_API_URL").unwrap_or_default();
-
-        // Single-instance guard with wake-existing-window support
-        let instance_mutex = if !check_ui {
-            unsafe {
-                let h = CreateMutexW(None, false, w!("Local\\OuzenDesktop.Rust.4")).ok();
-                if GetLastError() == ERROR_ALREADY_EXISTS {
-                    if let Ok(existing) = FindWindowW(PCWSTR::null(), w!("Ouzen Desktop")) {
-                        if !existing.0.is_null() {
-                            let _ = ShowWindow(existing, SW_RESTORE);
-                            let _ = SetForegroundWindow(existing);
-                        }
-                    }
-                    if let Some(handle) = h {
-                        let _ = CloseHandle(handle);
-                    }
-                    return;
-                }
-                h
-            }
-        } else {
-            None
-        };
 
         let app_dir = env::current_exe()
             .ok()
@@ -195,6 +179,60 @@ mod win_app {
         } else {
             live_data_dir
         };
+        let launcher_log = data_dir.join("launcher.log");
+        rotate_log_if_large(&launcher_log, 256 * 1024);
+        let _ = LOG_PATH_GLOBAL.set(launcher_log.clone());
+        install_panic_hook();
+
+        let cwd_str = env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        log_stage(
+            &launcher_log,
+            &format!(
+                "[start] OuzenDesktop v{} exe={} cwd={} check_ui={} args={:?}",
+                ouzen_core::APP_VERSION,
+                env::current_exe()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                cwd_str,
+                check_ui,
+                args
+            ),
+        );
+
+        // Single-instance guard with named wake event (reliable wake even when hidden in tray)
+        let (instance_mutex, wake_event_raw) = if !check_ui {
+            unsafe {
+                let h = CreateMutexW(None, false, w!("Local\\OuzenDesktop.Rust.4")).ok();
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, WAKE_EVENT_NAME) {
+                        let _ = SetEvent(ev);
+                        let _ = CloseHandle(ev);
+                    }
+                    if let Ok(existing) = FindWindowW(PCWSTR::null(), w!("Ouzen Desktop")) {
+                        if !existing.0.is_null() {
+                            let _ = ShowWindow(existing, SW_RESTORE);
+                            let _ = SetForegroundWindow(existing);
+                        }
+                    }
+                    log_stage(&launcher_log, "[already_running] signaled wake event and exited");
+                    if let Some(handle) = h {
+                        let _ = CloseHandle(handle);
+                    }
+                    return;
+                }
+                let wake = CreateEventW(None, false, false, WAKE_EVENT_NAME)
+                    .ok()
+                    .map(|ev| ev.0 as isize)
+                    .unwrap_or(0);
+                log_stage(&launcher_log, "[mutex_ok] primary instance acquired");
+                (h, wake)
+            }
+        } else {
+            (None, 0isize)
+        };
+
         let state_path = data_dir.join("state.json");
         let mut state = if check_ui {
             let mut s = AppState::default();
@@ -207,6 +245,15 @@ mod win_app {
         } else {
             AppState::load_or_default(&state_path)
         };
+        log_stage(
+            &launcher_log,
+            &format!(
+                "[state_loaded] lang={} theme={} widgets={}",
+                state.language.as_str(),
+                state.theme.as_str(),
+                state.widgets.len()
+            ),
+        );
 
         let work_area = query_work_area();
         for w in &mut state.widgets {
@@ -263,13 +310,15 @@ mod win_app {
         let smooth = Arc::new(Mutex::new(smooth_host));
         let exit_flag = Arc::new(AtomicBool::new(false));
 
-        // Background native Win32 worker thread (tray icon, message pump, telemetry, PecoFence, Smooth polling)
+        // Background native Win32 worker thread (tray icon, wake event, message pump, telemetry, PecoFence, Smooth)
         let bg_core = Arc::clone(&core);
         let bg_peco = Arc::clone(&peco);
         let bg_smooth = Arc::clone(&smooth);
         let bg_events = Arc::clone(&events);
         let bg_exit = Arc::clone(&exit_flag);
+        let bg_log = launcher_log.clone();
         let bg_handle = std::thread::spawn(move || {
+            let bg_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let tray_menu = Menu::new();
             let item_open = MenuItem::new("Open Ouzen Desktop", true, None);
             let item_toggle_widgets = MenuItem::new("Show / Hide Widgets", true, None);
@@ -283,8 +332,9 @@ mod win_app {
             let id_exit = item_exit.id().clone();
 
             let (logo_rgba, logo_w, logo_h) = decode_png_rgba(ASSET_LOGO);
+            let (tray_rgba, tray_w, tray_h) = downsample_rgba(&logo_rgba, logo_w, logo_h, 32, 32);
             let _tray = if !check_ui {
-                TrayIconImg::from_rgba(logo_rgba, logo_w, logo_h)
+                TrayIconImg::from_rgba(tray_rgba, tray_w, tray_h)
                     .ok()
                     .and_then(|img| {
                         TrayIconBuilder::new()
@@ -306,6 +356,19 @@ mod win_app {
             let mut clipped_hwnd: isize = 0;
 
             while !bg_exit.load(Ordering::Relaxed) {
+                // Check named wake event from a second OuzenDesktop.exe launch
+                if wake_event_raw != 0 {
+                    unsafe {
+                        let ev = HANDLE(wake_event_raw as *mut c_void);
+                        if WaitForSingleObject(ev, 0) == WAIT_OBJECT_0 {
+                            if let Ok(mut c) = bg_core.lock() {
+                                c.minimized = false;
+                            }
+                            push_event(&bg_events, "showWindow", Json::Null);
+                        }
+                    }
+                }
+
                 // Pump Win32 messages every 25ms so tray clicks and owned HWNDs stay responsive.
                 unsafe {
                     let mut msg = MSG::default();
@@ -539,6 +602,17 @@ mod win_app {
             if let Ok(mut p) = bg_peco.lock() {
                 p.stop_for_exit();
             }
+            }));
+            if let Err(panic_info) = bg_res {
+                let detail = if let Some(s) = panic_info.downcast_ref::<&str>() {
+                    (*s).to_string()
+                } else if let Some(s) = panic_info.downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "unknown panic payload".to_string()
+                };
+                log_stage(&bg_log, &format!("[bg_thread_panic] {detail}"));
+            }
         });
 
         let jvm_path = app_dir
@@ -573,6 +647,17 @@ mod win_app {
         let inv_events = Arc::clone(&events);
         let poll_events_ref = Arc::clone(&events);
 
+        log_stage(
+            &launcher_log,
+            &format!(
+                "[jvm_launch] jvm={} (exists={}) jar={} (exists={})",
+                jvm_path.display(),
+                jvm_path.is_file(),
+                jar_path.display(),
+                jar_path.is_file()
+            ),
+        );
+
         let jni_res = jni_host::run_java_ui_ex(
             &jvm_path,
             &jar_path,
@@ -587,16 +672,37 @@ mod win_app {
         exit_flag.store(true, Ordering::Relaxed);
         let _ = bg_handle.join();
         let _ = widgets_tx.send(WidgetCommand::Shutdown);
+        if wake_event_raw != 0 {
+            unsafe {
+                let _ = CloseHandle(HANDLE(wake_event_raw as *mut c_void));
+            }
+        }
         if let Some(h) = instance_mutex {
             unsafe {
                 let _ = CloseHandle(h);
             }
         }
         if let Err(err) = jni_res {
-            let log_path = data_dir.join("launcher.log");
-            write_log(&log_path, &format!("Ouzen JVM launch failed: {err}\n"));
+            log_stage(&launcher_log, &format!("[jvm_error] {err}"));
+            if !check_ui {
+                let msg = if !jvm_path.is_file() || !jar_path.is_file() {
+                    format!(
+                        "تعذّر تشغيل أوزن ديسكتوب لأن ملفات التشغيل المدمجة غير مكتملة (JavaRuntime أو OuzenUI.jar).\nإذا فتحت البرنامج من داخل ملف ZIP مباشرة، يرجى استخراج جميع الملفات أولاً أو استخدام المثبّت OuzenDesktop-{}-x64-Setup.exe.\n\nOuzen Desktop could not start because bundled runtime files are missing (JavaRuntime or OuzenUI.jar).\nIf launched inside an unextracted ZIP, please extract all files first or run OuzenDesktop-{}-x64-Setup.exe.\n\nLog: {}",
+                        ouzen_core::APP_VERSION,
+                        ouzen_core::APP_VERSION,
+                        launcher_log.display()
+                    )
+                } else {
+                    format!(
+                        "حدث خطأ أثناء تشغيل أوزن ديسكتوب:\n{err}\n\nAn error occurred while starting Ouzen Desktop:\n{err}\n\nLog: {}",
+                        launcher_log.display()
+                    )
+                };
+                show_error_dialog("Ouzen Desktop — Startup Error", &msg);
+            }
             std::process::exit(1);
         }
+        log_stage(&launcher_log, "[jvm_exit] ok");
         // Exit immediately without waiting on JDK AWT/HttpClient non-daemon shutdown hooks.
         std::process::exit(0);
     }
@@ -615,7 +721,7 @@ mod win_app {
 
         match msg_type {
             "hydrate" => {
-                let c = core_arc.lock().unwrap();
+                let c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                 ok_data(build_hydrate_snapshot(&c, peco_arc, smooth_arc, None))
             }
             "modalState" => {
@@ -638,7 +744,7 @@ mod win_app {
                     return err_json("Unknown tab");
                 }
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.active_tab = tab.to_string();
                     c.save_if_live();
                     build_hydrate_snapshot(&c, peco_arc, smooth_arc, None)
@@ -647,7 +753,7 @@ mod win_app {
             }
             "toggleTheme" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.theme = if c.state.theme.is_light() {
                         ThemeMode::Dark
                     } else {
@@ -661,7 +767,7 @@ mod win_app {
             }
             "toggleLanguage" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.language = if c.state.language.is_ar() {
                         Language::En
                     } else {
@@ -679,7 +785,7 @@ mod win_app {
             }
             "toggleStartup" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let target = !c.state.start_with_windows;
                     if c.check_ui || set_windows_startup(target).is_ok() {
                         c.state.start_with_windows = target;
@@ -691,7 +797,7 @@ mod win_app {
             }
             "toggleWidgetsVisible" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.widgets_visible = !c.state.widgets_visible;
                     c.save_if_live();
                     c.sync_desktop();
@@ -701,7 +807,7 @@ mod win_app {
             }
             "setAppearance" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(acc) = msg.get_str("accentColor") {
                         if theme::valid_hex_color(acc) {
                             c.state.accent_color = acc.to_ascii_uppercase();
@@ -724,7 +830,7 @@ mod win_app {
             }
             "setBehavior" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(l) = msg.get_str("language") {
                         let new_lang = Language::from_str(l);
                         if new_lang != c.state.language {
@@ -760,7 +866,7 @@ mod win_app {
             }
             "resetDefaults" => {
                 let (h, toast) = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let lang = c.state.language;
                     let tab = c.state.active_tab.clone();
                     let prev = c.state.widgets.clone();
@@ -793,7 +899,7 @@ mod win_app {
                     return err_json("Invalid widget kind");
                 };
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let prev = c.state.widgets.clone();
                     c.undo.push(prev);
                     let (dw, dh) = code.default_size();
@@ -819,7 +925,7 @@ mod win_app {
                 let push_undo =
                     msg.get_bool("pushUndo").unwrap_or(false) || msg_type == "applyWidget";
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     widgets::clamp_to_work_area(&mut incoming, c.work_area);
                     if push_undo {
                         let prev = c.state.widgets.clone();
@@ -842,7 +948,7 @@ mod win_app {
                     return err_json("Missing widget id");
                 };
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let prev = c.state.widgets.clone();
                     c.undo.push(prev);
                     let wa = c.work_area;
@@ -860,7 +966,7 @@ mod win_app {
                     return err_json("Missing widget id");
                 };
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let prev = c.state.widgets.clone();
                     c.undo.push(prev);
                     c.state.widgets.retain(|w| w.id != id);
@@ -872,7 +978,7 @@ mod win_app {
             }
             "undo" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let cur = c.state.widgets.clone();
                     if let Some(prev) = c.undo.undo(cur) {
                         c.state.widgets = prev;
@@ -885,7 +991,7 @@ mod win_app {
             }
             "redo" => {
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let cur = c.state.widgets.clone();
                     if let Some(next) = c.undo.redo(cur) {
                         c.state.widgets = next;
@@ -899,7 +1005,7 @@ mod win_app {
             "setPecoStartup" => {
                 let enabled = msg.get_bool("enabled").unwrap_or(false);
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.pecofence_startup = enabled;
                     c.save_if_live();
                     build_hydrate_snapshot(&c, peco_arc, smooth_arc, None)
@@ -919,7 +1025,7 @@ mod win_app {
                     .lock()
                     .map(|c| (c.state.language, c.inline_attached))
                     .unwrap_or((Language::Ar, false));
-                let res = peco_arc.lock().unwrap().start(lang);
+                let res = peco_arc.lock().unwrap_or_else(|e| e.into_inner()).start(lang);
                 let toast = match &res {
                     Ok(()) => {
                         if lang.is_ar() {
@@ -931,7 +1037,7 @@ mod win_app {
                     Err(e) => e.clone(),
                 };
                 push_toast(events_arc, &toast);
-                let pj = build_peco_json(&mut peco_arc.lock().unwrap(), attached);
+                let pj = build_peco_json(&mut peco_arc.lock().unwrap_or_else(|e| e.into_inner()), attached);
                 match res {
                     Ok(()) => ok_data(pj),
                     Err(e) => err_json(&e),
@@ -940,7 +1046,7 @@ mod win_app {
             "pecoStop" => {
                 let attached = core_arc.lock().map(|c| c.inline_attached).unwrap_or(false);
                 let pj = {
-                    let mut p = peco_arc.lock().unwrap();
+                    let mut p = peco_arc.lock().unwrap_or_else(|e| e.into_inner());
                     p.request_stop();
                     build_peco_json(&mut p, attached)
                 };
@@ -951,7 +1057,7 @@ mod win_app {
                     .lock()
                     .map(|c| (c.state.language.is_ar(), c.inline_attached))
                     .unwrap_or((true, false));
-                let mut p = peco_arc.lock().unwrap();
+                let mut p = peco_arc.lock().unwrap_or_else(|e| e.into_inner());
                 match p.restore_activation_layout(ar) {
                     Ok(m) | Err(m) => push_toast(events_arc, &m),
                 }
@@ -978,7 +1084,7 @@ mod win_app {
                     .unwrap_or((true, true, 0));
                 let req_safe = msg.get_bool("safeMode").unwrap_or(safe_mode);
                 let (res, sj) = {
-                    let mut s = smooth_arc.lock().unwrap();
+                    let mut s = smooth_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let r = s.set_enabled(enable, req_safe, ar);
                     (r, s.status(os_build).to_json())
                 };
@@ -994,7 +1100,7 @@ mod win_app {
             "smoothSetSafeMode" => {
                 let safe = msg.get_bool("safeMode").unwrap_or(true);
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.smooth_safe_mode = safe;
                     c.save_if_live();
                     build_hydrate_snapshot(&c, peco_arc, smooth_arc, None)
@@ -1004,7 +1110,7 @@ mod win_app {
             "smoothSetStartup" => {
                 let enabled = msg.get_bool("enabled").unwrap_or(false);
                 let h = {
-                    let mut c = core_arc.lock().unwrap();
+                    let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     c.state.smooth_startup = enabled;
                     c.save_if_live();
                     build_hydrate_snapshot(&c, peco_arc, smooth_arc, None)
@@ -1013,7 +1119,7 @@ mod win_app {
             }
             "smoothRefresh" => {
                 let os_build = core_arc.lock().map(|c| c.os_build).unwrap_or(0);
-                let s = smooth_arc.lock().unwrap();
+                let s = smooth_arc.lock().unwrap_or_else(|e| e.into_inner());
                 let mut out = Json::object();
                 out.set("status", s.status(os_build).to_json());
                 out.set("config", s.get_config());
@@ -1024,7 +1130,7 @@ mod win_app {
                     .lock()
                     .map(|c| (c.state.language.is_ar(), c.os_build))
                     .unwrap_or((true, 0));
-                let mut s = smooth_arc.lock().unwrap();
+                let mut s = smooth_arc.lock().unwrap_or_else(|e| e.into_inner());
                 match s.restore_taskbar(ar) {
                     Ok(m) | Err(m) => push_toast(events_arc, &m),
                 }
@@ -1033,7 +1139,7 @@ mod win_app {
                 ok_data(sj)
             }
             "smoothGetConfig" => {
-                let cfg = smooth_arc.lock().unwrap().get_config();
+                let cfg = smooth_arc.lock().unwrap_or_else(|e| e.into_inner()).get_config();
                 ok_data(cfg)
             }
             "smoothSaveConfig" => {
@@ -1043,7 +1149,7 @@ mod win_app {
                     .unwrap_or((true, 0));
                 let cfg = msg.get("config").cloned().unwrap_or_else(Json::object);
                 let (res, sj) = {
-                    let mut s = smooth_arc.lock().unwrap();
+                    let mut s = smooth_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let r = s.apply_config_and_reload(&cfg, ar);
                     (r, s.status(os_build).to_json())
                 };
@@ -1068,14 +1174,14 @@ mod win_app {
             }
             "diagnostics" => {
                 let (app_dir, data_dir, local_app_dir) = {
-                    let c = core_arc.lock().unwrap();
+                    let c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     (c.app_dir.clone(), c.data_dir.clone(), c.local_app_dir.clone())
                 };
                 ok_data(diagnostics::collect(&app_dir, &data_dir, &local_app_dir))
             }
             "backupCreate" => {
                 let (data_dir, state_json, ar) = {
-                    let c = core_arc.lock().unwrap();
+                    let c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     (c.data_dir.clone(), c.state.to_json(), c.state.language.is_ar())
                 };
                 match backup::create_backup(&data_dir, &state_json) {
@@ -1098,7 +1204,7 @@ mod win_app {
                 }
             }
             "backupList" => {
-                let data_dir = core_arc.lock().unwrap().data_dir.clone();
+                let data_dir = core_arc.lock().unwrap_or_else(|e| e.into_inner()).data_dir.clone();
                 let mut out = Json::object();
                 out.set("backups", Json::Array(backup::list_backups(&data_dir)));
                 ok_data(out)
@@ -1107,11 +1213,11 @@ mod win_app {
                 let Some(name) = msg.get_str("name") else {
                     return err_json("Missing backup name");
                 };
-                let data_dir = core_arc.lock().unwrap().data_dir.clone();
+                let data_dir = core_arc.lock().unwrap_or_else(|e| e.into_inner()).data_dir.clone();
                 match backup::restore_backup(&data_dir, name) {
                     Ok(st_json) => {
                         let (h, ar) = {
-                            let mut c = core_arc.lock().unwrap();
+                            let mut c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                             let prev = c.state.widgets.clone();
                             c.undo.push(prev);
                             let mut restored = AppState::from_json(&st_json);
@@ -1167,7 +1273,10 @@ mod win_app {
                 let Some(path_str) = msg.get_str("path") else {
                     return err_json("Missing installer path");
                 };
-                let updates_dir = core_arc.lock().unwrap().data_dir.join("updates");
+                let (updates_dir, app_dir) = {
+                    let c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
+                    (c.data_dir.join("updates"), c.app_dir.clone())
+                };
                 let candidate = PathBuf::from(path_str);
                 let canon_updates = fs::canonicalize(&updates_dir).ok();
                 let canon_file = fs::canonicalize(&candidate).ok();
@@ -1185,8 +1294,9 @@ mod win_app {
                 if !allowed {
                     return err_json("Installer path must be an .exe inside Ouzen updates directory");
                 }
+                let dir_arg = format!("--dir={}", app_dir.to_string_lossy());
                 match Command::new(&candidate)
-                    .args(["--upgrade", "--silent"])
+                    .args(["--upgrade", "--silent", &dir_arg])
                     .creation_flags(CREATE_NO_WINDOW)
                     .spawn()
                 {
@@ -1198,12 +1308,12 @@ mod win_app {
                 }
             }
             "openDataFolder" => {
-                let data_dir = core_arc.lock().unwrap().data_dir.clone();
+                let data_dir = core_arc.lock().unwrap_or_else(|e| e.into_inner()).data_dir.clone();
                 open_folder(&data_dir);
                 ok_empty()
             }
             "openPecoLogFolder" => {
-                let log_dir = peco_arc.lock().unwrap().log_dir();
+                let log_dir = peco_arc.lock().unwrap_or_else(|e| e.into_inner()).log_dir();
                 open_folder(&log_dir);
                 ok_empty()
             }
@@ -1217,14 +1327,14 @@ mod win_app {
                 }
             }
             "pecoLogTail" => {
-                let log_path = peco_arc.lock().unwrap().log_dir().join("pecofence.log");
+                let log_path = peco_arc.lock().unwrap_or_else(|e| e.into_inner()).log_dir().join("pecofence.log");
                 let mut out = Json::object();
                 out.set("tail", Json::String(tail_file(&log_path, 30)));
                 ok_data(out)
             }
             "captureWindow" => {
                 let (check_ui, check_out, data_dir) = {
-                    let c = core_arc.lock().unwrap();
+                    let c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     (c.check_ui, c.check_out.clone(), c.data_dir.clone())
                 };
                 if !check_ui {
@@ -1259,12 +1369,20 @@ mod win_app {
             "writeUiLog" => {
                 let text = msg.get_str("text").unwrap_or("");
                 let (data_dir, check_out) = {
-                    let c = core_arc.lock().unwrap();
+                    let c = core_arc.lock().unwrap_or_else(|e| e.into_inner());
                     (c.data_dir.clone(), c.check_out.clone())
                 };
                 write_log(&data_dir.join("ui.log"), text);
                 if let Some(od) = check_out {
                     write_log(&od.join("ui.log"), text);
+                }
+                ok_empty()
+            }
+            "logJavaError" => {
+                let text = msg.get_str("text").unwrap_or("");
+                let data_dir = core_arc.lock().unwrap_or_else(|e| e.into_inner()).data_dir.clone();
+                if !text.is_empty() {
+                    log_stage(&data_dir.join("launcher.log"), text);
                 }
                 ok_empty()
             }
@@ -1468,5 +1586,105 @@ mod win_app {
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
             let _ = f.write_all(text.as_bytes());
         }
+    }
+
+    fn rotate_log_if_large(path: &Path, max_bytes: u64) {
+        if let Ok(meta) = fs::metadata(path) {
+            if meta.len() > max_bytes {
+                let backup = path.with_extension("log.old");
+                let _ = fs::remove_file(&backup);
+                let _ = fs::rename(path, &backup);
+            }
+        }
+    }
+
+    fn log_stage(path: &Path, msg: &str) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        write_log(path, &format!("[{secs}] {msg}\n"));
+    }
+
+    fn show_error_dialog(title: &str, text: &str) {
+        let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let text_w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let _ = MessageBoxW(
+                HWND::default(),
+                PCWSTR(text_w.as_ptr()),
+                PCWSTR(title_w.as_ptr()),
+                MESSAGEBOX_STYLE(MB_OK.0 | MB_ICONERROR.0),
+            );
+        }
+    }
+
+    fn install_panic_hook() {
+        std::panic::set_hook(Box::new(|info| {
+            let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+                (*s).to_string()
+            } else if let Some(s) = info.payload().downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "unknown panic".to_string()
+            };
+            let loc = info
+                .location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                .unwrap_or_else(|| "unknown location".to_string());
+            let line = format!("[PANIC] {payload} @ {loc}");
+            if let Some(p) = LOG_PATH_GLOBAL.get() {
+                log_stage(p, &line);
+            }
+            if !IS_CHECK_UI.load(Ordering::Relaxed) {
+                let log_hint = LOG_PATH_GLOBAL
+                    .get()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "%LOCALAPPDATA%\\OuzenDesktop\\launcher.log".to_string());
+                show_error_dialog(
+                    "Ouzen Desktop — Fatal Error",
+                    &format!(
+                        "حدث خطأ غير متوقع في أوزن ديسكتوب:\n{payload}\n({loc})\n\nUnexpected fatal error:\n{payload}\n({loc})\n\nLog: {log_hint}"
+                    ),
+                );
+            }
+        }));
+    }
+
+    fn downsample_rgba(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> (Vec<u8>, u32, u32) {
+        if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 || src.len() < (src_w * src_h * 4) as usize {
+            return (src.to_vec(), src_w.max(1), src_h.max(1));
+        }
+        let mut out = vec![0u8; (dst_w * dst_h * 4) as usize];
+        for dy in 0..dst_h {
+            let y0 = (dy * src_h) / dst_h;
+            let y1 = (((dy + 1) * src_h) / dst_h).max(y0 + 1).min(src_h);
+            for dx in 0..dst_w {
+                let x0 = (dx * src_w) / dst_w;
+                let x1 = (((dx + 1) * src_w) / dst_w).max(x0 + 1).min(src_w);
+                let mut sr = 0u64;
+                let mut sg = 0u64;
+                let mut sb = 0u64;
+                let mut sa = 0u64;
+                let mut cnt = 0u64;
+                for sy in y0..y1 {
+                    for sx in x0..x1 {
+                        let i = ((sy * src_w + sx) * 4) as usize;
+                        sr += src[i] as u64;
+                        sg += src[i + 1] as u64;
+                        sb += src[i + 2] as u64;
+                        sa += src[i + 3] as u64;
+                        cnt += 1;
+                    }
+                }
+                let oi = ((dy * dst_w + dx) * 4) as usize;
+                let c = cnt.max(1);
+                out[oi] = (sr / c) as u8;
+                out[oi + 1] = (sg / c) as u8;
+                out[oi + 2] = (sb / c) as u8;
+                out[oi + 3] = (sa / c) as u8;
+            }
+        }
+        (out, dst_w, dst_h)
     }
 }

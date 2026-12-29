@@ -10,16 +10,16 @@ import java.util.function.Consumer;
 
 /**
  * Unified Settings view: Appearance & Neon, System & Behavior,
- * GitHub Auto-Updates, and Rust Diagnostics + Backups + About v4.0.0.
+ * GitHub Auto-Updates, and Rust Diagnostics + Backups + About v4.1.0.
  */
 public final class SettingsView extends JPanel {
     private final Theme theme;
     private final UpdateService updateService;
     private final Consumer<Map<String, Object>> onStateUpdate;
-    private final Consumer<UpdateService.CheckResult> onUpdateResult;
+    private final java.util.function.BiConsumer<UpdateService.CheckResult, Boolean> onUpdateResult;
     private final Consumer<String> onToast;
 
-    private String appVersion = "4.0.0";
+    private String appVersion = "4.1.0";
     private String dataDir = "";
     private String updateApiUrl = "";
     private Map<String, Object> stateMap = MiniJson.obj();
@@ -40,7 +40,7 @@ public final class SettingsView extends JPanel {
             Theme theme,
             UpdateService updateService,
             Consumer<Map<String, Object>> onStateUpdate,
-            Consumer<UpdateService.CheckResult> onUpdateResult,
+            java.util.function.BiConsumer<UpdateService.CheckResult, Boolean> onUpdateResult,
             Consumer<String> onToast) {
         this.theme = theme;
         this.updateService = updateService;
@@ -130,6 +130,10 @@ public final class SettingsView extends JPanel {
     }
 
     public void triggerUpdateCheckAsync() {
+        triggerUpdateCheckAsync(false);
+    }
+
+    public void triggerUpdateCheckAsync(boolean manual) {
         if (checking) return;
         checking = true;
         updateStatusMsg = I18n.t(theme.arabic, "جارٍ التحقق من GitHub...", "Checking GitHub Releases...");
@@ -142,7 +146,7 @@ public final class SettingsView extends JPanel {
                 try {
                     UpdateService.CheckResult res = get();
                     setUpdateCheckResult(res);
-                    if (onUpdateResult != null) onUpdateResult.accept(res);
+                    if (onUpdateResult != null) onUpdateResult.accept(res, manual);
                 } catch (Exception e) {
                     checking = false;
                     updateStatusMsg = e.getMessage();
@@ -348,7 +352,7 @@ public final class SettingsView extends JPanel {
                 GlassComponents.LiquidGlassButton.Style.GLASS);
         checkBtn.setIcon(GlassComponents.icon("refresh", 14, theme.textPrimary()));
         checkBtn.setEnabled(!checking && !downloading);
-        checkBtn.addActionListener(e -> triggerUpdateCheckAsync());
+        checkBtn.addActionListener(e -> triggerUpdateCheckAsync(true));
         updBtns.add(checkBtn);
 
         if (hasUpd) {

@@ -164,6 +164,12 @@ mod tests {
         assert!(!same.update_available);
         let newer = parse_github_release_json("5.0.0", sample).unwrap();
         assert!(!newer.update_available);
+
+        assert!(SemVer::parse("4.1.0") > SemVer::parse("4.0.0"));
+        let sample_420 = sample.replace("4.1.0", "4.2.0");
+        let up_420 = parse_github_release_json("4.1.0", &sample_420).unwrap();
+        assert!(up_420.update_available);
+        assert_eq!(up_420.latest_version, "4.2.0");
     }
 
     #[test]

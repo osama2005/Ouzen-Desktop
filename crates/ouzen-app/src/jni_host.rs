@@ -26,6 +26,9 @@ const VTABLE_ENV_EXCEPTION_OCCURRED: usize = 15;
 const VTABLE_ENV_EXCEPTION_DESCRIBE: usize = 16;
 const VTABLE_ENV_EXCEPTION_CLEAR: usize = 17;
 const VTABLE_ENV_DELETE_LOCAL_REF: usize = 23;
+const VTABLE_ENV_GET_OBJECT_CLASS: usize = 31;
+const VTABLE_ENV_GET_METHOD_ID: usize = 33;
+const VTABLE_ENV_CALL_OBJECT_METHOD_A: usize = 36;
 const VTABLE_ENV_GET_STATIC_METHOD_ID: usize = 113;
 const VTABLE_ENV_CALL_STATIC_VOID_METHOD_A: usize = 143;
 const VTABLE_ENV_NEW_STRING: usize = 163;
@@ -78,6 +81,11 @@ type FnExceptionOccurred = unsafe extern "system" fn(JniEnv) -> JObject;
 type FnExceptionDescribe = unsafe extern "system" fn(JniEnv);
 type FnExceptionClear = unsafe extern "system" fn(JniEnv);
 type FnDeleteLocalRef = unsafe extern "system" fn(JniEnv, JObject);
+type FnGetObjectClass = unsafe extern "system" fn(JniEnv, JObject) -> JClass;
+type FnGetMethodId =
+    unsafe extern "system" fn(JniEnv, JClass, *const c_char, *const c_char) -> JMethodId;
+type FnCallObjectMethodA =
+    unsafe extern "system" fn(JniEnv, JObject, JMethodId, *const JValue) -> JObject;
 type FnGetStaticMethodId =
     unsafe extern "system" fn(JniEnv, JClass, *const c_char, *const c_char) -> JMethodId;
 type FnCallStaticVoidMethodA =
@@ -135,19 +143,55 @@ unsafe fn rust_to_jstring(env: JniEnv, s: &str) -> JString {
     new_fn(env, utf16.as_ptr(), len)
 }
 
-unsafe fn clear_and_describe_exception(env: JniEnv) -> bool {
+unsafe fn clear_and_describe_exception(env: JniEnv) -> Option<String> {
     let occ_fn: FnExceptionOccurred = env_fn(env, VTABLE_ENV_EXCEPTION_OCCURRED);
     let exc = occ_fn(env);
-    if !exc.is_null() {
-        let desc_fn: FnExceptionDescribe = env_fn(env, VTABLE_ENV_EXCEPTION_DESCRIBE);
-        let clear_fn: FnExceptionClear = env_fn(env, VTABLE_ENV_EXCEPTION_CLEAR);
-        let del_fn: FnDeleteLocalRef = env_fn(env, VTABLE_ENV_DELETE_LOCAL_REF);
-        desc_fn(env);
-        clear_fn(env);
-        del_fn(env, exc);
-        return true;
+    if exc.is_null() {
+        return None;
     }
-    false
+
+    let desc_fn: FnExceptionDescribe = env_fn(env, VTABLE_ENV_EXCEPTION_DESCRIBE);
+    let clear_fn: FnExceptionClear = env_fn(env, VTABLE_ENV_EXCEPTION_CLEAR);
+    let del_fn: FnDeleteLocalRef = env_fn(env, VTABLE_ENV_DELETE_LOCAL_REF);
+    let get_cls_fn: FnGetObjectClass = env_fn(env, VTABLE_ENV_GET_OBJECT_CLASS);
+    let get_mid_fn: FnGetMethodId = env_fn(env, VTABLE_ENV_GET_METHOD_ID);
+    let call_obj_fn: FnCallObjectMethodA = env_fn(env, VTABLE_ENV_CALL_OBJECT_METHOD_A);
+
+    desc_fn(env);
+    clear_fn(env);
+
+    let mut detail = String::new();
+    let cls = get_cls_fn(env, exc);
+    if !cls.is_null() {
+        let m_name = CString::new("toString").unwrap();
+        let m_sig = CString::new("()Ljava/lang/String;").unwrap();
+        let mid = get_mid_fn(env, cls, m_name.as_ptr(), m_sig.as_ptr());
+        if !mid.is_null() {
+            let str_obj = call_obj_fn(env, exc, mid, std::ptr::null());
+            let secondary = occ_fn(env);
+            if !secondary.is_null() {
+                clear_fn(env);
+                del_fn(env, secondary);
+            } else if !str_obj.is_null() {
+                detail = jstring_to_rust(env, str_obj);
+                del_fn(env, str_obj);
+            }
+        } else {
+            let secondary = occ_fn(env);
+            if !secondary.is_null() {
+                clear_fn(env);
+                del_fn(env, secondary);
+            }
+        }
+        del_fn(env, cls);
+    }
+    del_fn(env, exc);
+
+    if detail.is_empty() {
+        Some("Unknown Java exception".to_string())
+    } else {
+        Some(detail)
+    }
 }
 
 unsafe extern "system" fn native_invoke(env: JniEnv, _cls: JClass, req: JString) -> JString {
@@ -183,6 +227,7 @@ unsafe extern "system" fn native_poll_events(env: JniEnv, _cls: JClass) -> JStri
 
 /// Launches the embedded JVM, registers `com.ouzen.ui.NativeBridge` native callbacks,
 /// invokes `com.ouzen.ui.OuzenApp.launch(launchJson)`, and optionally destroys the JVM.
+#[allow(dead_code)]
 pub fn run_java_ui(
     jvm_path: &Path,
     jar_path: &Path,
@@ -210,14 +255,32 @@ pub fn run_java_ui_ex(
         return Err(format!("UI JAR not found: {}", jar_path.display()));
     }
 
-    *INVOKE_HANDLER.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(on_invoke);
-    *POLL_HANDLER.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(on_poll);
+    // Remove global Java environment variables so system JDK 8/17 flags cannot break JNI_CreateJavaVM.
+    for key in [
+        "_JAVA_OPTIONS",
+        "JAVA_TOOL_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "CLASSPATH",
+        "JAVA_HOME",
+    ] {
+        std::env::remove_var(key);
+    }
+
+    *INVOKE_HANDLER
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(on_invoke);
+    *POLL_HANDLER
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(on_poll);
 
     let create_vm = load_create_java_vm(jvm_path)?;
+    let cp_value = resolve_classpath(jar_path);
 
     #[allow(unused_mut)]
     let mut option_strings = vec![
-        format!("-Djava.class.path={}", jar_path.to_string_lossy()),
+        format!("-Djava.class.path={cp_value}"),
         "-Dsun.java2d.d3d=false".to_string(),
         "-Dsun.java2d.noddraw=true".to_string(),
         "-Dsun.java2d.uiScale.enabled=true".to_string(),
@@ -254,7 +317,7 @@ pub fn run_java_ui_ex(
     let mut env_raw: *mut c_void = std::ptr::null_mut();
     let status = unsafe { create_vm(&mut vm, &mut env_raw, &mut init_args as *mut _ as *mut c_void) };
     if status != JNI_OK || vm.is_null() || env_raw.is_null() {
-        return Err(format!("JNI_CreateJavaVM failed with code {status}"));
+        return Err(format!("JNI_CreateJavaVM failed with code {status} (cp={cp_value})"));
     }
     let env: JniEnv = env_raw as JniEnv;
 
@@ -269,6 +332,55 @@ pub fn run_java_ui_ex(
     result
 }
 
+fn resolve_classpath(jar_path: &Path) -> String {
+    #[cfg(windows)]
+    {
+        if let (Some(app_dir), Some(fname)) = (jar_path.parent(), jar_path.file_name()) {
+            let fname_str = fname.to_string_lossy();
+            if app_dir.is_dir() && fname_str.is_ascii() {
+                if std::env::set_current_dir(app_dir).is_ok() {
+                    return fname_str.to_string();
+                }
+            }
+        }
+        let raw = jar_path.to_string_lossy().to_string();
+        if !raw.is_ascii() {
+            if let Some(short) = get_short_path_w(jar_path) {
+                return short;
+            }
+        }
+        raw
+    }
+    #[cfg(not(windows))]
+    {
+        jar_path.to_string_lossy().to_string()
+    }
+}
+
+#[cfg(windows)]
+fn get_short_path_w(path: &Path) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    let wide: Vec<u16> = path
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let needed = GetShortPathNameW(PCWSTR(wide.as_ptr()), None);
+        if needed == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; needed as usize];
+        let written = GetShortPathNameW(PCWSTR(wide.as_ptr()), Some(&mut buf));
+        if written == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buf[..written as usize]))
+    }
+}
+
 unsafe fn register_and_launch(env: JniEnv, main_class: &str, launch_json: &str) -> Result<(), String> {
     let find_class: FnFindClass = env_fn(env, VTABLE_ENV_FIND_CLASS);
     let del_ref: FnDeleteLocalRef = env_fn(env, VTABLE_ENV_DELETE_LOCAL_REF);
@@ -278,8 +390,10 @@ unsafe fn register_and_launch(env: JniEnv, main_class: &str, launch_json: &str) 
 
     let bridge_name = CString::new("com/ouzen/ui/NativeBridge").unwrap();
     let bridge_cls = find_class(env, bridge_name.as_ptr());
-    if bridge_cls.is_null() || clear_and_describe_exception(env) {
-        return Err("Failed to find Java class com/ouzen/ui/NativeBridge".into());
+    let exc = clear_and_describe_exception(env);
+    if bridge_cls.is_null() || exc.is_some() {
+        let detail = exc.unwrap_or_else(|| "class not found on classpath".into());
+        return Err(format!("Failed to find Java class com/ouzen/ui/NativeBridge: {detail}"));
     }
 
     let n_invoke = CString::new("invoke").unwrap();
@@ -302,37 +416,45 @@ unsafe fn register_and_launch(env: JniEnv, main_class: &str, launch_json: &str) 
 
     let rc = reg_natives(env, bridge_cls, methods.as_ptr(), methods.len() as c_int);
     del_ref(env, bridge_cls);
-    if rc != JNI_OK || clear_and_describe_exception(env) {
-        return Err(format!("RegisterNatives failed with code {rc}"));
+    let exc = clear_and_describe_exception(env);
+    if rc != JNI_OK || exc.is_some() {
+        let detail = exc.unwrap_or_else(|| format!("code {rc}"));
+        return Err(format!("RegisterNatives failed: {detail}"));
     }
 
     let main_name = CString::new(main_class).map_err(|e| format!("Invalid main class: {e}"))?;
     let app_cls = find_class(env, main_name.as_ptr());
-    if app_cls.is_null() || clear_and_describe_exception(env) {
-        return Err(format!("Failed to find Java class {main_class}"));
+    let exc = clear_and_describe_exception(env);
+    if app_cls.is_null() || exc.is_some() {
+        let detail = exc.unwrap_or_else(|| "class not found on classpath".into());
+        return Err(format!("Failed to find Java class {main_class}: {detail}"));
     }
 
     let method_name = CString::new("launch").unwrap();
     let method_sig = CString::new("(Ljava/lang/String;)V").unwrap();
     let launch_mid = get_static_mid(env, app_cls, method_name.as_ptr(), method_sig.as_ptr());
-    if launch_mid.is_null() || clear_and_describe_exception(env) {
+    let exc = clear_and_describe_exception(env);
+    if launch_mid.is_null() || exc.is_some() {
         del_ref(env, app_cls);
-        return Err(format!("Failed to find {main_class}.launch(String)"));
+        let detail = exc.unwrap_or_else(|| "method not found".into());
+        return Err(format!("Failed to find {main_class}.launch(String): {detail}"));
     }
 
     let j_arg = rust_to_jstring(env, launch_json);
-    if j_arg.is_null() || clear_and_describe_exception(env) {
+    let exc = clear_and_describe_exception(env);
+    if j_arg.is_null() || exc.is_some() {
         del_ref(env, app_cls);
-        return Err("Failed to allocate launch JSON string".into());
+        let detail = exc.unwrap_or_else(|| "null string returned".into());
+        return Err(format!("Failed to allocate launch JSON string: {detail}"));
     }
     let args = [JValue { l: j_arg }];
     call_static_void(env, app_cls, launch_mid, args.as_ptr());
-    let threw = clear_and_describe_exception(env);
+    let exc = clear_and_describe_exception(env);
     del_ref(env, j_arg);
     del_ref(env, app_cls);
 
-    if threw {
-        Err(format!("{main_class}.launch threw a Java exception"))
+    if let Some(detail) = exc {
+        Err(format!("{main_class}.launch threw a Java exception: {detail}"))
     } else {
         Ok(())
     }
@@ -342,18 +464,50 @@ unsafe fn register_and_launch(env: JniEnv, main_class: &str, launch_json: &str) 
 fn load_create_java_vm(jvm_path: &Path) -> Result<FnCreateJavaVm, String> {
     use windows::core::{s, PCWSTR};
     use windows::Win32::System::LibraryLoader::{
-        GetProcAddress, LoadLibraryW, SetDllDirectoryW,
+        GetProcAddress, LoadLibraryExW, LoadLibraryW, SetDllDirectoryW,
+        LOAD_WITH_ALTERED_SEARCH_PATH,
     };
 
-    // Ensure JavaRuntime\bin (awt.dll, java.dll, verify.dll, vcruntime140.dll) resolves cleanly.
-    if let Some(bin_dir) = jvm_path.parent().and_then(Path::parent) {
-        let wide_dir: Vec<u16> = bin_dir
-            .to_string_lossy()
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        unsafe {
-            let _ = SetDllDirectoryW(PCWSTR(wide_dir.as_ptr()));
+    // Prepend JavaRuntime\bin and JavaRuntime\bin\server to PATH and set DLL search directory
+    // so bundled CRT/JLI/AWT libraries always take precedence over system installs.
+    if let Some(server_dir) = jvm_path.parent() {
+        if let Some(bin_dir) = server_dir.parent() {
+            let old_path = std::env::var_os("PATH").unwrap_or_default();
+            let new_path = format!(
+                "{};{};{}",
+                bin_dir.to_string_lossy(),
+                server_dir.to_string_lossy(),
+                old_path.to_string_lossy()
+            );
+            std::env::set_var("PATH", new_path);
+
+            let wide_dir: Vec<u16> = bin_dir
+                .to_string_lossy()
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                let _ = SetDllDirectoryW(PCWSTR(wide_dir.as_ptr()));
+            }
+
+            // Preload bundled CRT & JLI DLLs if present so jvm.dll binds to the bundled copies.
+            for dll in ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "jli.dll"] {
+                let candidate = bin_dir.join(dll);
+                if candidate.is_file() {
+                    let wide_dll: Vec<u16> = candidate
+                        .to_string_lossy()
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    unsafe {
+                        let _ = LoadLibraryExW(
+                            PCWSTR(wide_dll.as_ptr()),
+                            None,
+                            LOAD_WITH_ALTERED_SEARCH_PATH,
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -363,8 +517,13 @@ fn load_create_java_vm(jvm_path: &Path) -> Result<FnCreateJavaVm, String> {
         .chain(std::iter::once(0))
         .collect();
     unsafe {
-        let module = LoadLibraryW(PCWSTR(wide_jvm.as_ptr()))
-            .map_err(|e| format!("LoadLibraryW({}) failed: {e}", jvm_path.display()))?;
+        let module = LoadLibraryExW(
+            PCWSTR(wide_jvm.as_ptr()),
+            None,
+            LOAD_WITH_ALTERED_SEARCH_PATH,
+        )
+        .or_else(|_| LoadLibraryW(PCWSTR(wide_jvm.as_ptr())))
+        .map_err(|e| format!("LoadLibrary({}) failed: {e}", jvm_path.display()))?;
         let sym = GetProcAddress(module, s!("JNI_CreateJavaVM"))
             .ok_or_else(|| "JNI_CreateJavaVM symbol not found in jvm.dll".to_string())?;
         Ok(std::mem::transmute(sym))
