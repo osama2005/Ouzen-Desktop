@@ -76,10 +76,12 @@ public final class OuzenApp {
     }
 
     private static void logTrace(String dataDir, String text) {
+        boolean loggedViaHost = false;
         try {
-            NativeBridge.call(MiniJson.obj("type", "logJavaError", "text", text));
+            Map<String, Object> r = NativeBridge.call(MiniJson.obj("type", "logJavaError", "text", text));
+            loggedViaHost = MiniJson.bool(r, "ok", false);
         } catch (Throwable ignored) {}
-        if (dataDir != null && !dataDir.isBlank()) {
+        if (!loggedViaHost && dataDir != null && !dataDir.isBlank()) {
             try {
                 java.nio.file.Path p = java.nio.file.Path.of(dataDir, "launcher.log");
                 java.nio.file.Files.createDirectories(p.getParent());

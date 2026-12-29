@@ -206,17 +206,23 @@ mod win_app {
             unsafe {
                 let h = CreateMutexW(None, false, w!("Local\\OuzenDesktop.Rust.4")).ok();
                 if GetLastError() == ERROR_ALREADY_EXISTS {
+                    let mut signaled = false;
                     if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, WAKE_EVENT_NAME) {
-                        let _ = SetEvent(ev);
+                        signaled = SetEvent(ev).is_ok();
                         let _ = CloseHandle(ev);
                     }
-                    if let Ok(existing) = FindWindowW(PCWSTR::null(), w!("Ouzen Desktop")) {
-                        if !existing.0.is_null() {
-                            let _ = ShowWindow(existing, SW_RESTORE);
-                            let _ = SetForegroundWindow(existing);
+                    if !signaled {
+                        if let Ok(existing) = FindWindowW(PCWSTR::null(), w!("Ouzen Desktop")) {
+                            if !existing.0.is_null() {
+                                let _ = ShowWindow(existing, SW_RESTORE);
+                                let _ = SetForegroundWindow(existing);
+                            }
                         }
                     }
-                    log_stage(&launcher_log, "[already_running] signaled wake event and exited");
+                    log_stage(
+                        &launcher_log,
+                        &format!("[already_running] signaled_event={signaled} and exited"),
+                    );
                     if let Some(handle) = h {
                         let _ = CloseHandle(handle);
                     }
@@ -364,6 +370,7 @@ mod win_app {
                             if let Ok(mut c) = bg_core.lock() {
                                 c.minimized = false;
                             }
+                            log_stage(&bg_log, "[wake_received] queued showWindow");
                             push_event(&bg_events, "showWindow", Json::Null);
                         }
                     }
